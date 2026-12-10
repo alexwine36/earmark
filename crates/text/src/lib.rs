@@ -384,14 +384,14 @@ fn number_words(n: u64) -> String {
         0..20 => ONES[n as usize].into(),
         20..100 => {
             let t = TENS[(n / 10) as usize];
-            if n % 10 == 0 {
+            if n.is_multiple_of(10) {
                 t.into()
             } else {
                 format!("{t} {}", ONES[(n % 10) as usize])
             }
         }
         100..1000 => {
-            let rest = if n % 100 == 0 {
+            let rest = if n.is_multiple_of(100) {
                 String::new()
             } else {
                 format!(" {}", number_words(n % 100))
@@ -408,7 +408,7 @@ fn number_words(n: u64) -> String {
             .into_iter()
             .find(|(d, _)| n >= *d)
             .unwrap_or((1_000_000_000_000, "trillion"));
-            let rest = if n % div == 0 {
+            let rest = if n.is_multiple_of(div) {
                 String::new()
             } else {
                 format!(" {}", number_words(n % div))

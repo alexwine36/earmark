@@ -94,7 +94,7 @@ impl Index {
             }
             windows.push((i - j + 1, j, i));
         }
-        windows.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        windows.sort_unstable_by_key(|w| std::cmp::Reverse(w.0));
         let mut hits: Vec<Hit> = Vec::new();
         for (count, first, last) in windows {
             if hits.len() == k {

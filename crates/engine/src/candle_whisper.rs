@@ -1,9 +1,9 @@
-//! Greedy, no-timestamps Whisper decoding on Candle. One segment per call is enough for
-//! block-level anchors; the chunk's own start time places it on the timeline.
+//! Greedy Whisper decoding on Candle in timestamp mode (like whisper.cpp), with the
+//! timestamp rules from openai/whisper's `ApplyTimestampRules`.
 
 use crate::{Engine, Segment};
 use anyhow::{Context, Result};
-use candle_core::{D, Device, IndexOp, Tensor};
+use candle_core::{Device, IndexOp, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::whisper::{self as m, Config, audio, model::Whisper};
 use tokenizers::Tokenizer;
@@ -16,7 +16,9 @@ pub struct CandleWhisper {
     mel_filters: Vec<f32>,
     prompt: Vec<u32>,
     eot: u32,
-    suppress: Tensor,
+    /// First timestamp token (`<|0.00|>`); every later id is a timestamp, 20 ms apart.
+    ts_begin: u32,
+    always_suppressed: Vec<u32>,
 }
 
 impl CandleWhisper {
@@ -42,23 +44,16 @@ impl CandleWhisper {
                 .with_context(|| format!("no token {t}"))
         };
         let eot = tok(m::EOT_TOKEN)?;
+        let ts_begin = tok(m::NO_TIMESTAMPS_TOKEN)? + 1;
         let mut prompt = vec![tok(m::SOT_TOKEN)?];
+        // English-only models were trained with a bare <|startoftranscript|>; adding a
+        // task token makes base.en and up stop after a few words.
         if !model.ends_with(".en") {
-            prompt.push(tok("<|en|>")?);
+            prompt.extend([tok("<|en|>")?, tok(m::TRANSCRIBE_TOKEN)?]);
         }
-        prompt.extend([tok(m::TRANSCRIBE_TOKEN)?, tok(m::NO_TIMESTAMPS_TOKEN)?]);
-
-        // Every special token sorts after EOT; suppress them and the config's list.
-        let suppress: Vec<f32> = (0..config.vocab_size as u32)
-            .map(|i| {
-                if i > eot || config.suppress_tokens.contains(&i) {
-                    f32::NEG_INFINITY
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        let suppress = Tensor::new(suppress.as_slice(), &device)?;
+        // Specials between EOT and the timestamps (sot, languages, tasks) never belong in output.
+        let mut always_suppressed: Vec<u32> = (eot + 1..ts_begin).collect();
+        always_suppressed.extend(&config.suppress_tokens);
         let mel_filters = mel_filters(config.num_mel_bins);
         Ok(Self {
             name: format!("candle-whisper/{model}"),
@@ -68,8 +63,56 @@ impl CandleWhisper {
             mel_filters,
             prompt,
             eot,
-            suppress,
+            ts_begin,
+            always_suppressed,
         })
+    }
+
+    /// Mask logits so the stream stays `<|t0|> text <|t1|><|t1|> text <|t2|> ... EOT`.
+    fn apply_rules(&self, logits: &mut [f32], generated: &[u32]) {
+        let (eot, ts) = (self.eot as usize, self.ts_begin as usize);
+        let is_ts = |t: &u32| *t >= self.ts_begin;
+        let ninf = |r: &mut [f32]| r.iter_mut().for_each(|l| *l = f32::NEG_INFINITY);
+        for &i in &self.always_suppressed {
+            if let Some(l) = logits.get_mut(i as usize) {
+                *l = f32::NEG_INFINITY;
+            }
+        }
+        let n = generated.len();
+        if n == 0 {
+            // Start with a timestamp no later than 1 s.
+            let end = logits.len();
+            ninf(&mut logits[..ts]);
+            ninf(&mut logits[(ts + 51).min(end)..]);
+            return;
+        }
+        let last_ts = is_ts(&generated[n - 1]);
+        let pen_ts = n < 2 || is_ts(&generated[n - 2]);
+        if last_ts && pen_ts {
+            ninf(&mut logits[ts..]);
+        } else if last_ts {
+            ninf(&mut logits[..eot]);
+        }
+        if let Some(&t) = generated.iter().rev().find(|t| is_ts(t)) {
+            ninf(&mut logits[ts..t as usize]); // timestamps never go backwards
+        }
+        // If timestamps as a group beat every single text token, a timestamp comes next.
+        let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let p = |l: f32| (l - max).exp();
+        let ts_mass: f32 = logits[ts..].iter().map(|&l| p(l)).sum();
+        let text_max = logits[..ts]
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max);
+        if ts_mass > p(text_max) {
+            ninf(&mut logits[..ts]);
+        }
+    }
+
+    fn decode(&self, tokens: &[u32]) -> Result<String> {
+        self.tokenizer
+            .decode(tokens, true)
+            .map_err(anyhow::Error::msg)
     }
 }
 
@@ -95,30 +138,54 @@ impl Engine for CandleWhisper {
             let t = Tensor::new(tokens.as_slice(), &self.device)?.unsqueeze(0)?;
             let ys = self.model.decoder.forward(&t, &features, i == 0)?;
             let (_, seq_len, _) = ys.dims3()?;
-            let logits = self
+            let mut logits: Vec<f32> = self
                 .model
                 .decoder
                 .final_linear(&ys.i((..1, seq_len - 1..))?)?
                 .i(0)?
                 .i(0)?
-                .broadcast_add(&self.suppress)?;
-            let next = logits.argmax(D::Minus1)?.to_scalar::<u32>()?;
+                .to_vec1()?;
+            self.apply_rules(&mut logits, &tokens[self.prompt.len()..]);
+            let next = (0..logits.len())
+                .max_by(|&a, &b| logits[a].total_cmp(&logits[b]))
+                .unwrap_or(self.eot as usize) as u32;
             if next == self.eot {
                 break;
             }
             tokens.push(next);
         }
-        let text = self
-            .tokenizer
-            .decode(&tokens[self.prompt.len()..], true)
-            .map_err(anyhow::Error::msg)?;
-        let end_ms = (audio_in.len() * 1000 / m::SAMPLE_RATE) as u32;
-        Ok(vec![Segment {
-            start_ms: 0,
-            end_ms,
-            text,
-            confidence: None,
-        }])
+        // Split into segments at timestamp tokens.
+        let ms = |t: u32| (t - self.ts_begin) * 20;
+        let mut segs = Vec::new();
+        let (mut start, mut text) = (0, Vec::new());
+        for &t in &tokens[self.prompt.len()..] {
+            if t < self.ts_begin {
+                text.push(t);
+                continue;
+            }
+            if !text.is_empty() {
+                let s = self.decode(&text)?;
+                segs.push(Segment {
+                    start_ms: start,
+                    end_ms: ms(t),
+                    text: s,
+                    confidence: None,
+                });
+                text.clear();
+            }
+            start = ms(t);
+        }
+        if !text.is_empty() {
+            let end_ms = (audio_in.len() * 1000 / m::SAMPLE_RATE) as u32;
+            let s = self.decode(&text)?;
+            segs.push(Segment {
+                start_ms: start,
+                end_ms,
+                text: s,
+                confidence: None,
+            });
+        }
+        Ok(segs)
     }
 }
 
