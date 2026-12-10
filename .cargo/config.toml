@@ -1,3 +1,4 @@
 [env]
 # ggml probes CPU features by running test binaries; the SVE/SME probe hangs on Apple M5.
+# A real env var wins over this: x86 builds (the NAS, Docker) must set GGML_NATIVE=ON or lose AVX-512.
 GGML_NATIVE = "OFF"

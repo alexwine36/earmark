@@ -206,11 +206,15 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                             .as_element()
                             .is_some_and(|e| BLOCK_TAGS.contains(&e.name()))
                     });
-                if matches!(name, "img" | "image") {
+                if is_img(name) {
                     out.push(image_block(child, child_path, spine, *pos));
                 } else if is_leaf_block {
                     let start = *pos;
-                    *pos += all_text(child).chars().count() as u32;
+                    *pos += child
+                        .descendants()
+                        .filter_map(|d| d.value().as_text())
+                        .map(|t| t.chars().count() as u32)
+                        .sum::<u32>();
                     let mut raw = String::new();
                     spoken_text(child, &mut raw);
                     let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -232,11 +236,7 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                     // Images inside a text block (often the only content of a <p>).
                     for (k, img) in child
                         .descendants()
-                        .filter(|d| {
-                            d.value()
-                                .as_element()
-                                .is_some_and(|e| matches!(e.name(), "img" | "image"))
-                        })
+                        .filter(|d| d.value().as_element().is_some_and(|e| is_img(e.name())))
                         .enumerate()
                     {
                         out.push(image_block(
@@ -279,10 +279,8 @@ fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
     }
 }
 
-fn all_text(node: NodeRef) -> String {
-    node.descendants()
-        .filter_map(|d| d.value().as_text().map(|t| &**t))
-        .collect()
+fn is_img(name: &str) -> bool {
+    matches!(name, "img" | "image")
 }
 
 fn spoken_text(node: NodeRef, out: &mut String) {
@@ -407,7 +405,7 @@ fn number_words(n: u64) -> String {
             ]
             .into_iter()
             .find(|(d, _)| n >= *d)
-            .unwrap_or((1_000_000_000_000, "trillion"));
+            .expect("n >= 1000 here");
             let rest = if n.is_multiple_of(div) {
                 String::new()
             } else {

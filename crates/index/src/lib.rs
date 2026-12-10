@@ -80,7 +80,7 @@ impl Index {
                 None => used += 1,
             }
         }
-        if used == 0 || diags.is_empty() {
+        if diags.is_empty() {
             return vec![];
         }
         diags.sort_unstable();

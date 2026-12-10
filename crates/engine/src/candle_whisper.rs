@@ -48,7 +48,8 @@ impl CandleWhisper {
         let mut prompt = vec![tok(m::SOT_TOKEN)?];
         // English-only models were trained with a bare <|startoftranscript|>; adding a
         // task token makes base.en and up stop after a few words.
-        if !model.ends_with(".en") {
+        // Same rule as openai/whisper: multilingual vocabularies have 51865+ tokens.
+        if config.vocab_size >= 51865 {
             prompt.extend([tok("<|en|>")?, tok(m::TRANSCRIBE_TOKEN)?]);
         }
         // Specials between EOT and the timestamps (sot, languages, tasks) never belong in output.
@@ -158,33 +159,31 @@ impl Engine for CandleWhisper {
         let ms = |t: u32| (t - self.ts_begin) * 20;
         let mut segs = Vec::new();
         let (mut start, mut text) = (0, Vec::new());
+        let mut flush = |text: &mut Vec<u32>, start_ms, end_ms| -> Result<()> {
+            if !text.is_empty() {
+                segs.push(Segment {
+                    start_ms,
+                    end_ms,
+                    text: self.decode(text)?,
+                    confidence: None,
+                });
+                text.clear();
+            }
+            Ok(())
+        };
         for &t in &tokens[self.prompt.len()..] {
             if t < self.ts_begin {
                 text.push(t);
                 continue;
             }
-            if !text.is_empty() {
-                let s = self.decode(&text)?;
-                segs.push(Segment {
-                    start_ms: start,
-                    end_ms: ms(t),
-                    text: s,
-                    confidence: None,
-                });
-                text.clear();
-            }
+            flush(&mut text, start, ms(t))?;
             start = ms(t);
         }
-        if !text.is_empty() {
-            let end_ms = (audio_in.len() * 1000 / m::SAMPLE_RATE) as u32;
-            let s = self.decode(&text)?;
-            segs.push(Segment {
-                start_ms: start,
-                end_ms,
-                text: s,
-                confidence: None,
-            });
-        }
+        flush(
+            &mut text,
+            start,
+            (audio_in.len() * 1000 / m::SAMPLE_RATE) as u32,
+        )?;
         Ok(segs)
     }
 }

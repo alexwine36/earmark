@@ -207,9 +207,8 @@ fn sync(
     let mut samples: Vec<Sample> = Vec::new();
     let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
     let mut transcribed_ms = 0u64;
-    let mut first_pass = audio::spread(0, total, (total / spacing_ms).max(1) as usize);
-    first_pass.truncate(budget);
-    let mut queue = first_pass;
+    let mut queue = audio::spread(0, total, (total / spacing_ms).max(1) as usize);
+    queue.truncate(budget);
     let mut rounds = 0;
     let res = loop {
         for at in queue.drain(..) {
@@ -254,9 +253,9 @@ fn sync(
         res.anchors.len(),
         rounds
     );
+    let transcribed_pct = 100.0 * transcribed_ms as f64 / total as f64;
     println!(
-        "audio transcribed: {:.1}% ({})",
-        100.0 * transcribed_ms as f64 / total as f64,
+        "audio transcribed: {transcribed_pct:.1}% ({})",
         fmt_ms(transcribed_ms)
     );
     let (anch, gues, unres) = (
@@ -282,7 +281,7 @@ fn sync(
         serde_json::json!({
             "engine": eng.name(),
             "chunks_transcribed": samples.len(),
-            "audio_transcribed_pct": 100.0 * transcribed_ms as f64 / total as f64,
+            "audio_transcribed_pct": transcribed_pct,
             "blocks": { "total": res.states.len(), "anchored": anch, "guessed": gues, "unresolved": unres },
             "validation": validation,
         }),
@@ -363,7 +362,8 @@ fn validate(
         let start = tr.chunk.start_ms;
         let end = start + tr.chunk.dur_ms();
         let hit = tr.hit.filter(|h| h.score >= ctx.params.min_score);
-        let pred = (res.time_to_block(start), res.time_to_block(end));
+        let block = |t| res.time_to_char(t).map(|o| ctx.index.block_at(o));
+        let pred = (block(start), block(end));
         let snippet: String = tr.text.chars().take(60).collect();
         let verdict = match (hit, pred) {
             (None, _) => {

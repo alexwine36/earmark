@@ -50,7 +50,6 @@ pub struct Resolution {
     pub states: Vec<State>,
     /// Start time of each block; `None` when unresolved.
     pub times: Vec<Option<u64>>,
-    block_starts: Vec<u32>,
     max_gap_ms: u64,
 }
 
@@ -62,13 +61,14 @@ pub fn resolve(samples: &[Sample], block_starts: &[u32], p: &Params) -> Resoluti
         anchors,
         states: vec![State::Unresolved; n_blocks],
         times: vec![None; n_blocks],
-        block_starts: block_starts.to_vec(),
         max_gap_ms: p.max_gap_ms,
     };
     let rate = r.mean_rate();
     for b in 0..n_blocks {
         let (s, e) = (block_starts[b], block_starts[b + 1]);
-        let anchored = r.anchors.iter().find(|a| a.1 >= s && a.1 < e).copied();
+        // Anchors are strictly increasing in offset.
+        let k = r.anchors.partition_point(|a| a.1 < s);
+        let anchored = r.anchors.get(k).filter(|a| a.1 < e).copied();
         r.times[b] = r.char_to_time(s);
         if let Some((t, off)) = anchored {
             r.states[b] = State::Anchored;
@@ -151,15 +151,6 @@ impl Resolution {
             return Some(a.1);
         }
         Some(a.1 + ((t - a.0) as f64 / (b.0 - a.0) as f64 * (b.1 - a.1) as f64) as u32)
-    }
-
-    pub fn time_to_block(&self, t: u64) -> Option<usize> {
-        let off = self.time_to_char(t)?;
-        Some(
-            self.block_starts
-                .partition_point(|&s| s <= off)
-                .saturating_sub(1),
-        )
     }
 
     pub fn block_to_time(&self, block: usize) -> Option<u64> {
@@ -264,8 +255,8 @@ mod tests {
             r.block_to_time(1),
             Some(1_000 + (90.0 / 295.0 * 19_000.0) as u64)
         );
-        assert_eq!(r.time_to_block(10_000), Some(1));
-        assert_eq!(r.time_to_block(500), None);
+        assert!((100..200).contains(&r.time_to_char(10_000).unwrap()));
+        assert_eq!(r.time_to_char(500), None);
         assert_eq!(r.block_to_time(4), None);
         // first block backs off from its anchor at the mean rate
         assert!(r.block_to_time(0).unwrap() < 1_000);
