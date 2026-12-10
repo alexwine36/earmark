@@ -1,6 +1,6 @@
 import { LibraryScreen } from "@repo/screens/library";
 import { createFileRoute } from "@tanstack/react-router";
-import { httpClient } from "../client";
+import { httpClient } from "../api";
 
 export const Route = createFileRoute("/")({
   component: Library,

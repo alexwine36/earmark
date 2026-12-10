@@ -77,10 +77,10 @@ export const Reader = memo(function Reader(p: ReaderProps) {
     const el = outer.current;
     if (!el) return undefined;
     const o = el.getBoundingClientRect();
-    // Between blocks (a heading's margin), look a little higher.
-    for (let dy = 0; dy < 80; dy += 16) {
+    // Between blocks, or on a short last page, look higher, up to the top.
+    for (let y = o.height * LINE; y > 0; y -= 16) {
       const hit = document
-        .elementFromPoint(o.left + o.width / 2, o.top + o.height * LINE - dy)
+        .elementFromPoint(o.left + o.width / 2, o.top + y)
         ?.closest<HTMLElement>("[data-i]");
       if (hit && el.contains(hit)) return Number(hit.dataset.i);
     }

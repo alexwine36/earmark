@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { httpClient } from "./client";
+import { httpClient } from "./api";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {

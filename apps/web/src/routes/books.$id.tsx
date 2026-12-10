@@ -1,6 +1,6 @@
 import { BookScreen } from "@repo/screens/book";
 import { createFileRoute } from "@tanstack/react-router";
-import { createPlayer, httpClient } from "../client";
+import { createPlayer, httpClient } from "../api";
 
 export const Route = createFileRoute("/books/$id")({
   validateSearch: (s: Record<string, unknown>): { mode?: "listen" } =>
