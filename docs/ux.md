@@ -223,13 +223,20 @@ Our own components (in `ui`, so they have no data dependencies):
 
 The play functions run against a fake data client with one fixture book. Its block map mixes anchored, guessed and unresolved ranges, so stories and interaction tests share one source of truth.
 
-## Open questions for the owner
+## Decisions (2026-12-09)
 
-1. **Pause on switching to Read?** The default here is to pause, with follow-along opt-in. Would you rather the narrator keep going and the page follow by default?
-2. **Starting a guessed block early.** For guessed blocks we start at the low end of the error bound, which can mean replaying up to about 20 s. Is a few seconds of repetition better than the risk of missing words? (I think it is.)
-3. **Show sync detail to everyone?** It's hidden behind a setting now. Do you, as the owner-reader, want the colored margin dots on all the time during the first months of tuning?
-4. **Pages or scrolling?** The prototype scrolls; it's easier with follow-along and block ids. Do you want paginated reading (page turns) in v1? That affects the reader-engine choice (own renderer vs foliate-js).
-5. **Audio downloads.** Wi-Fi-only and whole-book by default. Would you rather download only the next few chapters to save phone storage?
-6. **Requests.** Always request both formats, or let the default depend on what you already own?
-7. **Lock-screen action.** Is "Open in reader" in the media notification worth it on iOS? It needs a custom action, and Android does it more easily.
-8. **Multiple listeners.** Is this single-user, or should positions be per user from the start? (That changes the "continue from your phone or the web?" note.)
+1. **Switching to Read pauses the audio.** Follow-along stays opt-in.
+2. **Guessed blocks start early.** Replaying a few seconds (up to about 20 s) beats missing words.
+3. **Page turns are the default, with scrolling as an option.** Turning pages feels better to readers, and a slipped finger can't lose your place. This favours a paginated reader engine (foliate-js or our own paginator over the block model); the prototype's scrolling is a placeholder.
+4. **One user.** Positions are not per user in v1.
+5. **Chaptarr requests follow the user's Chaptarr configuration** (which formats and profiles they've set up), defaulting to both formats.
+
+## Still open
+
+- **Sync detail:** show it permanently while tuning, or keep it behind the setting?
+- **Audio downloads:** whole book on Wi-Fi, or only the next few chapters?
+- **Lock-screen "Open in reader":** worth the custom iOS action?
+
+## Wording
+
+UI copy says "the server" or "processing", never "your NAS" or "self-hosted". A hosted version may come later ([ideas.md](ideas.md)), and the same screens should read correctly in both.
