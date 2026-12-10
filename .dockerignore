@@ -1,0 +1,14 @@
+.git
+.claude
+.env
+target
+data
+samples
+out
+**/node_modules
+**/dist
+**/.turbo
+**/.tanstack
+**/storybook-static
+.fallow
+.DS_Store

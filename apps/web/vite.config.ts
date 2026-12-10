@@ -14,6 +14,9 @@ export default defineConfig(({ mode }) => {
       react(),
     ],
     // apps/server serves /api: API_URL, or the server on its PORT.
+    // The SPA shell is prerendered through a preview server; in Docker "localhost" listens
+    // and connects on different address families, so pin IPv4.
+    preview: { host: "127.0.0.1" },
     server: {
       proxy: {
         "/api": env.API_URL || `http://localhost:${env.PORT || 8080}`,

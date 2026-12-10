@@ -130,7 +130,7 @@ crates/
 
 - **One data interface for both apps.** `screens` call a typed client. On web it's HTTP to the server. On mobile it's Tauri commands backed by local SQLite. The Rust types live once in a shared crate, and `specta` (with `tauri-specta` for commands) generates the TS types and command bindings. A CI script fails if the generated bindings drift from the Rust types, as in skein.
 - **Storybook from day one.** It's cheap to add while `ui` is empty and hard to retrofit. Stories cover components, then pages, with interaction tests. It runs Tailwind v4 through the shared config.
-- **Deploy:** one Docker image (server + web build), with an optional Vulkan variant that has Mesa RADV and `/dev/dri` passthrough.
+- **Deploy:** one Docker image (`Dockerfile`, `compose.yaml`): the server serves the web build from `WEB_DIR`, falling back to `_shell.html` for app routes. Build args pick the variant: `GPU=vulkan` adds whisper.cpp's Vulkan backend and Mesa RADV (run with `/dev/dri` passed through), and `AVX512=ON` adds AVX-512 kernels. The default needs only AVX2 (x86-64-v3). ggml's runtime CPU dispatch (`GGML_BACKEND_DL` + `GGML_CPU_ALL_VARIANTS`) would pick per CPU, but it needs shared libraries and whisper-rs links ggml statically; `GGML_NATIVE=ON` would tune for the build machine. The server logs whisper.cpp's system info (`AVX2 = 1 ...`) when it loads a model.
 
 ## Quality gates
 
@@ -164,10 +164,10 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 
 - Run decoding and transcription at the same time (decode workers feed a channel).
 - Replace the per-chunk ffmpeg process (decoding cost above).
-- Docker/NAS builds must set `GGML_NATIVE=ON`. The repo's `.cargo/config.toml` turns it off for the M5 Mac.
 - Add requested/downloading from Chaptarr's queue to `LibraryStatus`.
 - Fetch `/bookfile` concurrently (or in one request, if Chaptarr accepts several `bookId`s like Readarr) once many books have files. It's one request per book today.
-- The Chaptarr webhook has no authentication. Add a shared secret before exposing the server beyond the LAN.
+- The webhook takes HTTP Basic credentials (`WEBHOOK_USERNAME`/`WEBHOOK_PASSWORD`), but the UI and the rest of `/api` have no authentication. Add it, or an authenticating proxy, before exposing the server beyond the LAN.
+- The Vulkan image builds but hasn't run on the NAS's Radeon 780M yet: the `bench` step measures it against the CPU build.
 - HTTP lease endpoints for remote (mobile) workers. `ChunkJob` and `ChunkResult` already serialize; the database lease is the only transport today.
 - Each whisper.cpp job uses every CPU thread. With `WORKERS` above 1, cap threads per worker so the NAS stays responsive.
 - Fill `LibraryBook::chapters` from the block map, and flag a low anchor rate (edition mismatch) as needing attention. Today only errors and "nothing matched at all" do.

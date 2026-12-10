@@ -1,0 +1,26 @@
+# read-sync on a NAS. Build or load the image first (README: "Run on a NAS (Docker)"),
+# copy .env.example to .env and fill it in, then `docker compose up -d`.
+services:
+  read-sync:
+    image: read-sync:latest # read-sync:vulkan for the Vulkan build
+    container_name: read-sync
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Where the media is mounted below (overrides .env); Chaptarr's CHAPTARR_PATH_PREFIX maps onto it.
+      MEDIA_PATH_PREFIX: /media/books
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data # database and model cache; must be writable by uid 1000 (or set `user:`)
+      - /path/to/media/books:/media/books:ro # the NAS folder Chaptarr calls /data/media/books
+    # user: "1000:1000" # the owner of ./data on the NAS, if not 1000
+    # whisper.cpp runs one thread per CPU the container may use; cap it to keep the NAS
+    # responsive (and it can be faster: busy-waiting threads fight anything else running).
+    # cpus: 8
+    # Vulkan image only: pass the GPU through. group_add needs the host's render group id
+    # (`getent group render`, often 105 or 109).
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "105"
