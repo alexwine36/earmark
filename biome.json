@@ -10,6 +10,7 @@
       "**",
       "!docs",
       "!.agents",
+      "!.claude",
       "!packages/bindings/src/index.ts",
       "!apps/web/src/routeTree.gen.ts"
     ]
