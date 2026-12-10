@@ -22,9 +22,8 @@ use axum::{
 };
 use chaptarr::{Pair, Record};
 use rusqlite::Connection;
-use serde::Serialize;
 use tokio::sync::Notify;
-use types::LibraryBook;
+use types::{Health, LibraryBook, SyncStatus};
 
 /// Config comes from the environment only.
 struct Config {
@@ -79,16 +78,6 @@ impl Config {
     }
 }
 
-/// The outcome of library sync, so failures are visible outside the logs.
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncStatus {
-    /// Unix seconds.
-    last_sync_at: Option<u64>,
-    last_success_at: Option<u64>,
-    last_error: Option<String>,
-}
-
 struct AppState {
     db: Mutex<Connection>,
     sync: Mutex<SyncStatus>,
@@ -135,8 +124,11 @@ fn router(state: Shared) -> Router {
         .with_state(state)
 }
 
-async fn health(State(s): State<Shared>) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "ok": true, "sync": &*s.sync.lock().unwrap() }))
+async fn health(State(s): State<Shared>) -> Json<Health> {
+    Json(Health {
+        ok: true,
+        sync: s.sync.lock().expect("sync lock poisoned").clone(),
+    })
 }
 
 type ApiError = (StatusCode, String);

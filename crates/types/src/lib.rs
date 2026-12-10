@@ -128,6 +128,25 @@ pub enum BlockKind {
     },
 }
 
+/// The server's health, as `/api/health` serves it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Health {
+    pub ok: bool,
+    pub sync: SyncStatus,
+}
+
+/// The outcome of library sync, so failures are visible outside the logs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    /// Unix seconds.
+    #[specta(type = Option<f64>)]
+    pub last_sync_at: Option<u64>,
+    #[specta(type = Option<f64>)]
+    pub last_success_at: Option<u64>,
+    pub last_error: Option<String>,
+}
+
 /// Which view the reader was in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -169,7 +188,8 @@ mod tests {
             .register::<BookDetail>()
             .register::<BlockMap>()
             .register::<ContentBlock>()
-            .register::<Position>();
+            .register::<Position>()
+            .register::<Health>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"

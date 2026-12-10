@@ -1,4 +1,12 @@
-import type { DataClient, LibraryBook } from "./client";
+import type { State, SyncStatus } from "@repo/bindings";
+import type {
+  BlockMap,
+  BookDetail,
+  ContentBlock,
+  DataClient,
+  LibraryBook,
+  Position,
+} from "./client";
 
 const a = "anchored" as const;
 const g = "guessed" as const;
@@ -43,6 +51,129 @@ const mockBooks: LibraryBook[] = [
   },
 ];
 
-export function mockClient(books: LibraryBook[] = mockBooks): DataClient {
-  return { listBooks: async () => books };
+// Kenneth Grahame, The Wind in the Willows (1908), public domain.
+const RIVER_BANK = [
+  "The Mole had been working very hard all the morning, spring-cleaning his little home. First with brooms, then with dusters; then on ladders and steps and chairs, with a brush and a pail of whitewash; till he had dust in his throat and eyes, and splashes of whitewash all over his black fur, and an aching back and weary arms.",
+  "Spring was moving in the air above and in the earth below and around him, penetrating even his dark and lowly little house with its spirit of divine discontent and longing. It was small wonder, then, that he suddenly flung down his brush on the floor, said “Bother!” and “O blow!” and also “Hang spring-cleaning!” and bolted out of the house without even waiting to put on his coat.",
+  "Something up above was calling him imperiously, and he made for the steep little tunnel which answered in his case to the gravelled carriage-drive owned by animals whose residences are nearer to the sun and air. So he scraped and scratched and scrabbled and scrooged, and then he scrooged again and scrabbled and scratched and scraped, working busily with his little paws and muttering to himself, “Up we go! Up we go!” till at last, pop! his snout came out into the sunlight, and he found himself rolling in the warm grass of a great meadow.",
+  "“This is fine!” he said to himself. “This is better than whitewashing!” The sunshine struck hot on his fur, soft breezes caressed his heated brow, and after the seclusion of the cellarage he had lived in so long the carol of happy birds fell on his dulled hearing almost like a shout.",
+  "Jumping off all his four legs at once, in the joy of living and the delight of spring without its cleaning, he pursued his way across the meadow till he reached the hedge on the further side.",
+  "“Hold up!” said an elderly rabbit at the gap. “Sixpence for the privilege of passing by the private road!” He was bowled over in an instant by the impatient and contemptuous Mole, who trotted along the side of the hedge chaffing the other rabbits as they peeped hurriedly from their holes to see what the row was about.",
+  "It all seemed too good to be true. Hither and thither through the meadows he rambled busily, along the hedgerows, across the copses, finding everywhere birds building, flowers budding, leaves thrusting—everything happy, and progressive, and occupied. And instead of having an uneasy conscience pricking him and whispering “whitewash!” he somehow could only feel how jolly it was to be the only idle dog among all these busy citizens.",
+  "He thought his happiness was complete when, as he meandered aimlessly along, suddenly he stood by the edge of a full-fed river. Never in his life had he seen a river before—this sleek, sinuous, full-bodied animal, chasing and chuckling, gripping things with a gurgle and leaving them with a laugh, to fling itself on fresh playmates that shook themselves free, and were caught and held again.",
+  "All was a-shake and a-shiver—glints and gleams and sparkles, rustle and swirl, chatter and bubble. The Mole was bewitched, entranced, fascinated. By the side of the river he trotted as one trots, when very small, by the side of a man who holds one spellbound by exciting stories; and when tired at last, he sat on the bank, while the river still chattered on to him, a babbling procession of the best stories in the world.",
+];
+
+type Spec = { kind: "heading" | "paragraph" | "image"; text: string };
+const p = (text: string): Spec => ({ kind: "paragraph", text });
+const h = (text: string): Spec => ({ kind: "heading", text });
+
+// Three chapters; their block states, in order, are in STATES below.
+const SPECS: Spec[][] = [
+  [h("I. The River Bank"), ...RIVER_BANK.map(p)],
+  [
+    h("II. The Open Road"),
+    { kind: "image", text: "A river bank, drawn in ink" },
+    ...RIVER_BANK.slice(0, 5).reverse().map(p),
+  ],
+  [h("III. The Wild Wood"), ...RIVER_BANK.slice(4).map(p)],
+];
+// Chapter I is synced but for one close match; chapter II is a run of close matches between
+// two anchors; chapter III ends in a stretch that isn't synced yet.
+const STATES = "aaaaagaaaa" + "aggggga" + "aaauuu";
+
+/** A fixture book shared by stories and interaction tests. */
+export type MockBook = {
+  detail: BookDetail;
+  content: ContentBlock[];
+  map: BlockMap | null;
+  position: Position | null;
+};
+
+function buildBook(): MockBook {
+  const content: ContentBlock[] = [];
+  const blocks: BlockMap["blocks"] = [];
+  const anchors: BlockMap["anchors"] = [];
+  let t = 4000;
+  for (const [spine, specs] of SPECS.entries())
+    for (const s of specs) {
+      const i = content.length;
+      const id = `${spine}:/p[${i}]:0-${s.text.length}`;
+      content.push(
+        s.kind === "image"
+          ? { id, spine, kind: "image", href: "img/river.svg", text: s.text }
+          : { id, spine, kind: s.kind, text: s.text },
+      );
+      const state =
+        ({ a, g, u } as Record<string, State>)[STATES[i] ?? "u"] ?? u;
+      blocks.push({ id, state, startMs: state === u ? null : t });
+      if (state === a) anchors.push([t + 300, i]);
+      // About 2.6 words a second, plus a pause.
+      t += Math.round((s.text.split(/\s+/).length / 2.6) * 1000) + 800;
+    }
+  return {
+    detail: {
+      ...(mockBooks[0] as LibraryBook),
+      error: null,
+      round: 3,
+      jobs: { queued: 0, leased: 0, done: 40, failed: 0 },
+      audioMs: [t + 5000],
+    },
+    content,
+    map: { blocks, anchors },
+    position: null,
+  };
+}
+
+export const mockBook = buildBook();
+
+const RIVER_SVG = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 160"><path d="M0 110 C80 80 150 140 300 100" stroke="currentColor" fill="none" stroke-width="3"/><path d="M0 130 C90 100 160 160 300 125" stroke="currentColor" fill="none" stroke-width="2"/></svg>',
+)}`;
+
+/** Silent 8 kHz mono WAV of `ms`, so stories exercise a real <audio> element. */
+function silence(ms: number) {
+  const n = Math.round(ms * 8);
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o: number, s: string) => {
+    for (const [k, c] of [...s].entries()) v.setUint8(o + k, c.charCodeAt(0));
+  };
+  str(0, "RIFF");
+  v.setUint32(4, 36 + n, true);
+  str(8, "WAVEfmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, 1, true); // mono
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  str(36, "data");
+  v.setUint32(40, n, true);
+  new Uint8Array(buf, 44).fill(128);
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+let audioUrl: string | undefined;
+
+export function mockClient(
+  books: LibraryBook[] = mockBooks,
+  book: MockBook = mockBook,
+  sync: SyncStatus = { lastSyncAt: 1, lastSuccessAt: 1, lastError: null },
+): DataClient {
+  return {
+    listBooks: async () => books,
+    health: async () => ({ ok: true, sync }),
+    getBook: async () => book.detail,
+    getContent: async () => book.content,
+    getMap: async () => book.map,
+    getPosition: async () => book.position,
+    savePosition: async () => {},
+    audioUrl: () => {
+      audioUrl ??= silence(book.detail.audioMs[0] ?? 0);
+      return audioUrl;
+    },
+    assetUrl: () => RIVER_SVG,
+  };
 }

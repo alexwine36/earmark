@@ -227,7 +227,7 @@ The play functions run against a fake data client with one fixture book. Its blo
 
 1. **Switching to Read pauses the audio.** Follow-along stays opt-in.
 2. **Guessed blocks start early.** Replaying a few seconds (up to about 20 s) beats missing words.
-3. **Page turns are the default, with scrolling as an option.** Turning pages feels better to readers, and a slipped finger can't lose your place. This favours a paginated reader engine (foliate-js or our own paginator over the block model); the prototype's scrolling is a placeholder.
+3. **Page turns are the default, with scrolling as an option.** Turning pages feels better to readers, and a slipped finger can't lose your place. The reader paginates with its own CSS-columns paginator over the block model (see design.md, "Web reader and listener").
 4. **One user.** Positions are not per user in v1.
 5. **Chaptarr requests follow the user's Chaptarr configuration** (which formats and profiles they've set up), defaulting to both formats.
 

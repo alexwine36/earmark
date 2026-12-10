@@ -15,7 +15,13 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            // Play functions click with synthetic events, which never count as a user
+            // gesture, so the audio stories need autoplay allowed.
+            provider: playwright({
+              launchOptions: {
+                args: ["--autoplay-policy=no-user-gesture-required"],
+              },
+            }),
             instances: [{ browser: "chromium" }],
           },
         },

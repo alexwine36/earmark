@@ -98,8 +98,9 @@ How the server does it today (all in SQLite, `apps/server`):
 - **Two kinds of leased work**, both with a 10-minute lease, so abandoned work is retried: book work (plan the first pass: probe the audio in parallel, read the EPUB's language, store the `BookSpec` on the book and queue the chunks; or resolve a finished round) and chunk jobs (a row with the time and length; leasing joins in the book's spec to hand out a self-contained `ChunkJob`). A chunk job is tried 3 times, then failed; its error shows on the book, and the round goes on without it. All leases are released when the server starts, since today one process owns them all.
 - **A round ends** when the book has no queued or leased jobs. A worker then resolves everything sampled so far, stores the map (so it fills in while refining), and queues the chunks the policy asks for. When it asks for none, the book is ready, or failed if nothing matched.
 - **The worker** is `WORKERS` threads (default 1), each with its own engine (`ENGINE`, `MODEL`; loaded once) and its last book cached. Jobs are leased book by book, so one book finishes, refinement included, before the next starts. A queued book is planned only while fewer than `WORKERS` books are processing, so a large first import starts transcribing at once.
-- **API:** `GET /api/books/:id` (status, sync %, job counts, round, error), `GET /api/books/:id/map` (the latest `BlockMap`), `POST /api/books/:id/process`.
-- **Schema versions:** `PRAGMA user_version`. Any version other than the current one is recreated, which is fine while nothing but derived data is stored. Write real migrations before positions or settings are stored. The database runs in WAL mode.
+- **API:** `GET /api/books/:id` (status, sync %, job counts, round, error, each audio file's duration), `GET /api/books/:id/map` (the latest `BlockMap`), `POST /api/books/:id/process`. For the reader: `GET /api/books/:id/content` (the blocks in reading order, ids matching the map, each a paragraph, heading or image; parsed once and cached, only the last book opened), `GET /api/books/:id/assets/{href}` (only hrefs of the book's image blocks, read from the EPUB), `GET /api/books/:id/audio/{n}` (the book's own audio files by index, with range requests; M4B is served as `audio/mp4`), and `GET`/`PUT /api/books/:id/position`. `GET /api/health` reports the last library sync (`Health`), so an empty library can say why.
+- **Positions:** one per book (one user, decision 4): block id, audio ms, mode and the client's `updatedAt`. An older position never replaces a newer one. Library sync and reprocessing leave them alone; they go only with the book. `LibraryBook.progress` is the position's ms over the audio's total.
+- **Schema versions:** `PRAGMA user_version`, migrated step by step in one transaction (`MIGRATIONS` in `db.rs`, append only). v2 is the frozen base; anything older held only derived data and is recreated at v2 first. A database newer than the build is refused. v3 adds positions. The database runs in WAL mode.
 
 ## Library sync
 
@@ -146,7 +147,6 @@ lefthook runs the fast checks before each commit, as in skein.
 - **Engine defaults per platform:** decided by the `bench` binary on the NAS (whisper.cpp with Vulkan vs Candle on CPU vs Parakeet).
 - **Chunk length and density:** how many seconds per chunk, and how many chunks per minute, give reliable anchors? Measure this with `bench` on real books.
 - **Mismatched editions** (abridged audio, different edition): detect them as a low anchor rate and show the problem in the UI.
-- **Reader:** build our own over the block model, or wrap an engine (foliate-js, Readium)? The block ids have to map onto whatever renders.
 - **Export:** generate EPUB 3 Media Overlays (SMIL) at block level for Thorium, Readest and other readers. Apple Books only plays them in fixed-layout books.
 
 ## Spike results (2026-12-09)
@@ -172,10 +172,28 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 - Releasing every lease at startup assumes one process owns them. Keep remote workers' leases once they exist.
 - Text normalization (numbers spelled out) is English-only, even though engines now get the book's language.
 
-### Deferred to the next UI work
+## Web reader and listener (2026-12-10)
 
-- Put ux.md's UI type scale (12/13/15/17/20/24/30 px) and the pill shadow into the `@theme` tokens, and replace one-off sizes like `text-[13px]` in components. This changes rendered sizes slightly (14→13, 16→15 px).
-- Move `BookRow` and a `StatusLine` into `ui` once a second screen needs them (ux.md's component list).
+The book screen (`screens/book.tsx`, route `/books/$id` in `apps/web`) holds the reader, the player and the switch between them. The switch logic is pure functions in `screens/sync.ts`, unit-tested; the Storybook play functions test it end to end against the mock client, whose fixture book mixes anchored, guessed and unresolved blocks and plays generated silent audio.
+
+- **Our own paginator, not foliate-js.** The reader renders our blocks, so every element carries its block id and index: the reading line, the landing wash and follow-along are plain DOM lookups. foliate-js renders the EPUB's own XHTML in an iframe, so we'd have to map its CFIs back to our block ids, and we'd ship a second EPUB parser beside `text`. The paginator is CSS columns one page wide inside a clipped box, turned a page at a time, one chapter (spine item) at a time so layout stays cheap on long books. Scrolling is a setting. The cost: publisher CSS, inline formatting (italics), tables and footnotes aren't rendered, only our block text.
+- **The switch, as built:** "here" is the block a navigation landed on, or the block at the reading line (30% down) after paging by hand, or a paragraph tapped in the last 10 s. Start times follow ux.md's table, with "guessed" meaning the previous anchor's time but never more than 20 s early. The "now" block is the last timed block at or before the playhead plus the 1.5 s lead-in, so a switch shows the block it started for. Switching to Read pauses unless "Keep playing while I read" is on.
+- **Follow-along ships whole:** the setting, the mini player, the narrator's dot and wash, the page following the narrator, "Back to narrator" after paging by hand, and "▶ From here".
+- **The position** is saved 2 s after it settles (every ~10 s while playing), at once on a mode switch, on page hide (`keepalive`), and on leaving the book; it's restored on open. Settings (page theme, size, layout, follow-along) live in `localStorage`.
+- On a Dusk or Night page the screen sets `.dark`, so shared controls use the dark tokens.
+
+### Deferred from the reader step
+
+- **Book detail and the sync map strip.** Library rows open the reader directly; `LibraryBook::chapters` is still empty server-side (see above).
+- **The shared-element View Transition** on a switch (ux.md, 320 ms) and its reduced-motion crossfade. Switches are instant today.
+- **Feathered edges** on the guessed wash: a mask would also fade the text once the wash is gone. It's a fainter, wider wash without them.
+- **Immersion** (chrome fading until you touch), the TOC panel, sleep timer, scrubber chapter ticks and unsynced hatching, and fonts other than Literata.
+- **"Started 40 s earlier"** in the unresolved bar: we don't know the unsynced block's time, so the bar says "at the last sure point".
+- **Nudges teaching the resolver** ("sample more here"): Earlier / Later only move playback or the highlight.
+- **Progress for ebook-only books:** progress is audio ms over total, so it's 0 without audio.
+- **"Listen from the start of chapter 12 anyway?"**: the disabled Listen pill explains, but offers no way to start anyway.
+- Multi-file audio is unit-tested (time ↔ file) but only single-file books were tried in a browser. The content cache holds one book; gzip for `/content` (about 1 MB for a long book) isn't on.
+- The app chrome doesn't follow the system's dark mode yet; only the book screen goes dark, with its page.
 
 ## Build order
 

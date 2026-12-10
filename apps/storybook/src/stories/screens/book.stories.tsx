@@ -1,0 +1,256 @@
+import { BookScreen, SETTINGS_KEY } from "@repo/screens/book";
+import type { Position } from "@repo/screens/client";
+import { type MockBook, mockBook, mockClient } from "@repo/screens/mock-client";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+
+// The fixture: chapter I is blocks 0–9 (5 is a close match), chapter II 10–16 (11–15 close
+// matches between two anchors), chapter III 17–22 (20–22 not synced yet).
+const blocks = mockBook.map?.blocks ?? [];
+const start = (i: number) => blocks[i]?.startMs ?? 0;
+
+function book(position: Partial<Position> & { index: number }): MockBook {
+  return {
+    ...mockBook,
+    position: {
+      blockId: mockBook.content[position.index]?.id ?? "",
+      ms: position.ms ?? start(position.index),
+      mode: position.mode ?? "read",
+      updatedAt: 0,
+    },
+  };
+}
+
+const client = (b: MockBook) => mockClient(undefined, b);
+
+function settings(s: object) {
+  return () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ page: "dusk", fontSize: 19, layout: "paged", ...s }),
+    );
+    return () => localStorage.removeItem(SETTINGS_KEY);
+  };
+}
+
+/** The playhead in ms (the fixture has one audio file). */
+const playhead = (root: HTMLElement) =>
+  (root.querySelector("audio")?.currentTime ?? 0) * 1000;
+
+async function expectPlayhead(root: HTMLElement, ms: number) {
+  await waitFor(() => expect(Math.abs(playhead(root) - ms)).toBeLessThan(800), {
+    timeout: 4000,
+  });
+}
+
+const meta = {
+  title: "Screens/Book",
+  component: BookScreen,
+  parameters: { layout: "fullscreen" },
+  beforeEach: settings({}),
+  args: { client: client(book({ index: 2 })), bookId: "willows", onBack: fn() },
+} satisfies Meta<typeof BookScreen>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Read: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("article", { name: "Book text" }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("heading", { name: "I. The River Bank", level: 2 }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const Scrolling: Story = { beforeEach: settings({ layout: "scroll" }) };
+
+export const Listen: Story = { args: { mode: "listen" } };
+
+/** Read → Listen on a sure block: 1.5 s before it, no bar. */
+export const SwitchAnchored: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Listen" }),
+    );
+    await expectPlayhead(canvasElement, start(2) - 1500);
+    await expect(canvas.queryByText(/Close match/)).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Read" })).toBeVisible();
+  },
+};
+
+/** A paragraph tapped in the last 10 s is "here", not the reading line. */
+export const TappedParagraphWins: Story = {
+  beforeEach: settings({ layout: "scroll" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const listen = await canvas.findByRole("button", { name: "Listen" });
+    const third = canvasElement.querySelector<HTMLElement>('[data-i="3"]');
+    if (!third) throw new Error("block 3 isn't on the page");
+    await userEvent.click(third);
+    await userEvent.click(listen);
+    await expectPlayhead(canvasElement, start(3) - 1500);
+  },
+};
+
+/** Read → Listen on a close match: starts early, the bar offers one-block nudges. */
+export const SwitchGuessed: Story = {
+  args: { client: client(book({ index: 5 })) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Listen" }),
+    );
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Close match. Started a few seconds early.",
+    );
+    // Early, but no earlier than the sure block before it.
+    await waitFor(() =>
+      expect(playhead(canvasElement)).toBeGreaterThan(start(4)),
+    );
+    await expect(playhead(canvasElement)).toBeLessThan(start(5) - 1000);
+    await userEvent.click(canvas.getByRole("button", { name: "Later ›" }));
+    await expectPlayhead(canvasElement, start(6) - 1500);
+  },
+};
+
+/** Read → Listen where sync hasn't reached: starts at the last sure block. */
+export const SwitchUnresolved: Story = {
+  args: { client: client(book({ index: 21 })) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Listen" }),
+    );
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "This part isn't synced yet. Started at the last sure point.",
+    );
+    await expectPlayhead(canvasElement, start(19) - 1500);
+  },
+};
+
+async function switchToRead(root: HTMLElement) {
+  const canvas = within(root);
+  await userEvent.click(await canvas.findByRole("button", { name: "Read" }));
+  await expect(root.querySelector("audio")?.paused).toBe(true);
+  return canvas;
+}
+
+/** Listen → Read on a sure block: audio pauses, one paragraph gets the wash. */
+export const LandingAnchored: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 2, ms: start(2) + 3000, mode: "listen" })),
+  },
+  play: async ({ canvasElement }) => {
+    await switchToRead(canvasElement);
+    const washed = canvasElement.querySelectorAll("[data-land]");
+    await expect([...washed].map((e) => e.getAttribute("data-i"))).toEqual([
+      "2",
+    ]);
+    await expect(washed[0]).toHaveAttribute("data-land", "anchored");
+  },
+};
+
+/** Listen → Read on a close match: a wider wash over the error range, and the bar. */
+export const LandingGuessed: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 13, ms: start(13) + 2000, mode: "listen" })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = await switchToRead(canvasElement);
+    const washed = canvasElement.querySelectorAll('[data-land="guessed"]');
+    await expect(washed.length).toBeGreaterThan(1);
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Close match.",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Later ›" }));
+    await expect(
+      canvasElement.querySelector('[data-land="anchored"]'),
+    ).toHaveAttribute("data-i", "14");
+  },
+};
+
+/** Listen → Read past the synced part: lands at the last sure block. */
+export const LandingUnresolved: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 19, ms: start(19) + 30_000, mode: "listen" })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = await switchToRead(canvasElement);
+    await expect(canvasElement.querySelector("[data-land]")).toHaveAttribute(
+      "data-i",
+      "19",
+    );
+    await expect(await canvas.findByRole("status")).toHaveTextContent(
+      "Synced up to here. The narrator is a little further on.",
+    );
+  },
+};
+
+/** "Keep playing while I read": the mini player; paging by hand stops following. */
+export const FollowAlong: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const play = await canvas.findByRole("button", { name: /^(Play|Pause)$/ });
+    if (play.getAttribute("aria-label") === "Play") await userEvent.click(play);
+    await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
+    await userEvent.click(canvas.getByRole("button", { name: "Read" }));
+    await expect(
+      await canvas.findByText("Following the narrator"),
+    ).toBeInTheDocument();
+    await expect(canvasElement.querySelector("audio")?.paused).toBe(false);
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    const back = await canvas.findByRole("button", {
+      name: /Back to narrator/,
+    });
+    await userEvent.click(back);
+    await expect(
+      canvas.queryByRole("button", { name: /Back to narrator/ }),
+    ).toBeNull();
+  },
+};
+
+/** No block map yet: Listen explains instead of switching. */
+export const NotSynced: Story = {
+  args: { client: client({ ...book({ index: 2 }), map: null }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Listen · not synced" }),
+    );
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Processing hasn't matched the audio to the text yet.",
+    );
+  },
+};
+
+export const Loading: Story = {
+  args: {
+    client: { ...mockClient(), getContent: () => new Promise(() => {}) },
+  },
+};
+
+export const LoadFailed: Story = {
+  args: {
+    client: {
+      ...mockClient(),
+      getBook: () => Promise.reject(new Error("the server answered 500")),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole("alert"),
+    ).toHaveTextContent(
+      "Couldn't open this book: Error: the server answered 500",
+    );
+  },
+};

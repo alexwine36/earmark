@@ -34,6 +34,12 @@ export type ContentBlock = {
 	text: string,
 } & BlockKind;
 
+/**  The server's health, as `/api/health` serves it. */
+export type Health = {
+	ok: boolean,
+	sync: SyncStatus,
+};
+
 /**  A book's chunk jobs by state. */
 export type JobCounts = {
 	queued: number,
@@ -93,3 +99,11 @@ export type Position = {
 
 /**  How sure the resolver is about a block's audio position. */
 export type State = "anchored" | "guessed" | "unresolved";
+
+/**  The outcome of library sync, so failures are visible outside the logs. */
+export type SyncStatus = {
+	/**  Unix seconds. */
+	lastSyncAt?: number | null,
+	lastSuccessAt?: number | null,
+	lastError?: string | null,
+};

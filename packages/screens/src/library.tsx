@@ -1,12 +1,21 @@
+import type { Mode, SyncStatus } from "@repo/bindings";
+import { BookRow } from "@repo/ui/components/book-row";
 import { Button } from "@repo/ui/components/button";
 import { Progress } from "@repo/ui/components/progress";
-import { cn } from "@repo/ui/lib/utils";
+import { StatusLine } from "@repo/ui/components/status-line";
 import { BookOpen, Headphones } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type DataClient, type LibraryBook, statusLine } from "./client";
 
-export function LibraryScreen({ client }: { client: DataClient }) {
+export function LibraryScreen({
+  client,
+  onOpen,
+}: {
+  client: DataClient;
+  onOpen: (id: string, mode: Mode) => void;
+}) {
   const [books, setBooks] = useState<LibraryBook[]>();
+  const [sync, setSync] = useState<SyncStatus>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -14,6 +23,11 @@ export function LibraryScreen({ client }: { client: DataClient }) {
     client.listBooks().then(
       (b) => live && setBooks(b),
       (e: unknown) => live && setError(String(e)),
+    );
+    // Health only explains an empty or stale library; failing to get it changes nothing.
+    client.health().then(
+      (h) => live && setSync(h.sync),
+      () => {},
     );
     return () => {
       live = false;
@@ -27,11 +41,22 @@ export function LibraryScreen({ client }: { client: DataClient }) {
       </p>
     );
   if (!books) return <p className="p-5 text-muted-foreground">Loading…</p>;
+  const notice = <SyncNotice sync={sync} />;
   const [current, ...rest] = books;
-  if (!current) return <p className="p-5">Your library is empty.</p>;
+  if (!current)
+    return (
+      <main className="mx-auto max-w-xl p-5">
+        {sync?.lastError || !sync?.lastSuccessAt ? (
+          notice
+        ) : (
+          <p>Your library is empty.</p>
+        )}
+      </main>
+    );
 
   return (
     <main className="mx-auto max-w-xl py-5">
+      {sync?.lastError && <div className="px-5 pb-5">{notice}</div>}
       <section className="px-5 pb-6" aria-label="Continue">
         <div className="text-xs font-medium text-muted-foreground">
           Continue
@@ -42,43 +67,67 @@ export function LibraryScreen({ client }: { client: DataClient }) {
         <div className="text-sm text-muted-foreground">{current.author}</div>
         <Progress className="mt-3 h-1" value={current.progress} />
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button variant="secondary" size="lg">
+          <Button
+            variant="secondary"
+            size="lg"
+            onClick={() => onOpen(current.id, "read")}
+          >
             <BookOpen />
             Read
           </Button>
-          <Button size="lg">
+          <Button size="lg" onClick={() => onOpen(current.id, "listen")}>
             <Headphones />
             Listen
           </Button>
         </div>
       </section>
       <ul aria-label="Library">
-        {rest.map((book) => (
-          <BookRow key={book.id} book={book} />
-        ))}
+        {rest.map((book) => {
+          const status = statusLine[book.status];
+          return (
+            <BookRow
+              key={book.id}
+              title={book.title}
+              author={book.author}
+              onOpen={
+                book.status === "wanted"
+                  ? undefined
+                  : () => onOpen(book.id, "read")
+              }
+              status={
+                <StatusLine dot={status.dot}>
+                  {status.text}
+                  {book.status === "processing" && ` ${book.sync}%`}
+                </StatusLine>
+              }
+            />
+          );
+        })}
       </ul>
     </main>
   );
 }
 
-function BookRow({ book }: { book: LibraryBook }) {
-  const status = statusLine[book.status];
+/** Why the library is empty or may be out of date: sync failed, or hasn't finished yet. */
+function SyncNotice({ sync }: { sync?: SyncStatus }) {
+  if (sync?.lastError)
+    return (
+      <div role="alert" className="rounded-lg border bg-muted p-3.5">
+        <StatusLine
+          dot="bg-destructive"
+          className="font-medium text-foreground"
+        >
+          The server couldn't sync the library from Chaptarr
+        </StatusLine>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {sync.lastSuccessAt ? "Showing the library from the last sync. " : ""}
+          It tries again on its own. Details: {sync.lastError}
+        </p>
+      </div>
+    );
   return (
-    <li className="flex items-center gap-3.5 px-5 py-2.5">
-      <div className="flex aspect-[2/3] w-12 items-center rounded-[3px] bg-muted p-1 font-reading text-[7px] leading-tight">
-        {book.title}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-semibold">{book.title}</div>
-        <div className="truncate text-sm text-muted-foreground">
-          {book.author}
-        </div>
-        <div className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
-          <span className={cn("size-[7px] rounded-full", status.dot)} />
-          {status.text}
-          {book.status === "processing" && ` ${book.sync}%`}
-        </div>
-      </div>
-    </li>
+    <p role="status" className="text-muted-foreground">
+      Syncing your library…
+    </p>
   );
 }

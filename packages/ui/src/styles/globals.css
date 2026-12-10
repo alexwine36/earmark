@@ -92,6 +92,87 @@
   --page-mark: oklch(0.7 0.1 112);
 }
 
+/* ux.md's UI type scale (ratio ≈ 1.2) and the mode pill's shadow. */
+@theme {
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.25rem;
+  --shadow-pill: 0 6px 20px -6px oklch(0 0 0 / 0.5);
+}
+
+/* Reader blocks (screens' reader): the landing wash, the margin dot, the narrator's block
+   during follow-along, and a tapped paragraph. */
+[data-block] {
+  position: relative;
+  border-radius: 6px;
+}
+[data-block]::before {
+  content: "";
+  position: absolute;
+  left: -15px;
+  top: 0.72em;
+  width: 6px;
+  height: 6px;
+  border-radius: 9px;
+  background: var(--page-mark);
+  opacity: 0;
+  transition: opacity 200ms;
+}
+[data-block][data-mark]::before {
+  opacity: 1;
+}
+/* Fades over 1.6 s so the eye has time to find it. */
+[data-block][data-land] {
+  --land-color: var(--page-now);
+  animation: land 1.6s ease-out forwards;
+}
+/* Guessed: fainter, over the block's whole error range. */
+[data-block][data-land="guessed"] {
+  --land-color: color-mix(in oklch, var(--page-now) 70%, transparent);
+}
+[data-block][data-narrator] {
+  background: color-mix(in oklch, var(--page-now) 45%, transparent);
+  box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-now) 45%, transparent);
+  transition:
+    background-color 300ms,
+    box-shadow 300ms;
+}
+[data-block][data-picked] {
+  background: color-mix(in oklch, var(--page-ink) 7%, transparent);
+  box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-ink) 7%, transparent);
+}
+@keyframes land {
+  from {
+    background-color: var(--land-color);
+    box-shadow: 0 0 0 8px var(--land-color);
+  }
+  to {
+    background-color: transparent;
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Full strength for 1.6 s, then gone without a fade. */
+  [data-block][data-land] {
+    animation-timing-function: steps(1, jump-end);
+  }
+  [data-block]::before,
+  [data-block][data-narrator] {
+    transition: none;
+  }
+}
+
 @theme inline {
   --font-sans: system-ui, sans-serif;
   --font-reading: "Literata Variable", Georgia, serif;

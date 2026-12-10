@@ -321,10 +321,12 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
 /// Zero-length block at char position `pos`: `<img src alt>` or SVG `<image xlink:href>`.
 fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
     let e = node.value().as_element().expect("image node is an element");
+    // By local name: `attr()` only matches attributes without a namespace, which misses
+    // SVG's `xlink:href` (calibre's cover pages).
     let href = e
-        .attr("src")
-        .or(e.attr("xlink:href"))
-        .or(e.attr("href"))
+        .attrs()
+        .find(|(k, _)| matches!(*k, "src" | "href"))
+        .map(|(_, v)| v)
         .unwrap_or_default();
     Block {
         id: BlockId {
@@ -551,6 +553,18 @@ mod tests {
         assert_eq!(
             b.iter().map(|b| &b.id).collect::<Vec<_>>(),
             again.iter().map(|b| &b.id).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn svg_cover_image_keeps_its_href() {
+        let html = r#"<html><body><div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="images/cover.jpg"/></svg></div></body></html>"#;
+        let b = blocks_from_xhtml(0, html);
+        assert_eq!(
+            b[0].kind,
+            Kind::Image {
+                href: "images/cover.jpg".into()
+            }
         );
     }
 
