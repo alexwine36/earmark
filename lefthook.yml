@@ -1,0 +1,10 @@
+# Fast checks before each commit. The full gate is `bun run check` (see README).
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      glob: "*.{js,ts,jsx,tsx,json,jsonc,css}"
+      run: bun x biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+    rust-fmt:
+      glob: "*.rs"
+      run: cargo fmt --all --check

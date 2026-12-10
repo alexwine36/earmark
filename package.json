@@ -1,0 +1,32 @@
+{
+  "name": "read-sync",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "storybook": "turbo run dev:storybook --filter=storybook",
+    "lint": "biome check",
+    "lint:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "format": "biome check --write && cargo fmt --all",
+    "check-types": "turbo run check-types",
+    "test": "turbo run test",
+    "test:rust": "cargo nextest run --workspace",
+    "test:bindings-drift": "bash scripts/check-bindings-drift.sh",
+    "fallow": "fallow dead-code && fallow dupes",
+    "check": "bun run lint && bun run check-types && bun run test && bun run fallow && bun run lint:rust && bun run test:rust && bun run test:bindings-drift",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "fallow": "^3.56.0",
+    "lefthook": "^2.3.2",
+    "turbo": "^2.11.14",
+    "typescript": "^6.0.3"
+  },
+  "packageManager": "bun@1.3.11",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

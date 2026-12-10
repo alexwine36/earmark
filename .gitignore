@@ -1,3 +1,9 @@
 target/
 /out/
 .claude/worktrees/
+node_modules/
+.turbo/
+dist/
+storybook-static/
+.tanstack/
+.fallow/

@@ -1,0 +1,31 @@
+{
+  "name": "storybook",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:storybook": "storybook dev -p 6006 --no-open",
+    "build": "storybook build -o storybook-static",
+    "check-types": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@repo/screens": "workspace:*",
+    "@repo/ui": "workspace:*",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@storybook/addon-vitest": "^11.0.3",
+    "@storybook/react-vite": "^11.0.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitest/browser-playwright": "^5.1.2",
+    "playwright": "^1.65.2",
+    "storybook": "^11.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

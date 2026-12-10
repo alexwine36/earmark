@@ -1,0 +1,29 @@
+{
+  "name": "@repo/screens",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./mock-client": "./src/mock-client.ts",
+    "./library": "./src/library.tsx"
+  },
+  "scripts": {
+    "check-types": "tsc",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@repo/bindings": "workspace:*",
+    "@repo/ui": "workspace:*",
+    "lucide-react": "^1.89.0"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19",
+    "react": "^19"
+  }
+}
