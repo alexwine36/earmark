@@ -132,6 +132,25 @@ lefthook runs the fast checks before each commit, as in skein.
 - **Reader:** build our own over the block model, or wrap an engine (foliate-js, Readium)? The block ids have to map onto whatever renders.
 - **Export:** generate EPUB 3 Media Overlays (SMIL) at block level for Thorium, Readest and other readers. Apple Books only plays them in fixed-layout books.
 
+## Spike results (2026-12-09)
+
+Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refinement. Full numbers are in the spike commit message and report.
+
+- **Sparse sampling works.** About 9% of the audio transcribed. *Unruly* (11.7 h, one MP3): 20/20 held-out checks within ±1 block. *Leonardo da Vinci* (9.2 h, 36 MP3s): 17/20 (85–90%).
+- **Speed:** whisper.cpp ran at 0.005–0.008× realtime with tiny/base, about 3× faster than Candle (0.015–0.027×). Both transcribed accurately. **Decoding with ffmpeg took more time than transcription** on the single large MP3.
+- **Leonardo's misses come from gap filling, not speech recognition.** The same spots miss with tiny and large-v3-turbo models. Next step: allow extra time at headings and paragraph breaks when filling gaps, or sample more densely there.
+- **Front and back matter** (title pages, notes, index) are the large "unresolved" counts: 0 unresolved blocks between the first and last anchor. Pin front matter to t=0 and mark back matter "not narrated".
+
+### Deferred to the server step
+
+- Move the per-chunk job (decode, transcribe, normalize, search) and the sampling policy (first-pass spacing, refinement midpoints, budget) out of `cli` into the library crates, so server and mobile workers share them.
+- `index` should own query normalization (build from the book, normalize inside `search`), so a caller can't forget it and get silently low scores.
+- Define the block-map output as a serializable type next to `Resolution`, not ad-hoc JSON in the CLI.
+- Run decoding and transcription at the same time (decode workers feed a channel), and probe file durations in parallel.
+- Replace the per-chunk ffmpeg process (decoding cost above).
+- Docker/NAS builds must set `GGML_NATIVE=ON`. The repo's `.cargo/config.toml` turns it off for the M5 Mac.
+- Pass the book's language to the engines instead of forcing English.
+
 ## Build order
 
 1. **Feasibility spike (crates only):** `audio` + `engine` (both Whisper backends) + `text` + `index` + `resolver` + `cli`/`bench`. Run on one real book. Success = blocks resolve correctly at a reasonable speed on the NAS.
