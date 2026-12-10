@@ -150,15 +150,16 @@ async fn book(
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<Json<types::BookDetail>, ApiError> {
     // Probes the audio if nothing has yet; the book still shows without it.
-    if let Err((code, e)) = reader::audio_files(&s, id).await
+    let probed = reader::audio_files(&s, id).await;
+    let detail = db::book(&s.db(), id)
+        .map_err(internal)?
+        .ok_or_else(not_found)?;
+    if let Err((code, e)) = probed
         && code != StatusCode::NOT_FOUND
     {
-        eprintln!("book {id:?}: probing audio failed: {e}");
+        eprintln!("{:?} ({id}): probing audio failed: {e}", detail.book.title);
     }
-    db::book(&s.db(), id)
-        .map_err(internal)?
-        .map(Json)
-        .ok_or_else(not_found)
+    Ok(Json(detail))
 }
 
 /// Processes the book again from scratch.
@@ -188,27 +189,60 @@ pub fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// How long to wait before the next sync after `failures` failures in a row: the normal
+/// interval after a success, else 30 s doubling up to it.
+fn sync_delay(failures: u32, interval: Duration) -> Duration {
+    match failures {
+        0 => interval,
+        n => Duration::from_secs(30)
+            .saturating_mul(1u32.checked_shl(n - 1).unwrap_or(u32::MAX))
+            .min(interval),
+    }
+}
+
+/// The error as `/api/health` and the logs show it, with a fix for macOS's Local Network
+/// privacy, which fails connections to the LAN with "No route to host".
+fn sync_error(e: &anyhow::Error) -> String {
+    let no_route = e
+        .chain()
+        .filter_map(|c| c.downcast_ref::<std::io::Error>())
+        .any(|io| io.raw_os_error() == Some(65));
+    if cfg!(target_os = "macos") && no_route {
+        format!(
+            "{e:#}. macOS Local Network privacy is blocking the connection: allow the app \
+             that launched the server (your terminal or editor) under System Settings › \
+             Privacy & Security › Local Network, then restart it"
+        )
+    } else {
+        format!("{e:#}")
+    }
+}
+
 async fn sync_loop(state: Shared, cfg: Config) {
     let client = chaptarr::Client::new(&cfg.chaptarr_url, &cfg.chaptarr_api_key);
+    let mut failures = 0u32;
     loop {
         let result = sync(&state, &client, &cfg).await;
         {
-            let mut status = state.sync.lock().unwrap();
+            let mut status = state.sync.lock().expect("sync lock poisoned");
             status.last_sync_at = Some(now());
             match result {
                 Ok(n) => {
                     eprintln!("sync: {n} books");
                     status.last_success_at = status.last_sync_at;
                     status.last_error = None;
+                    failures = 0;
                 }
                 Err(e) => {
-                    eprintln!("sync failed: {e:#}");
-                    status.last_error = Some(format!("{e:#}"));
+                    let e = sync_error(&e);
+                    eprintln!("sync failed: {e}");
+                    status.last_error = Some(e);
+                    failures = failures.saturating_add(1);
                 }
             }
         }
         tokio::select! {
-            _ = tokio::time::sleep(cfg.sync_interval) => {}
+            _ = tokio::time::sleep(sync_delay(failures, cfg.sync_interval)) => {}
             _ = state.trigger.notified() => {}
         }
     }
@@ -263,9 +297,18 @@ fn to_book(pair: Pair, map: impl Fn(&str) -> String) -> db::Book {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let cfg = Config::from_env()?;
+fn main() -> Result<()> {
+    // `.env` in the working directory or a parent; variables already set win. Loaded before
+    // the runtime starts any thread, since it sets the process environment.
+    if let Err(e) = dotenvy::dotenv()
+        && !e.not_found()
+    {
+        return Err(e).context("reading .env");
+    }
+    tokio::runtime::Runtime::new()?.block_on(serve(Config::from_env()?))
+}
+
+async fn serve(cfg: Config) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir)
         .with_context(|| format!("creating DATA_DIR {}", cfg.data_dir.display()))?;
     let state = AppState::new(db::open(&cfg.data_dir.join("read-sync.db"))?);
@@ -285,6 +328,16 @@ mod tests {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
     use types::LibraryStatus;
+
+    #[test]
+    fn failed_sync_retries_sooner_backing_off_to_the_interval() {
+        let secs = |failures| sync_delay(failures, Duration::from_secs(900)).as_secs();
+        let schedule: Vec<u64> = (0..8).map(secs).collect();
+        assert_eq!(schedule, [900, 30, 60, 120, 240, 480, 900, 900]);
+        assert_eq!(secs(u32::MAX), 900);
+        // An interval under 30 s is never exceeded.
+        assert_eq!(sync_delay(1, Duration::from_secs(10)).as_secs(), 10);
+    }
 
     #[tokio::test]
     async fn serves_library() {

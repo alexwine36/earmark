@@ -12,15 +12,18 @@ Read an ebook and listen to its audiobook from the same position. Design: [docs/
 - `apps/web`: TanStack Start in SPA mode
 - `apps/storybook`: stories and interaction tests for `ui` and `screens`
 
+## Run it locally
+
 ```sh
 bun install          # also installs the lefthook git hooks
-bun run dev          # web on :3000, proxies /api to the server on :8080
-CHAPTARR_URL=http://chaptarr:8789 CHAPTARR_API_KEY=... \
-CHAPTARR_PATH_PREFIX=/data/media/books MEDIA_PATH_PREFIX=/mnt/books \
-  cargo run -p server  # also DATA_DIR (./data), SYNC_INTERVAL_SECS (900), PORT (8080),
-                       # ENGINE (whisper-cpp), MODEL (base.en, from the Hugging Face cache), WORKERS (1)
+cp .env.example .env # then fill it in: every variable the server reads, with notes
+bun run dev          # the server (release build) and the web app; Ctrl-C stops both
 bun run storybook    # storybook on :6006
 ```
+
+Open http://localhost:3000; it proxies `/api` to the server on `PORT` (8080). Variables set in the shell win over `.env`.
+
+On macOS, if `/api/health` reports "No route to host", Local Network privacy is blocking the server: allow your terminal or editor under System Settings › Privacy & Security › Local Network, then restart. `CHAPTARR_FORWARD=1 bun run dev` instead routes Chaptarr through a localhost forwarder (`scripts/lan-forward.py`, port `CHAPTARR_FORWARD_PORT`, 18789), which is handy for agent test runs.
 
 ## Quality gates
 

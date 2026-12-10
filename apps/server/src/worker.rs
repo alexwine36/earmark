@@ -92,7 +92,7 @@ impl Worker {
                 Work::Resolve(spec) => self.resolve(&c, spec),
             };
             if let Err(e) = done {
-                eprintln!("{:?}: {e:#}", c.id);
+                eprintln!("{:?} ({}): {e:#}", c.title, c.id);
                 db::fail_book(&mut self.db(), &c, &format!("{e:#}"))?;
             }
             return Ok(true);
@@ -102,7 +102,10 @@ impl Worker {
         };
         let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
-            eprintln!("job {} ({:?}): {e}", lease.id, lease.book_id);
+            eprintln!(
+                "job {} of {:?} ({}): {e}",
+                lease.id, lease.title, lease.book_id
+            );
         }
         db::finish_job(&self.db(), lease.id, outcome)?;
         Ok(true)
@@ -122,7 +125,7 @@ impl Worker {
             .with_context(|| format!("no EPUB among the ebook files {ebook_files:?}"))?;
         let spec = BookSpec::read(&self.cfg.engine, &self.cfg.model, epub, audiobook_files)?;
         let at = self.policy.first_pass(spec.timeline().total_ms());
-        eprintln!("{:?}: first pass, {} chunks", c.id, at.len());
+        eprintln!("{:?} ({}): first pass, {} chunks", c.title, c.id, at.len());
         db::save_plan(&mut self.db(), c, &spec, &at, self.policy.chunk_ms)?;
         Ok(())
     }
@@ -150,7 +153,8 @@ impl Worker {
             done => format!("{done:?}"),
         };
         eprintln!(
-            "{:?}: round resolved, {} anchors, {}% synced, {next}",
+            "{:?} ({}): round resolved, {} anchors, {}% synced, {next}",
+            c.title,
             c.id,
             round.resolution.anchors.len(),
             round.map.synced_pct(),

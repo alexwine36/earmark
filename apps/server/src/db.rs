@@ -16,6 +16,12 @@ use types::{BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Mode, P
 #[serde(transparent)]
 pub struct BookId(pub i64);
 
+impl std::fmt::Display for BookId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 impl ToSql for BookId {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         self.0.to_sql()
@@ -170,6 +176,14 @@ const MIGRATIONS: &[&str] = &[
     // first needed so a queued book can be listened to; planned books already know them.
     "ALTER TABLE books ADD COLUMN audio TEXT;
      UPDATE books SET audio = json_extract(spec, '$.audio') WHERE spec IS NOT NULL;",
+    // v5: maps stored before `MappedBlock` gained `earlyMs` and `between` lack the guessed
+    // blocks' bounds, so those books are processed again (as `restart` does, keeping the
+    // probed audio, which hasn't changed). Positions are untouched.
+    "DELETE FROM jobs WHERE book_id IN (
+       SELECT id FROM books WHERE map IS NOT NULL AND instr(map, '\"earlyMs\"') = 0);
+     UPDATE books SET process = 'queued', lease_until = NULL, spec = NULL, sync = 0,
+       error = NULL, map = NULL
+     WHERE map IS NOT NULL AND instr(map, '\"earlyMs\"') = 0 AND process IS NOT NULL;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -566,6 +580,8 @@ pub fn map(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<Stri
 /// Book-level work a worker has leased.
 pub struct BookClaim {
     pub id: BookId,
+    /// For the logs.
+    pub title: String,
     /// Proves the claim is still ours when writing back; a restart clears it.
     pub lease: u64,
     pub work: Work,
@@ -591,7 +607,7 @@ pub fn claim_book(
     max_processing: u32,
 ) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
-    let Some((id, process, spec)) = conn
+    let Some((id, process, spec, title)) = conn
         .prepare_cached(
             "UPDATE books SET lease_until = ?2 WHERE id = (
                SELECT id FROM books
@@ -605,13 +621,14 @@ pub fn claim_book(
                      SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
                  END
                ORDER BY id LIMIT 1)
-             RETURNING id, process, spec",
+             RETURNING id, process, spec, title",
         )?
         .query_row(params![now, lease, max_processing], |r| {
             Ok((
                 r.get::<_, BookId>(0)?,
                 r.get::<_, Process>(1)?,
                 r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
             ))
         })
         .optional()?
@@ -634,7 +651,12 @@ pub fn claim_book(
             }
         }
     };
-    Ok(Some(BookClaim { id, lease, work }))
+    Ok(Some(BookClaim {
+        id,
+        title,
+        lease,
+        work,
+    }))
 }
 
 /// Takes the claim back if it's still ours: false if the book was restarted meanwhile.
@@ -756,6 +778,8 @@ pub fn fail_book(conn: &mut Connection, c: &BookClaim, error: &str) -> rusqlite:
 pub struct Lease {
     pub id: i64,
     pub book_id: BookId,
+    /// The book's, for the logs.
+    pub title: String,
     pub job: ChunkJob,
 }
 
@@ -768,7 +792,7 @@ pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opti
         let next = conn
             .prepare_cached(
                 "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
-                   j.state = 'leased' AND j.attempts >= ?2
+                   j.state = 'leased' AND j.attempts >= ?2, b.title
                  FROM jobs j JOIN books b ON b.id = j.book_id
                  WHERE j.state IN ('queued', 'leased') AND (j.state = 'queued' OR j.lease_until < ?1)
                  ORDER BY j.book_id, j.id LIMIT 1",
@@ -777,6 +801,7 @@ pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opti
                 let lease = Lease {
                     id: r.get(0)?,
                     book_id: r.get(1)?,
+                    title: r.get(6)?,
                     job: ChunkJob {
                         book: json(r, 4)?,
                         at_ms: r.get(2)?,
@@ -1124,6 +1149,55 @@ mod tests {
             .pragma_update(None, "user_version", VERSION + 1)
             .unwrap();
         assert!(open(&path).is_err());
+        remove_db(&path);
+    }
+
+    #[test]
+    fn v4_maps_without_guessed_bounds_are_reprocessed_and_positions_kept() {
+        let path = temp_db("v4");
+        {
+            // Book 1's map predates `earlyMs`/`between`; book 2's has them.
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..2] {
+                old.execute_batch(step).unwrap();
+            }
+            let old_map =
+                r#"{"blocks":[{"id":"b","state":"unresolved","startMs":null}],"anchors":[]}"#;
+            let new_map = r#"{"blocks":[{"id":"b","state":"unresolved","startMs":null,"earlyMs":null,"between":null}],"anchors":[]}"#;
+            for (id, map) in [(1, old_map), (2, new_map)] {
+                old.execute(
+                    "INSERT INTO books (id, title, author, files_sig, process, spec, sync, map, audio)
+                     VALUES (?1, 'T', 'A', '', 'ready', ?2, 80, ?3, '[]')",
+                    params![id, to_json(&spec()).unwrap(), map],
+                )
+                .unwrap();
+            }
+            old.execute_batch(
+                "INSERT INTO jobs (book_id, round, at_ms, len_ms, state) VALUES (1, 0, 0, 1, 'done');
+                 INSERT INTO positions VALUES (1, 'b', 5, 'read', 1);
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let state = |id: i64| -> (Option<Process>, Option<String>, Option<String>, i64) {
+            conn.query_row(
+                "SELECT process, map, audio, (SELECT count(*) FROM jobs WHERE book_id = ?1)
+                 FROM books WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            state(1),
+            (Some(Process::Queued), None, Some("[]".into()), 0)
+        );
+        assert_eq!(state(2).0, Some(Process::Ready));
+        assert!(state(2).1.is_some());
+        assert_eq!(position(&conn, BookId(1)).unwrap().unwrap().unwrap().ms, 5);
+        drop(conn);
         remove_db(&path);
     }
 
