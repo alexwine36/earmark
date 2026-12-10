@@ -23,7 +23,7 @@ bun run storybook    # storybook on :6006
 
 Open http://localhost:3000; it proxies `/api` to the server on `PORT` (8080). Variables set in the shell win over `.env`.
 
-On macOS, if `/api/health` reports "No route to host", Local Network privacy is blocking the server: allow your terminal or editor under System Settings › Privacy & Security › Local Network, then restart. `CHAPTARR_FORWARD=1 bun run dev` instead routes Chaptarr through a localhost forwarder (`scripts/lan-forward.py`, port `CHAPTARR_FORWARD_PORT`, 18789), which is handy for agent test runs.
+On macOS, `bun run dev` routes Chaptarr through a localhost forwarder (`scripts/lan-forward.py`, port `CHAPTARR_FORWARD_PORT`, 18789). Local Network privacy treats every rebuild of the server as a new program and blocks it from the LAN ("No route to host") until it's approved again, while python stays the same program. The first run asks once to let python reach the local network. Set `CHAPTARR_FORWARD=0` to connect directly, as Docker and Linux do.
 
 ## Quality gates
 

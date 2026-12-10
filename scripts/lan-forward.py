@@ -1,8 +1,8 @@
 """TCP forwarder: 127.0.0.1:PORT to TARGET (a URL or host:port). Stdlib only.
 
 Works around macOS Local Network privacy blocking a freshly built server binary: the
-server talks to localhost, and this forwards to the LAN. Opt-in for test runs, through
-CHAPTARR_FORWARD=1 in `bun run dev`.
+server talks to localhost, and this forwards to the LAN. `bun run dev` uses it by default
+on macOS (CHAPTARR_FORWARD=0 turns it off).
 
     python3 scripts/lan-forward.py 18789 http://192.168.1.10:8789
 """

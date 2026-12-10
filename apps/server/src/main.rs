@@ -209,9 +209,10 @@ fn sync_error(e: &anyhow::Error) -> String {
         .any(|io| io.raw_os_error() == Some(65));
     if cfg!(target_os = "macos") && no_route {
         format!(
-            "{e:#}. macOS Local Network privacy is blocking the connection: allow the app \
-             that launched the server (your terminal or editor) under System Settings › \
-             Privacy & Security › Local Network, then restart it"
+            "{e:#}. macOS Local Network privacy is blocking the connection. It treats every \
+             rebuild of the server as a new program, so run it with `bun run dev`, which \
+             goes through a localhost forwarder, or allow it under System Settings › \
+             Privacy & Security › Local Network and restart it"
         )
     } else {
         format!("{e:#}")

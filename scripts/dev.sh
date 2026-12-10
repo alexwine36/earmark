@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # `bun run dev`: the web app (turbo) and the server (release build) side by side. Bun has
 # already loaded the root .env into the environment; variables set in the shell win.
-# CHAPTARR_FORWARD=1 also starts scripts/lan-forward.py on CHAPTARR_FORWARD_PORT (18789)
-# and points the server at it. Ctrl-C, or either side exiting, stops everything.
+# On macOS Chaptarr goes through scripts/lan-forward.py (CHAPTARR_FORWARD, default 1 there,
+# port CHAPTARR_FORWARD_PORT, 18789): Local Network privacy tracks each build of the server
+# as a new program, so a rebuilt server is blocked from the LAN until approved again, while
+# python stays the same program. Ctrl-C, or either side exiting, stops everything.
 cd "$(dirname "$0")/.."
 
 pids=()
@@ -14,7 +16,9 @@ stop() {
 }
 trap stop INT TERM EXIT
 
-if [ "${CHAPTARR_FORWARD:-}" = 1 ]; then
+default_forward=0
+[ "$(uname)" = Darwin ] && default_forward=1
+if [ "${CHAPTARR_FORWARD:-$default_forward}" = 1 ]; then
   port="${CHAPTARR_FORWARD_PORT:-18789}"
   # shortcut: plain http only (TLS would see the wrong host); fine for a LAN Chaptarr.
   python3 scripts/lan-forward.py "$port" "${CHAPTARR_URL:?CHAPTARR_URL must be set}" &
