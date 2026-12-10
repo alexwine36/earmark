@@ -5,7 +5,10 @@
 
 @source "../";
 
-@custom-variant dark (&:is(.dark *));
+/* Dark pages (dusk, night) use the dark tokens for their controls, whatever the app theme. */
+@custom-variant dark (
+  &:is(.dark *, [data-page="dusk"] *, [data-page="night"] *)
+);
 
 :root {
   --radius: 0.625rem;
@@ -36,7 +39,9 @@
   --sync-unresolved: oklch(0.88 0.005 110);
 }
 
-.dark {
+.dark,
+[data-page="dusk"],
+[data-page="night"] {
   --background: oklch(0.17 0.006 110);
   --foreground: oklch(0.93 0.008 100);
   --card: oklch(0.205 0.007 110);

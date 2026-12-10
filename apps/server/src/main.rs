@@ -16,7 +16,7 @@ use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     extract::{Path as UrlPath, State},
-    http::{StatusCode, header},
+    http::StatusCode,
     routing::{get, post},
 };
 use chaptarr::{Pair, Record};
@@ -281,6 +281,7 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::header;
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
     use types::LibraryStatus;

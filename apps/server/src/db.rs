@@ -466,13 +466,17 @@ pub fn epub(conn: &Connection, id: BookId) -> rusqlite::Result<Option<String>> {
     .optional()
 }
 
-/// The book's audio as stored: probed files with durations, and the audiobook's paths
-/// (to probe when there's none yet). `None` if there's no such book.
-pub fn audio(
-    conn: &Connection,
-    id: BookId,
-) -> rusqlite::Result<Option<(Option<Vec<AudioFile>>, Vec<String>)>> {
-    let Some(stored) = conn
+/// A book's audio as stored.
+pub struct StoredAudio {
+    /// Files with durations, once probed.
+    pub files: Option<Vec<AudioFile>>,
+    /// The audiobook's paths, to probe when there are no files yet.
+    pub paths: Vec<String>,
+}
+
+/// `None` if there's no such book.
+pub fn audio(conn: &Connection, id: BookId) -> rusqlite::Result<Option<StoredAudio>> {
+    let Some(files) = conn
         .query_row("SELECT audio FROM books WHERE id = ?1", [id], |r| {
             audio_of(r, 0)
         })
@@ -484,7 +488,7 @@ pub fn audio(
         .prepare_cached("SELECT path FROM files WHERE book_id = ?1 AND media_type = 'audiobook'")?
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(Some((stored, paths)))
+    Ok(Some(StoredAudio { files, paths }))
 }
 
 /// Stores probed audio, unless the book got some meanwhile.

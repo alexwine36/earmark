@@ -18,6 +18,8 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
+        /** The mode pill and the big play button: round, raised, pressed in on tap. */
+        pill: "rounded-full bg-primary font-semibold text-primary-foreground shadow-pill transition-transform duration-150 ease-out-quint hover:bg-primary/90 active:scale-[0.97] motion-reduce:transition-none",
       },
       size: {
         default: "h-9 px-4 py-2 has-[>svg]:px-3",

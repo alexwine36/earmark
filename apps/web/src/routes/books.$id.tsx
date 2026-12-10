@@ -1,6 +1,6 @@
 import { BookScreen } from "@repo/screens/book";
-import { httpClient } from "@repo/screens/client";
 import { createFileRoute } from "@tanstack/react-router";
+import { createPlayer, httpClient } from "../client";
 
 export const Route = createFileRoute("/books/$id")({
   validateSearch: (s: Record<string, unknown>): { mode?: "listen" } =>
@@ -16,6 +16,7 @@ function Book() {
     <BookScreen
       key={id}
       client={httpClient}
+      createPlayer={createPlayer}
       bookId={id}
       mode={mode}
       onBack={() => navigate({ to: "/" })}

@@ -201,10 +201,10 @@ pub async fn asset(
 /// The book's audio files with durations, probed on first need (before processing has
 /// planned the book, so it can be listened to while queued).
 pub async fn audio_files(s: &Shared, id: db::BookId) -> Result<Vec<AudioFile>, ApiError> {
-    let (stored, paths) = db::audio(&s.db(), id)
+    let db::StoredAudio { files, paths } = db::audio(&s.db(), id)
         .map_err(internal)?
         .ok_or_else(not_found)?;
-    if let Some(files) = stored {
+    if let Some(files) = files {
         return Ok(files);
     }
     if paths.is_empty() {

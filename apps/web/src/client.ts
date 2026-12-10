@@ -1,0 +1,39 @@
+import type { DataClient } from "@repo/screens/client";
+import { webPlayer } from "@repo/screens/web-player";
+
+async function get<T>(url: string, missing?: T): Promise<T> {
+  const res = await fetch(url);
+  if (res.status === 404 && missing !== undefined) return missing;
+  if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  return res.json();
+}
+
+const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
+
+/** The server's API, same origin (in dev, vite proxies `/api` to the server). */
+export const httpClient: DataClient = {
+  listBooks: () => get("/api/library"),
+  health: () => get("/api/health"),
+  getBook: (id) => get(book(id)),
+  getContent: (id) => get(`${book(id)}/content`),
+  getMap: (id) => get(`${book(id)}/map`, null),
+  getPosition: (id) => get(`${book(id)}/position`),
+  async savePosition(id, position) {
+    // keepalive: the save on page hide must outlive the page.
+    const res = await fetch(`${book(id)}/position`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(position),
+      keepalive: true,
+    });
+    if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  },
+  assetUrl: (id, href) =>
+    `${book(id)}/assets/${href.split("/").map(encodeURIComponent).join("/")}`,
+};
+
+/** Audio file `n` of the book, in play order. */
+const audioUrl = (id: string, n: number) => `${book(id)}/audio/${n}`;
+
+export const createPlayer = (id: string, audioMs: number[]) =>
+  webPlayer(audioMs, (n) => audioUrl(id, n));

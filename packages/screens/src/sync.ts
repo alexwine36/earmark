@@ -1,5 +1,7 @@
-// The switch logic of docs/ux.md ("The switch moment"), as pure functions over the block
-// map. Block indexes are shared by the book's content and its map (same order, same ids).
+// The switch logic of docs/ux.md ("The switch moment") over the block map. The server
+// decides what is sure (states, each guessed block's bound); this file holds UX policy only:
+// the lead-in, how early a guess may start, what to wash. Block indexes are shared by the
+// book's content and its map (same order, same ids).
 import type { BlockMap, State } from "@repo/bindings";
 
 /** Playback starts this long before a block, so its first word isn't cut off. */
@@ -23,27 +25,56 @@ export function globalMs(audioMs: number[], file: number, offset: number) {
   return audioMs.slice(0, file).reduce((a, b) => a + b, 0) + offset;
 }
 
-const startOf = (map: BlockMap, i: number) => map.blocks[i]?.startMs ?? null;
+/** The blocks that have a time, in book order (their times don't decrease). */
+type Timed = { index: number[]; ms: number[] };
+const timedCache = new WeakMap<BlockMap, Timed>();
+function timed(map: BlockMap): Timed {
+  let t = timedCache.get(map);
+  if (!t) {
+    t = { index: [], ms: [] };
+    for (const [i, b] of map.blocks.entries())
+      if (b.startMs != null) {
+        t.index.push(i);
+        t.ms.push(b.startMs);
+      }
+    timedCache.set(map, t);
+  }
+  return t;
+}
+
+/** How many of the sorted `xs` are ≤ `v`. */
+function countUpTo(xs: number[], v: number) {
+  let lo = 0;
+  let hi = xs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((xs[mid] as number) <= v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 /**
  * The block playing at `ms`: the last block with a time at or before it, looking ahead by
  * the lead-in so a switch shows the block it started for. -1 before the first block.
  */
 export function blockAt(map: BlockMap, ms: number): number {
-  let found = -1;
-  for (const [i, b] of map.blocks.entries()) {
-    if (b.startMs == null) continue;
-    if (b.startMs > ms + LEAD_MS) break;
-    found = i;
-  }
-  return found;
+  const t = timed(map);
+  return t.index[countUpTo(t.ms, ms + LEAD_MS) - 1] ?? -1;
 }
 
-/** The last anchor (time, block) at or before block `i`. */
-function anchorBefore(map: BlockMap, i: number) {
-  let found: [number, number] | undefined;
-  for (const a of map.anchors) if (a[1] <= i) found = a;
-  return found;
+/** The audio time a block stands for: its start, else the last start before it, else 0. */
+export function timeOf(map: BlockMap | null, i: number) {
+  if (!map) return 0;
+  const t = timed(map);
+  return t.ms[countUpTo(t.index, i) - 1] ?? 0;
+}
+
+/** The next (or previous, `step` -1) block with a time, from block `i`. */
+export function timedStep(map: BlockMap, i: number, step: 1 | -1) {
+  const t = timed(map);
+  const k = countUpTo(t.index, step > 0 ? i : i - 1);
+  return t.index[step > 0 ? k : k - 1] ?? i;
 }
 
 function lastAnchoredBefore(map: BlockMap, i: number) {
@@ -57,20 +88,19 @@ type Landing = { kind: State; index: number };
 
 /**
  * Read → Listen from block `i`: where playback starts, or null when nothing before it is
- * synced. Anchored: its start minus the lead-in. Guessed: early, at the previous anchor but
- * at most 20 s early. Unresolved: the nearest anchored block before it.
+ * synced. Anchored: its start minus the lead-in. Guessed: early, from the trusted anchor
+ * before it but at most 20 s early. Unresolved: the nearest anchored block before it.
  */
 export function listenStart(
   map: BlockMap,
   i: number,
 ): (Landing & { ms: number }) | null {
   const b = map.blocks[i];
-  const start = startOf(map, i);
+  const start = b?.startMs;
   if (b?.state === "anchored" && start != null)
     return { kind: "anchored", index: i, ms: Math.max(0, start - LEAD_MS) };
   if (b?.state === "guessed" && start != null) {
-    const anchor = anchorBefore(map, i)?.[0] ?? 0;
-    const early = Math.max(anchor, start - MAX_EARLY_MS);
+    const early = Math.max(b.earlyMs ?? 0, start - MAX_EARLY_MS);
     return {
       kind: "guessed",
       index: i,
@@ -78,7 +108,7 @@ export function listenStart(
     };
   }
   const j = lastAnchoredBefore(map, i);
-  const sure = startOf(map, j);
+  const sure = map.blocks[j]?.startMs;
   if (j < 0 || sure == null) return null;
   return { kind: "unresolved", index: j, ms: Math.max(0, sure - LEAD_MS) };
 }
@@ -98,33 +128,16 @@ export function readLanding(
     const j = lastAnchoredBefore(map, i);
     if (j >= 0) return { kind: "unresolved", index: j, lo: j, hi: j };
   }
-  if (map.blocks[i]?.state !== "guessed")
+  const b = map.blocks[i];
+  if (b?.state !== "guessed")
     return { kind: "anchored", index: i, lo: i, hi: i };
-  const prev = anchorBefore(map, i)?.[1] ?? -1;
-  const next = map.anchors.find(([, b]) => b > i)?.[1] ?? map.blocks.length;
+  const [prev, next] = b.between ?? [i - 1, i + 1];
   return {
     kind: "guessed",
     index: i,
     lo: Math.max(prev + 1, i - 2),
     hi: Math.min(next - 1, i + 2),
   };
-}
-
-/** The audio time a block stands for: its start, else the last start before it, else 0. */
-export function timeOf(map: BlockMap | null, i: number) {
-  if (!map) return 0;
-  for (let j = i; j >= 0; j--) {
-    const t = startOf(map, j);
-    if (t != null) return t;
-  }
-  return 0;
-}
-
-/** The next (or previous, `step` -1) block with a time, from block `i`. */
-export function timedStep(map: BlockMap, i: number, step: 1 | -1) {
-  for (let j = i + step; j >= 0 && j < map.blocks.length; j += step)
-    if (startOf(map, j) != null) return j;
-  return i;
 }
 
 /** [start, end) in ms of the chapter (spine item) holding block `i`. */
@@ -137,34 +150,10 @@ export function chapterSpan(
   const spine = spines[i];
   let start: number | undefined;
   for (const [j, s] of spines.entries()) {
-    const t = startOf(map, j);
+    const t = map.blocks[j]?.startMs;
     if (t == null) continue;
     if (s === spine) start ??= t;
     if (spine !== undefined && s > spine) return [start ?? 0, t];
   }
   return [start ?? 0, totalMs];
-}
-
-/** A block's box on screen, in DOM order. */
-export type BlockBox = { index: number; top: number; left: number };
-
-/**
- * "Here" when reading: the block at the reading line (`line`, about 30% down), among the
- * boxes on the visible page (`left` ≤ x < `right`). A paragraph split across pages has a box
- * per page. Falls back to the first visible block.
- */
-export function blockAtLine(
-  boxes: BlockBox[],
-  line: number,
-  left: number,
-  right: number,
-) {
-  let first: number | undefined;
-  let atLine: number | undefined;
-  for (const b of boxes) {
-    if (b.left < left || b.left >= right) continue;
-    first ??= b.index;
-    if (b.top <= line) atLine = b.index;
-  }
-  return atLine ?? first;
 }

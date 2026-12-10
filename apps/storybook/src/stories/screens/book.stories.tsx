@@ -1,6 +1,17 @@
-import { BookScreen, SETTINGS_KEY } from "@repo/screens/book";
+import {
+  BookScreen,
+  type CreatePlayer,
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+} from "@repo/screens/book";
 import type { Position } from "@repo/screens/client";
-import { type MockBook, mockBook, mockClient } from "@repo/screens/mock-client";
+import {
+  type MockBook,
+  mockAudio,
+  mockBook,
+  mockClient,
+} from "@repo/screens/mock-client";
+import { type WebPlayer, webPlayer } from "@repo/screens/web-player";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
@@ -27,18 +38,34 @@ function settings(s: object) {
   return () => {
     localStorage.setItem(
       SETTINGS_KEY,
-      JSON.stringify({ page: "dusk", fontSize: 19, layout: "paged", ...s }),
+      JSON.stringify({ ...DEFAULT_SETTINGS, ...s }),
     );
     return () => localStorage.removeItem(SETTINGS_KEY);
   };
 }
 
-/** The playhead in ms (the fixture has one audio file). */
-const playhead = (root: HTMLElement) =>
-  (root.querySelector("audio")?.currentTime ?? 0) * 1000;
+// The story's player, to check the real <audio> element against the map.
+let current: { player: WebPlayer; audioMs: number[] } | undefined;
+const createPlayer: CreatePlayer = (_, audioMs) => {
+  const player = webPlayer(audioMs, mockAudio(audioMs));
+  current = { player, audioMs };
+  return player;
+};
+const audio = () => {
+  if (!current) throw new Error("no player yet");
+  return current.player.audio;
+};
 
-async function expectPlayhead(root: HTMLElement, ms: number) {
-  await waitFor(() => expect(Math.abs(playhead(root) - ms)).toBeLessThan(800), {
+/** The playhead in ms across all files: the file playing, then the element's time. */
+function playhead() {
+  if (!current) return 0;
+  const { player, audioMs } = current;
+  const before = audioMs.slice(0, player.file).reduce((a, b) => a + b, 0);
+  return before + player.audio.currentTime * 1000;
+}
+
+async function expectPlayhead(ms: number) {
+  await waitFor(() => expect(Math.abs(playhead() - ms)).toBeLessThan(800), {
     timeout: 4000,
   });
 }
@@ -48,7 +75,12 @@ const meta = {
   component: BookScreen,
   parameters: { layout: "fullscreen" },
   beforeEach: settings({}),
-  args: { client: client(book({ index: 2 })), bookId: "willows", onBack: fn() },
+  args: {
+    client: client(book({ index: 2 })),
+    createPlayer,
+    bookId: "willows",
+    onBack: fn(),
+  },
 } satisfies Meta<typeof BookScreen>;
 
 export default meta;
@@ -70,15 +102,21 @@ export const Scrolling: Story = { beforeEach: settings({ layout: "scroll" }) };
 
 export const Listen: Story = { args: { mode: "listen" } };
 
+/** Taps Listen; then the bar says `status`, or there's no bar. */
+async function switchToListen(root: HTMLElement, status?: string) {
+  const canvas = within(root);
+  await userEvent.click(await canvas.findByRole("button", { name: "Listen" }));
+  if (status)
+    await expect(await canvas.findByRole("status")).toHaveTextContent(status);
+  else await expect(canvas.queryByRole("status")).toBeNull();
+  return canvas;
+}
+
 /** Read → Listen on a sure block: 1.5 s before it, no bar. */
 export const SwitchAnchored: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "Listen" }),
-    );
-    await expectPlayhead(canvasElement, start(2) - 1500);
-    await expect(canvas.queryByText(/Close match/)).toBeNull();
+    const canvas = await switchToListen(canvasElement);
+    await expectPlayhead(start(2) - 1500);
     await expect(canvas.getByRole("button", { name: "Read" })).toBeVisible();
   },
 };
@@ -93,7 +131,7 @@ export const TappedParagraphWins: Story = {
     if (!third) throw new Error("block 3 isn't on the page");
     await userEvent.click(third);
     await userEvent.click(listen);
-    await expectPlayhead(canvasElement, start(3) - 1500);
+    await expectPlayhead(start(3) - 1500);
   },
 };
 
@@ -101,20 +139,15 @@ export const TappedParagraphWins: Story = {
 export const SwitchGuessed: Story = {
   args: { client: client(book({ index: 5 })) },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "Listen" }),
-    );
-    await expect(await canvas.findByRole("status")).toHaveTextContent(
+    const canvas = await switchToListen(
+      canvasElement,
       "Close match. Started a few seconds early.",
     );
     // Early, but no earlier than the sure block before it.
-    await waitFor(() =>
-      expect(playhead(canvasElement)).toBeGreaterThan(start(4)),
-    );
-    await expect(playhead(canvasElement)).toBeLessThan(start(5) - 1000);
+    await waitFor(() => expect(playhead()).toBeGreaterThan(start(4)));
+    await expect(playhead()).toBeLessThan(start(5) - 1000);
     await userEvent.click(canvas.getByRole("button", { name: "Later ›" }));
-    await expectPlayhead(canvasElement, start(6) - 1500);
+    await expectPlayhead(start(6) - 1500);
   },
 };
 
@@ -122,21 +155,18 @@ export const SwitchGuessed: Story = {
 export const SwitchUnresolved: Story = {
   args: { client: client(book({ index: 21 })) },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      await canvas.findByRole("button", { name: "Listen" }),
-    );
-    await expect(await canvas.findByRole("status")).toHaveTextContent(
+    await switchToListen(
+      canvasElement,
       "This part isn't synced yet. Started at the last sure point.",
     );
-    await expectPlayhead(canvasElement, start(19) - 1500);
+    await expectPlayhead(start(19) - 1500);
   },
 };
 
 async function switchToRead(root: HTMLElement) {
   const canvas = within(root);
   await userEvent.click(await canvas.findByRole("button", { name: "Read" }));
-  await expect(root.querySelector("audio")?.paused).toBe(true);
+  await expect(audio().paused).toBe(true);
   return canvas;
 }
 
@@ -207,7 +237,7 @@ export const FollowAlong: Story = {
     await expect(
       await canvas.findByText("Following the narrator"),
     ).toBeInTheDocument();
-    await expect(canvasElement.querySelector("audio")?.paused).toBe(false);
+    await expect(audio().paused).toBe(false);
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     const back = await canvas.findByRole("button", {
       name: /Back to narrator/,
@@ -216,6 +246,71 @@ export const FollowAlong: Story = {
     await expect(
       canvas.queryByRole("button", { name: /Back to narrator/ }),
     ).toBeNull();
+  },
+};
+
+/** Opening in Listen where the reader left off reading goes through the switch. */
+export const ListenFromReadPosition: Story = {
+  args: { mode: "listen", client: client(book({ index: 5 })) },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole("status"),
+    ).toHaveTextContent("Close match. Started a few seconds early.");
+    await waitFor(() => expect(playhead()).toBeLessThan(start(5) - 1000));
+  },
+};
+
+/** Three files: plays across a boundary, and a seek during a file load keeps playing. */
+export const AcrossFiles: Story = {
+  args: (() => {
+    // File 0 ends inside block 3, file 1 lasts 20 s, file 2 is the rest.
+    const total = mockBook.detail.audioMs[0] ?? 0;
+    const cut = start(3) + 4000;
+    const audioMs = [cut, 20_000, total - cut - 20_000];
+    const b = book({ index: 3, ms: cut - 1500, mode: "listen" });
+    return {
+      mode: "listen" as const,
+      client: client({ ...b, detail: { ...b.detail, audioMs } }),
+    };
+  })(),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cut = start(3) + 4000;
+    await waitFor(
+      () => {
+        expect(current?.player.file).toBe(1);
+        expect(playhead()).toBeGreaterThan(cut + 200);
+      },
+      { timeout: 5000 },
+    );
+    await expect(audio().paused).toBe(false);
+    // Into file 2, and again while it loads.
+    const from = current?.player.ms ?? 0;
+    const forward = canvas.getByRole("button", { name: "Forward 30 seconds" });
+    await userEvent.click(forward);
+    await userEvent.click(forward);
+    await waitFor(() => expect(current?.player.file).toBe(2));
+    await expectPlayhead(from + 60_000);
+    await waitFor(() => expect(audio().paused).toBe(false));
+    await expect(canvas.getByRole("button", { name: "Pause" })).toBeVisible();
+  },
+};
+
+/** Reading a book with no map (reprocessing) keeps the listening time it had. */
+export const ReadingKeepsListeningTime: Story = {
+  args: (() => {
+    const savePosition = fn(async () => {});
+    const b = { ...book({ index: 2, ms: 123_456, mode: "listen" }), map: null };
+    return { client: { ...client(b), savePosition } };
+  })(),
+  play: async ({ args, canvasElement }) => {
+    await within(canvasElement).findByRole("article", { name: "Book text" });
+    const save = args.client.savePosition as ReturnType<typeof fn>;
+    await waitFor(() => expect(save).toHaveBeenCalled(), { timeout: 4000 });
+    await expect(save.mock.calls[0]?.[1]).toMatchObject({
+      ms: 123_456,
+      mode: "read",
+    });
   },
 };
 

@@ -1,21 +1,23 @@
 import type { ContentBlock, State } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
+import { cn } from "@repo/ui/lib/utils";
 import {
+  memo,
   type PointerEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import { type BlockBox, blockAtLine } from "./sync";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
 export type Wash = { kind: State; index: number; lo: number; hi: number };
 
 type ReaderProps = {
   blocks: ContentBlock[];
+  /** Each chapter's (spine item's) first and last block index. */
+  ranges: Map<number, [number, number]>;
   assetUrl: (href: string) => string;
   layout: "paged" | "scroll";
   fontSize: number;
@@ -37,12 +39,17 @@ const LINE = 0.3;
 /** Space between pages, which is also the page's side margin (2 × 24 px). */
 const GAP = 48;
 
+const HIT_ZONES = [
+  [-1, "Previous page", "left-0"],
+  [1, "Next page", "right-0"],
+] as const;
+
 /**
  * Renders one chapter (spine item) at a time. Paged: CSS columns one page wide, turned by
  * scrolling the clipped container a page at a time. Scroll: a plain scrolling column.
  */
-export function Reader(p: ReaderProps) {
-  const { blocks, target, layout, onIndex, onManual } = p;
+export const Reader = memo(function Reader(p: ReaderProps) {
+  const { blocks, ranges, target, layout, onIndex, onManual } = p;
   const outer = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [spine, setSpine] = useState(blocks[target.index]?.spine ?? 0);
@@ -53,16 +60,7 @@ export function Reader(p: ReaderProps) {
   const seen = useRef<typeof target | null>(null);
   // After a chapter turn: open the new chapter at its first or last page.
   const edge = useRef<"first" | "last" | null>(null);
-
-  const spines = useMemo(() => {
-    const out = new Map<number, [number, number]>();
-    for (const [i, b] of blocks.entries()) {
-      const r = out.get(b.spine);
-      out.set(b.spine, [r?.[0] ?? i, i]);
-    }
-    return out;
-  }, [blocks]);
-  const [first, last] = spines.get(spine) ?? [0, -1];
+  const [first, last] = ranges.get(spine) ?? [0, -1];
 
   useLayoutEffect(() => {
     const el = outer.current;
@@ -74,20 +72,19 @@ export function Reader(p: ReaderProps) {
     return () => ro.disconnect();
   }, []);
 
-  /** The block at the reading line on the visible page. */
+  /** The block at the reading line on the visible page, if a block is there. */
   const lineBlock = useCallback(() => {
     const el = outer.current;
     if (!el) return undefined;
     const o = el.getBoundingClientRect();
-    const boxes: BlockBox[] = [];
-    for (const b of el.querySelectorAll<HTMLElement>("[data-i]"))
-      for (const r of b.getClientRects())
-        boxes.push({
-          index: Number(b.dataset.i),
-          top: r.top - o.top,
-          left: r.left - o.left,
-        });
-    return blockAtLine(boxes, o.height * LINE, 0, o.width);
+    // Between blocks (a heading's margin), look a little higher.
+    for (let dy = 0; dy < 80; dy += 16) {
+      const hit = document
+        .elementFromPoint(o.left + o.width / 2, o.top + o.height * LINE - dy)
+        ?.closest<HTMLElement>("[data-i]");
+      if (hit && el.contains(hit)) return Number(hit.dataset.i);
+    }
+    return undefined;
   }, []);
 
   const showPage = useCallback((n: number) => {
@@ -164,16 +161,24 @@ export function Reader(p: ReaderProps) {
     onIndex(i);
   }, [lineBlock, onIndex]);
 
+  // Scrolling settles once a frame at most.
+  const frame = useRef(0);
+  const onScroll = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(settle);
+  }, [settle]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
   const toChapter = useCallback(
     (step: 1 | -1) => {
-      const keys = [...spines.keys()];
+      const keys = [...ranges.keys()];
       const next = keys[keys.indexOf(spine) + step];
       if (next === undefined) return;
       edge.current = step > 0 ? "first" : "last";
       setSpine(next);
       onManual();
     },
-    [spines, spine, onManual],
+    [ranges, spine, onManual],
   );
 
   const turn = useCallback(
@@ -193,7 +198,9 @@ export function Reader(p: ReaderProps) {
       const t = e.target as HTMLElement;
       if (
         e.defaultPrevented ||
-        t.closest("input, [role=slider], [role=dialog]")
+        t.closest("input, [role=slider], [role=dialog]") ||
+        // Space on a focused control presses it.
+        (e.key === " " && t.closest("button, a, [role=button]"))
       )
         return;
       if (["ArrowRight", "PageDown", " "].includes(e.key)) turn(1);
@@ -219,27 +226,33 @@ export function Reader(p: ReaderProps) {
       turn(dx < 0 ? 1 : -1);
     }
   };
+  const onClick = (e: React.MouseEvent) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+    if (b && !swipe.current?.moved) p.onPick(Number(b.dataset.i));
+  };
 
-  const chapter = blocks.slice(first, last + 1);
   const paged = layout === "paged";
+  const { wash, narrator, picked } = p;
+  const maxImage = paged ? size.h * 0.9 : undefined;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={outer}
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
-        onScroll={paged ? undefined : settle}
+        onScroll={paged ? undefined : onScroll}
         onWheel={paged ? undefined : onManual}
         onTouchMove={paged ? undefined : onManual}
-        className={
-          paged
-            ? "mx-auto min-h-0 w-full max-w-[calc(34em+48px)] flex-1 overflow-hidden"
-            : "mx-auto min-h-0 w-full max-w-[calc(34em+48px)] flex-1 overflow-y-auto overscroll-contain"
-        }
+        className={cn(
+          "mx-auto min-h-0 w-full max-w-[calc(34em+48px)] flex-1",
+          paged ? "overflow-hidden" : "overflow-y-auto overscroll-contain",
+        )}
         style={{ fontSize: p.fontSize }}
       >
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: tapping a paragraph is a pointer shortcut; keyboard picking is deferred (design.md) */}
         <article
           aria-label="Book text"
+          onClick={onClick}
           className="hyphens-auto font-reading leading-[1.6] text-pretty [&_h2+p]:indent-0 [&>p:first-child]:indent-0"
           style={
             paged
@@ -258,18 +271,25 @@ export function Reader(p: ReaderProps) {
               ‹ Previous chapter
             </ChapterButton>
           )}
-          {chapter.map((b, k) => (
-            <Block
-              key={b.id}
-              block={b}
-              index={first + k}
-              {...p}
-              maxImage={paged ? size.h * 0.9 : undefined}
-              onPick={(i) => {
-                if (!swipe.current?.moved) p.onPick(i);
-              }}
-            />
-          ))}
+          {blocks.slice(first, last + 1).map((b, k) => {
+            const i = first + k;
+            const land = wash && i >= wash.lo && i <= wash.hi ? wash : null;
+            // A new landing remounts the block, which restarts the wash.
+            const key = land ? `${b.id}:${land.index}` : b.id;
+            return (
+              <Block
+                key={key}
+                block={b}
+                index={i}
+                assetUrl={p.assetUrl}
+                land={land?.kind}
+                mark={i === wash?.index || i === narrator}
+                narrator={i === narrator}
+                picked={i === picked}
+                maxImage={maxImage}
+              />
+            );
+          })}
           {!paged && last < blocks.length - 1 && (
             <ChapterButton onClick={() => toChapter(1)}>
               Next chapter ›
@@ -277,25 +297,22 @@ export function Reader(p: ReaderProps) {
           )}
         </article>
       </div>
-      {paged && (
-        <>
+      {paged &&
+        HIT_ZONES.map(([step, label, side]) => (
           <button
+            key={label}
             type="button"
-            aria-label="Previous page"
-            onClick={() => turn(-1)}
-            className="absolute inset-y-0 left-0 w-[22%] focus-visible:bg-page-ink/5 focus-visible:outline-none"
+            aria-label={label}
+            onClick={() => turn(step)}
+            className={cn(
+              "absolute inset-y-0 w-[22%] focus-visible:bg-page-ink/5 focus-visible:outline-none",
+              side,
+            )}
           />
-          <button
-            type="button"
-            aria-label="Next page"
-            onClick={() => turn(1)}
-            className="absolute inset-y-0 right-0 w-[22%] focus-visible:bg-page-ink/5 focus-visible:outline-none"
-          />
-        </>
-      )}
+        ))}
     </div>
   );
-}
+});
 
 function ChapterButton({
   onClick,
@@ -313,46 +330,45 @@ function ChapterButton({
   );
 }
 
-function Block({
+const Block = memo(function Block({
   block: b,
-  index: i,
+  index,
   assetUrl,
-  onPick,
-  picked,
-  wash,
+  land,
+  mark,
   narrator,
+  picked,
   maxImage,
-}: Pick<ReaderProps, "assetUrl" | "onPick" | "picked" | "wash" | "narrator"> & {
+}: {
   block: ContentBlock;
   index: number;
+  assetUrl: (href: string) => string;
+  land?: State;
+  mark: boolean;
+  narrator: boolean;
+  picked: boolean;
   maxImage?: number;
 }) {
-  const washed = wash && i >= wash.lo && i <= wash.hi;
   const attrs = {
-    "data-i": i,
+    "data-i": index,
     "data-block": "",
-    "data-land": washed ? wash.kind : undefined,
-    "data-mark": i === wash?.index || i === narrator ? "" : undefined,
-    "data-narrator": i === narrator ? "" : undefined,
-    "data-picked": i === picked ? "" : undefined,
-    onClick: () => onPick(i),
-    // A new landing restarts the wash.
-    key: washed ? `${b.id}:${wash.index}` : b.id,
+    "data-land": land,
+    "data-mark": mark ? "" : undefined,
+    "data-narrator": narrator ? "" : undefined,
+    "data-picked": picked ? "" : undefined,
   };
-  const { key, ...rest } = attrs;
   if (b.kind === "heading")
     return (
       <h2
-        key={key}
-        {...rest}
+        {...attrs}
         className="mt-[1.5em] mb-[1em] text-center text-[1.3em] leading-tight font-medium text-balance break-after-avoid"
       >
         {b.text}
       </h2>
     );
   if (b.kind === "image")
-    return (
-      <figure key={key} {...rest} className="my-[1em] break-inside-avoid">
+    return b.href ? (
+      <figure {...attrs} className="my-[1em] break-inside-avoid">
         <img
           src={assetUrl(b.href)}
           alt={b.text}
@@ -361,10 +377,10 @@ function Block({
           style={{ maxHeight: maxImage }}
         />
       </figure>
-    );
+    ) : null;
   return (
-    <p key={key} {...rest} className="indent-[1.4em]">
+    <p {...attrs} className="indent-[1.4em]">
       {b.text}
     </p>
   );
-}
+});

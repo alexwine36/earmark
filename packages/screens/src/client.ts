@@ -17,7 +17,10 @@ export type {
   Position,
 };
 
-/** What screens need from the outside world. Web: HTTP; mobile: Tauri commands. */
+/**
+ * What screens need from the outside world. Web: HTTP (apps/web); mobile: Tauri commands.
+ * Audio goes through the `Player` the screen is given instead.
+ */
 export interface DataClient {
   listBooks(): Promise<LibraryBook[]>;
   health(): Promise<Health>;
@@ -28,42 +31,8 @@ export interface DataClient {
   /** `null` before the book is first opened. */
   getPosition(id: string): Promise<Position | null>;
   savePosition(id: string, position: Position): Promise<void>;
-  /** Audio file `n` of the book, in play order. */
-  audioUrl(id: string, n: number): string;
   assetUrl(id: string, href: string): string;
 }
-
-async function get<T>(url: string, missing?: T): Promise<T> {
-  const res = await fetch(url);
-  if (res.status === 404 && missing !== undefined) return missing;
-  if (!res.ok) throw new Error(`the server answered ${res.status}`);
-  return res.json();
-}
-
-const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
-
-/** The server's API, same origin (in dev, vite proxies `/api` to the server). */
-export const httpClient: DataClient = {
-  listBooks: () => get("/api/library"),
-  health: () => get("/api/health"),
-  getBook: (id) => get(book(id)),
-  getContent: (id) => get(`${book(id)}/content`),
-  getMap: (id) => get(`${book(id)}/map`, null),
-  getPosition: (id) => get(`${book(id)}/position`),
-  async savePosition(id, position) {
-    // keepalive: the save on page hide must outlive the page.
-    const res = await fetch(`${book(id)}/position`, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(position),
-      keepalive: true,
-    });
-    if (!res.ok) throw new Error(`the server answered ${res.status}`);
-  },
-  audioUrl: (id, n) => `${book(id)}/audio/${n}`,
-  assetUrl: (id, href) =>
-    `${book(id)}/assets/${href.split("/").map(encodeURIComponent).join("/")}`,
-};
 
 /** The one-line status shown on a library row (ux.md), with its dot color. */
 export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =

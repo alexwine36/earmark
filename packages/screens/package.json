@@ -7,7 +7,8 @@
     "./client": "./src/client.ts",
     "./mock-client": "./src/mock-client.ts",
     "./library": "./src/library.tsx",
-    "./book": "./src/book.tsx"
+    "./book": "./src/book.tsx",
+    "./web-player": "./src/web-player.ts"
   },
   "scripts": {
     "check-types": "tsc",

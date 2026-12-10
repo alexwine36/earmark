@@ -30,8 +30,9 @@ export function ModeSwitch({ to, unavailable, onSwitch }: ModeSwitchProps) {
       <Button
         aria-disabled={unavailable ? true : undefined}
         onClick={() => (unavailable ? setExplained(true) : onSwitch())}
+        variant="pill"
         className={cn(
-          "h-12 rounded-full pr-5 pl-4 font-semibold shadow-pill transition-transform duration-150 ease-out-quint active:scale-[0.97] [&_svg:not([class*='size-'])]:size-[22px]",
+          "h-12 pr-5 pl-4 [&_svg:not([class*='size-'])]:size-[22px]",
           unavailable && "bg-muted text-muted-foreground hover:bg-muted",
         )}
       >

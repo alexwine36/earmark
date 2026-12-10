@@ -1,6 +1,8 @@
 import { Button } from "@repo/ui/components/button";
 import { Slider } from "@repo/ui/components/slider";
+import { cn } from "@repo/ui/lib/utils";
 import {
+  BookOpen,
   Pause,
   PilcrowLeft,
   PilcrowRight,
@@ -9,7 +11,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Player } from "./use-player";
+import { type Player, usePlayerState } from "./use-player";
 
 /** 1:05 or 1:02:05. */
 function clock(ms: number) {
@@ -26,13 +28,63 @@ export function minutes(ms: number) {
   return m < 1 ? "less than a minute" : `${m} min`;
 }
 
+function PlayPause({ player, big }: { player: Player; big?: boolean }) {
+  const playing = usePlayerState(player, (p) => p.playing);
+  const Icon = playing ? Pause : Play;
+  return (
+    <Button
+      variant={big ? "pill" : "ghost"}
+      size="icon-lg"
+      aria-label={playing ? "Pause" : "Play"}
+      onClick={playing ? player.pause : player.play}
+      className={cn(
+        big &&
+          "size-[72px] bg-page-ink text-page shadow-none hover:bg-page-ink",
+      )}
+    >
+      <Icon className={cn("fill-current", big ? "size-8" : "size-5")} />
+    </Button>
+  );
+}
+
+/** ¶‹ and ›¶ around the controls between them. */
+function ParagraphButtons({
+  onParagraph,
+  children,
+}: {
+  onParagraph: (step: 1 | -1) => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Previous paragraph"
+        onClick={() => onParagraph(-1)}
+      >
+        <PilcrowLeft className="size-5" />
+      </Button>
+      {children}
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Next paragraph"
+        onClick={() => onParagraph(1)}
+      >
+        <PilcrowRight className="size-5" />
+      </Button>
+    </>
+  );
+}
+
 type PlayerViewProps = {
   player: Player;
   prev?: string;
   now?: string;
   next?: string;
-  /** How far the narrator is into the "now" block, 0–1. */
-  through: number;
+  /** How far the narrator at `ms` is into the "now" block, 0–1. */
+  through: (ms: number) => number;
   /** The chapter's [start, end) in ms. */
   span: [number, number];
   fontSize: number;
@@ -46,10 +98,13 @@ type PlayerViewProps = {
 export function PlayerView(p: PlayerViewProps) {
   const { player, span } = p;
   const [start, end] = span;
+  const ms = usePlayerState(player, (pl) => pl.ms);
+  const error = usePlayerState(player, (pl) => pl.error);
   const [drag, setDrag] = useState<number | null>(null);
-  const at = Math.min(Math.max(drag ?? player.ms, start), end);
-  const box = useRef<HTMLButtonElement>(null);
+  const at = Math.min(Math.max(drag ?? ms, start), end);
+  const box = useRef<HTMLDivElement>(null);
   const nowEl = useRef<HTMLParagraphElement>(null);
+  const through = p.through(ms);
 
   // Follow the narrator through a paragraph taller than the view.
   useEffect(() => {
@@ -58,17 +113,18 @@ export function PlayerView(p: PlayerViewProps) {
     if (!b || !n) return;
     const room = Math.max(0, n.offsetHeight - b.clientHeight * 0.6);
     // Start the paragraph below the top fade, with the end of the last one above it.
-    b.scrollTop = n.offsetTop - b.clientHeight * 0.2 + room * p.through;
-  }, [p.through]);
+    b.scrollTop = n.offsetTop - b.clientHeight * 0.2 + room * through;
+  }, [through]);
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
-      <button
+      {/* Tapping the text is a pointer shortcut for the "Read from here" button below. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the button below is the accessible control */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the button below is the accessible control */}
+      <div
         ref={box}
-        type="button"
         onClick={p.onRead}
-        aria-label="Read from here"
-        className="relative flex min-h-0 flex-1 flex-col gap-5 overflow-hidden px-7 pt-6 pb-10 text-left font-reading [mask-image:linear-gradient(transparent,#000_14%,#000_80%,transparent)]"
+        className="relative flex min-h-0 flex-1 cursor-pointer flex-col gap-5 overflow-hidden px-7 pt-6 pb-10 font-reading [mask-image:linear-gradient(transparent,#000_14%,#000_80%,transparent)]"
       >
         <p className="line-clamp-1 text-page-muted opacity-60">{p.prev}</p>
         <p
@@ -79,11 +135,23 @@ export function PlayerView(p: PlayerViewProps) {
           {p.now}
         </p>
         <p className="line-clamp-2 text-page-muted opacity-60">{p.next}</p>
-      </button>
+      </div>
+      <div className="flex justify-center pb-1">
+        <Button variant="ghost" size="sm" onClick={p.onRead}>
+          <BookOpen />
+          Read from here
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="px-7 pb-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
       {p.notice && <div className="px-3 pb-2">{p.notice}</div>}
       <div className="px-7 pt-3">
         <Slider
           aria-label="Position in chapter"
+          aria-valuetext={`${clock(at - start)} of ${clock(end - start)}`}
           min={start}
           max={Math.max(end, start + 1)}
           step={1000}
@@ -100,50 +168,25 @@ export function PlayerView(p: PlayerViewProps) {
         </div>
       </div>
       <div className="flex items-center justify-between px-5 pt-3">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Previous paragraph"
-          onClick={() => p.onParagraph(-1)}
-        >
-          <PilcrowLeft className="size-5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Back 15 seconds"
-          onClick={() => player.seek(Math.max(0, player.ms - 15_000))}
-        >
-          <RotateCcw className="size-5" />
-        </Button>
-        <button
-          type="button"
-          aria-label={player.playing ? "Pause" : "Play"}
-          onClick={player.playing ? player.pause : player.play}
-          className="grid size-[72px] place-items-center rounded-full bg-page-ink text-page transition-transform duration-150 ease-out-quint active:scale-[0.97] motion-reduce:transition-none"
-        >
-          {player.playing ? (
-            <Pause className="size-8 fill-current" />
-          ) : (
-            <Play className="size-8 fill-current" />
-          )}
-        </button>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Forward 30 seconds"
-          onClick={() => player.seek(player.ms + 30_000)}
-        >
-          <RotateCw className="size-5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Next paragraph"
-          onClick={() => p.onParagraph(1)}
-        >
-          <PilcrowRight className="size-5" />
-        </Button>
+        <ParagraphButtons onParagraph={p.onParagraph}>
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            aria-label="Back 15 seconds"
+            onClick={() => player.seek(Math.max(0, player.ms - 15_000))}
+          >
+            <RotateCcw className="size-5" />
+          </Button>
+          <PlayPause player={player} big />
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            aria-label="Forward 30 seconds"
+            onClick={() => player.seek(player.ms + 30_000)}
+          >
+            <RotateCw className="size-5" />
+          </Button>
+        </ParagraphButtons>
       </div>
     </div>
   );
@@ -152,15 +195,16 @@ export function PlayerView(p: PlayerViewProps) {
 const SPEEDS = [1, 1.2, 1.5, 2, 0.8];
 
 export function SpeedButton({ player }: { player: Player }) {
-  const next = SPEEDS[(SPEEDS.indexOf(player.rate) + 1) % SPEEDS.length] ?? 1;
+  const rate = usePlayerState(player, (p) => p.rate);
+  const next = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length] ?? 1;
   return (
     <Button
       variant="ghost"
-      aria-label={`Speed ${player.rate}×, change to ${next}×`}
+      aria-label={`Speed ${rate}×, change to ${next}×`}
       onClick={() => player.setRate(next)}
       className="tabular-nums"
     >
-      {player.rate.toFixed(1)}×
+      {rate.toFixed(1)}×
     </Button>
   );
 }
@@ -168,15 +212,17 @@ export function SpeedButton({ player }: { player: Player }) {
 /** Compact transport while reading along (follow-along). */
 export function MiniPlayer({
   player,
-  detail,
+  chapterEnd,
   onOpen,
   onParagraph,
 }: {
   player: Player;
-  detail: string;
+  /** When the chapter ends, in ms, for the time left in it. */
+  chapterEnd: number;
   onOpen: () => void;
   onParagraph: (step: 1 | -1) => void;
 }) {
+  const ms = usePlayerState(player, (p) => p.ms);
   return (
     <div className="flex w-full items-center gap-1 rounded-2xl bg-[color-mix(in_oklch,var(--page)_88%,var(--page-ink))] p-1.5 shadow-pill">
       <button
@@ -188,37 +234,12 @@ export function MiniPlayer({
           Following the narrator
         </span>
         <span className="block truncate text-xs opacity-70 tabular-nums">
-          {detail}
+          {minutes(chapterEnd - ms)} left in chapter
         </span>
       </button>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Previous paragraph"
-        onClick={() => onParagraph(-1)}
-      >
-        <PilcrowLeft className="size-5" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label={player.playing ? "Pause" : "Play"}
-        onClick={player.playing ? player.pause : player.play}
-      >
-        {player.playing ? (
-          <Pause className="size-5 fill-current" />
-        ) : (
-          <Play className="size-5 fill-current" />
-        )}
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Next paragraph"
-        onClick={() => onParagraph(1)}
-      >
-        <PilcrowRight className="size-5" />
-      </Button>
+      <ParagraphButtons onParagraph={onParagraph}>
+        <PlayPause player={player} />
+      </ParagraphButtons>
     </div>
   );
 }

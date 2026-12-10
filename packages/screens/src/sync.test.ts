@@ -2,18 +2,24 @@ import { expect, test } from "bun:test";
 import type { BlockMap, State } from "@repo/bindings";
 import {
   blockAt,
-  blockAtLine,
   chapterSpan,
   globalMs,
   listenStart,
   locate,
   readLanding,
+  timedStep,
+  timeOf,
 } from "./sync";
 
+// Guessed blocks carry their bound from the server: the anchors around them.
 const block = (state: State, startMs: number | null, i: number) => ({
   id: `b${i}`,
   state,
   startMs,
+  ...(state === "guessed" && {
+    earlyMs: 10_200,
+    between: [1, 4] as [number, number],
+  }),
 });
 // Front matter, a sure block, two guessed, a sure block, then an unsynced tail.
 const map: BlockMap = {
@@ -97,16 +103,13 @@ test("chapter span runs from its first timed block to the next chapter's", () =>
   ]);
 });
 
-test("the reading line picks the block it crosses on the visible page", () => {
-  const boxes = [
-    { index: 0, top: 0, left: 0 }, // ends on page 1
-    { index: 1, top: 300, left: 0 }, // starts on page 1, runs onto page 2
-    { index: 1, top: 0, left: 400 },
-    { index: 2, top: 120, left: 400 },
-    { index: 3, top: 500, left: 400 },
-  ];
-  expect(blockAtLine(boxes, 240, 0, 400)).toBe(0);
-  expect(blockAtLine(boxes, 240, 400, 800)).toBe(2);
-  expect(blockAtLine(boxes, 100, 400, 800)).toBe(1);
-  expect(blockAtLine(boxes, 240, 800, 1200)).toBeUndefined();
+test("block times step over untimed blocks", () => {
+  expect(timeOf(map, 0)).toBe(0);
+  expect(timeOf(map, 3)).toBe(70_000);
+  expect(timeOf(map, 6)).toBe(100_000);
+  expect(timeOf(null, 3)).toBe(0);
+  expect(timedStep(map, 0, 1)).toBe(1);
+  expect(timedStep(map, 4, 1)).toBe(4);
+  expect(timedStep(map, 6, -1)).toBe(4);
+  expect(timedStep(map, 1, -1)).toBe(1);
 });

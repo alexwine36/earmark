@@ -111,6 +111,14 @@ function buildBook(): MockBook {
       // About 2.6 words a second, plus a pause.
       t += Math.round((s.text.split(/\s+/).length / 2.6) * 1000) + 800;
     }
+  // Each guessed block's bound, as the server sends it: the anchors around it.
+  for (const [i, b] of blocks.entries()) {
+    if (b.state !== g) continue;
+    const before = anchors.filter(([, j]) => j < i).at(-1);
+    const after = anchors.find(([, j]) => j > i);
+    b.earlyMs = before?.[0] ?? 0;
+    b.between = [before?.[1] ?? -1, after?.[1] ?? blocks.length];
+  }
   return {
     detail: {
       ...(mockBooks[0] as LibraryBook),
@@ -155,7 +163,18 @@ function silence(ms: number) {
   return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }
 
-let audioUrl: string | undefined;
+const audio = new Map<number, string>();
+
+/** Plays silent audio files of these durations, made in the browser. */
+export const mockAudio = (audioMs: number[]) => (n: number) => {
+  const ms = audioMs[n] ?? 0;
+  let url = audio.get(ms);
+  if (!url) {
+    url = silence(ms);
+    audio.set(ms, url);
+  }
+  return url;
+};
 
 export function mockClient(
   books: LibraryBook[] = mockBooks,
@@ -170,10 +189,6 @@ export function mockClient(
     getMap: async () => book.map,
     getPosition: async () => book.position,
     savePosition: async () => {},
-    audioUrl: () => {
-      audioUrl ??= silence(book.detail.audioMs[0] ?? 0);
-      return audioUrl;
-    },
     assetUrl: () => RIVER_SVG,
   };
 }
