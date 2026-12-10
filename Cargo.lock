@@ -2694,6 +2694,7 @@ dependencies = [
  "axum",
  "chaptarr",
  "engine",
+ "mime_guess",
  "pipeline",
  "resolver",
  "rusqlite",

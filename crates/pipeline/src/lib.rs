@@ -11,7 +11,7 @@ use index::{Hit, Index};
 use resolver::{Params, Policy, Resolution, Sample};
 use serde::{Deserialize, Serialize};
 use text::Book;
-use types::BlockMap;
+use types::{BlockKind, BlockMap, ContentBlock};
 
 /// An audio file and its duration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,20 +42,9 @@ impl BookSpec {
     ///
     /// When ffprobe can't read an audio file or the EPUB can't be opened.
     pub fn read(engine: &str, model: &str, epub: &str, audio: &[String]) -> Result<Self> {
-        let mut files: Vec<PathBuf> = audio.iter().map(PathBuf::from).collect();
-        audio::sort_numeric(&mut files);
-        let tl = Timeline::open(files)?;
+        let audio = probe_audio(audio)?;
         let language =
             text::read_language(epub.as_ref()).with_context(|| format!("reading {epub}"))?;
-        let audio = tl
-            .files
-            .iter()
-            .zip(tl.durations_ms())
-            .map(|(path, ms)| AudioFile {
-                path: path.to_string_lossy().into_owned(),
-                ms,
-            })
-            .collect();
         Ok(Self {
             engine: engine.into(),
             model: model.into(),
@@ -74,6 +63,44 @@ impl BookSpec {
             .unzip();
         Timeline::from_durations(files, &durations)
     }
+}
+
+/// The audio files in play order with their durations (ffprobe, several at a time).
+///
+/// # Errors
+///
+/// When ffprobe can't read a file.
+pub fn probe_audio(paths: &[String]) -> Result<Vec<AudioFile>> {
+    let mut files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    audio::sort_numeric(&mut files);
+    let tl = Timeline::open(files)?;
+    Ok(tl
+        .files
+        .iter()
+        .zip(tl.durations_ms())
+        .map(|(path, ms)| AudioFile {
+            path: path.to_string_lossy().into_owned(),
+            ms,
+        })
+        .collect())
+}
+
+/// The book's blocks as the reader renders them; ids and order match its `BlockMap`.
+#[must_use]
+pub fn content_blocks(book: &Book) -> Vec<ContentBlock> {
+    book.blocks
+        .iter()
+        .map(|b| ContentBlock {
+            id: b.id.to_string(),
+            spine: b.id.spine,
+            kind: match &b.kind {
+                text::Kind::Text => BlockKind::Paragraph,
+                text::Kind::Heading => BlockKind::Heading,
+                text::Kind::Image { href } => BlockKind::Image { href: href.clone() },
+            },
+            text: b.text.clone(),
+        })
+        .collect()
 }
 
 /// One chunk to sample, with everything a worker needs to run it on its own.

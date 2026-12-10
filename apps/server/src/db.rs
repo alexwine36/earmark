@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, path::Path};
 
-use pipeline::{BookSpec, ChunkJob, ChunkResult, Outcome};
+use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
 use rusqlite::{
     Connection, OptionalExtension, Row, ToSql, Transaction, params,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
@@ -166,6 +166,10 @@ const MIGRATIONS: &[&str] = &[
        -- Unix ms, from the client.
        updated_at INTEGER NOT NULL
      );",
+    // v4: the audio files in play order with durations (`[AudioFile]` as JSON), probed when
+    // first needed so a queued book can be listened to; planned books already know them.
+    "ALTER TABLE books ADD COLUMN audio TEXT;
+     UPDATE books SET audio = json_extract(spec, '$.audio') WHERE spec IS NOT NULL;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -299,13 +303,13 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     tx.commit()
 }
 
-/// Drops a book's jobs, plan and map and sets its processing state.
+/// Drops a book's jobs, plan, map and probed audio, and sets its processing state.
 fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::Result<()> {
     tx.prepare_cached("DELETE FROM jobs WHERE book_id = ?1")?
         .execute([id])?;
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
-           map = NULL
+           map = NULL, audio = NULL
          WHERE id = ?1",
     )?
     .execute(params![id, process])?;
@@ -344,12 +348,27 @@ const BOOKS: &str = "
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
-  process, sync, error,
-  -- Progress: the position's audio time over the audio's total length.
-  coalesce((SELECT min(100, 100 * p.ms / nullif(
-      (SELECT sum(a.value ->> 'ms') FROM json_each(books.spec, '$.audio') a), 0))
-    FROM positions p WHERE p.book_id = books.id), 0) AS progress
+  process, sync, error, audio,
+  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms
 FROM books";
+
+fn audio_of(r: &Row, idx: usize) -> rusqlite::Result<Option<Vec<AudioFile>>> {
+    match r.get_ref(idx)? {
+        ValueRef::Null => Ok(None),
+        _ => json(r, idx),
+    }
+}
+
+/// Reading progress, 0–100: the position's audio time over the audio's total length.
+fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>) -> u8 {
+    let total: u64 = audio.map_or(0, |a| a.iter().map(|f| f.ms).sum());
+    match position_ms {
+        Some(ms) if total > 0 => {
+            u8::try_from((ms.saturating_mul(100) / total).min(100)).expect("at most 100")
+        }
+        _ => 0,
+    }
+}
 
 fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     let (e, a): (bool, bool) = (r.get(3)?, r.get(4)?);
@@ -365,7 +384,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
         author: r.get(2)?,
-        progress: r.get(8)?,
+        progress: progress(audio_of(r, 8)?.as_deref(), r.get(9)?),
         status,
         sync: r.get(6)?,
         chapters: Vec::new(),
@@ -382,9 +401,9 @@ pub fn library(conn: &Connection) -> rusqlite::Result<Vec<LibraryBook>> {
 }
 
 pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
-    let Some((book, error)) = conn
+    let Some((book, error, audio)) = conn
         .query_row(&format!("{BOOKS} WHERE id = ?1"), [id], |r| {
-            Ok((library_book(r)?, r.get(7)?))
+            Ok((library_book(r)?, r.get(7)?, audio_of(r, 8)?))
         })
         .optional()?
     else {
@@ -408,14 +427,11 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
             Ok((r.get(0)?, jobs))
         },
     )?;
-    let audio_ms = spec(conn, id)?
-        .map(|s| {
-            s.audio
-                .iter()
-                .map(|a| u32::try_from(a.ms).unwrap_or(u32::MAX))
-                .collect()
-        })
-        .unwrap_or_default();
+    let audio_ms = audio
+        .unwrap_or_default()
+        .iter()
+        .map(|a| u32::try_from(a.ms).unwrap_or(u32::MAX))
+        .collect();
     Ok(Some(BookDetail {
         book,
         error,
@@ -434,8 +450,12 @@ pub fn spec(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookSpec>>
     spec.map(|s| parse(&s, 0)).transpose()
 }
 
-/// The book's EPUB, if it has one.
+/// The EPUB the reader shows: the one processing read, so the map's ids are the content's,
+/// else (not planned yet, so no map) the book's EPUB file.
 pub fn epub(conn: &Connection, id: BookId) -> rusqlite::Result<Option<String>> {
+    if let Some(spec) = spec(conn, id)? {
+        return Ok(Some(spec.epub));
+    }
     conn.query_row(
         "SELECT path FROM files
          WHERE book_id = ?1 AND media_type = 'ebook' AND lower(path) LIKE '%.epub'
@@ -446,7 +466,49 @@ pub fn epub(conn: &Connection, id: BookId) -> rusqlite::Result<Option<String>> {
     .optional()
 }
 
+/// The book's audio as stored: probed files with durations, and the audiobook's paths
+/// (to probe when there's none yet). `None` if there's no such book.
+pub fn audio(
+    conn: &Connection,
+    id: BookId,
+) -> rusqlite::Result<Option<(Option<Vec<AudioFile>>, Vec<String>)>> {
+    let Some(stored) = conn
+        .query_row("SELECT audio FROM books WHERE id = ?1", [id], |r| {
+            audio_of(r, 0)
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let paths = conn
+        .prepare_cached("SELECT path FROM files WHERE book_id = ?1 AND media_type = 'audiobook'")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some((stored, paths)))
+}
+
+/// Stores probed audio, unless the book got some meanwhile.
+pub fn save_audio(conn: &Connection, id: BookId, files: &[AudioFile]) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE books SET audio = ?2 WHERE id = ?1 AND audio IS NULL",
+        params![id, to_json(&files)?],
+    )?;
+    Ok(())
+}
+
 const MODES: [(Mode, &str); 2] = [(Mode::Read, "read"), (Mode::Listen, "listen")];
+
+fn mode_str(m: Mode) -> &'static str {
+    MODES
+        .iter()
+        .find(|(x, _)| *x == m)
+        .map(|(_, s)| *s)
+        .expect("every mode is in MODES")
+}
+
+fn mode_from(s: &str) -> Option<Mode> {
+    MODES.iter().find(|(_, x)| *x == s).map(|(m, _)| *m)
+}
 
 /// The book's position; outer `None` if there's no such book.
 pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<Position>>> {
@@ -459,11 +521,8 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
                 return Ok(None);
             };
             let mode: String = r.get(2)?;
-            let mode = MODES
-                .iter()
-                .find(|(_, s)| *s == mode)
-                .map(|(m, _)| *m)
-                .ok_or(rusqlite::Error::InvalidColumnType(2, mode, Type::Text))?;
+            let mode =
+                mode_from(&mode).ok_or(rusqlite::Error::InvalidColumnType(2, mode, Type::Text))?;
             Ok(Some(Position {
                 block_id,
                 ms: r.get(1)?,
@@ -482,17 +541,13 @@ pub fn save_position(conn: &Connection, id: BookId, p: &Position) -> rusqlite::R
         .optional()?
         .is_some();
     if exists {
-        let (_, mode) = MODES
-            .iter()
-            .find(|(m, _)| *m == p.mode)
-            .expect("every mode is in MODES");
         conn.execute(
             "INSERT INTO positions (book_id, block_id, ms, mode, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
                ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at
              WHERE excluded.updated_at >= positions.updated_at",
-            params![id, p.block_id, p.ms, mode, p.updated_at],
+            params![id, p.block_id, p.ms, mode_str(p.mode), p.updated_at],
         )?;
     }
     Ok(exists)
@@ -613,8 +668,13 @@ pub fn save_plan(
     let tx = conn.transaction()?;
     if release(&tx, c)? {
         tx.execute(
-            "UPDATE books SET process = ?2, spec = ?3 WHERE id = ?1",
-            params![c.id, Process::Processing, to_json(spec)?],
+            "UPDATE books SET process = ?2, spec = ?3, audio = ?4 WHERE id = ?1",
+            params![
+                c.id,
+                Process::Processing,
+                to_json(spec)?,
+                to_json(&spec.audio)?
+            ],
         )?;
         insert_jobs(&tx, c.id, at, len_ms)?;
     }
@@ -796,7 +856,6 @@ pub fn test_book(keys: &[&str], ebook: &[&str], audiobook: &[&str]) -> Book {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pipeline::AudioFile;
 
     fn summary(conn: &Connection) -> Vec<(String, LibraryStatus)> {
         library(conn)
@@ -1040,6 +1099,7 @@ mod tests {
         assert!(!save_position(&conn, BookId(9), &at(1, 10)).unwrap());
         // An older position (another device, offline) doesn't replace a newer one.
         save_position(&conn, id, &at(1_000, 5)).unwrap();
+        // 50%: v4 took the durations from the planned spec.
         assert_eq!(library(&conn).unwrap()[0].progress, 50);
 
         // Sync with changed files restarts processing; requeue does too. Neither loses it.
@@ -1050,7 +1110,7 @@ mod tests {
         drop(conn);
         let conn = open(&path).unwrap();
         assert_eq!(position(&conn, id).unwrap(), Some(Some(at(30_000, 10))));
-        // No spec after the restart: no total to measure progress against.
+        // The restart drops the probed audio: no total to measure progress against.
         assert_eq!(library(&conn).unwrap()[0].progress, 0);
         drop(conn);
 

@@ -17,7 +17,6 @@ use axum::{
     Json, Router,
     extract::{Path as UrlPath, State},
     http::{StatusCode, header},
-    response::IntoResponse,
     routing::{get, post},
 };
 use chaptarr::{Pair, Record};
@@ -85,7 +84,7 @@ struct AppState {
     trigger: Notify,
     /// shortcut: only the last book opened is kept parsed (one user reads one book at a
     /// time); keep a few once several readers share a server.
-    content: Mutex<Option<Arc<reader::Content>>>,
+    content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
 }
 
 impl AppState {
@@ -94,7 +93,7 @@ impl AppState {
             db: Mutex::new(db),
             sync: Mutex::default(),
             trigger: Notify::new(),
-            content: Mutex::default(),
+            content: tokio::sync::Mutex::default(),
         })
     }
 
@@ -111,7 +110,7 @@ fn router(state: Shared) -> Router {
         .route("/api/health", get(health))
         .route("/api/library", get(library))
         .route("/api/books/{id}", get(book))
-        .route("/api/books/{id}/map", get(book_map))
+        .route("/api/books/{id}/map", get(reader::map))
         .route("/api/books/{id}/process", post(process))
         .route("/api/books/{id}/content", get(reader::content))
         .route("/api/books/{id}/assets/{*href}", get(reader::asset))
@@ -133,8 +132,8 @@ async fn health(State(s): State<Shared>) -> Json<Health> {
 
 type ApiError = (StatusCode, String);
 
-fn internal(e: rusqlite::Error) -> ApiError {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+fn internal(e: impl std::fmt::Display) -> ApiError {
+    (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))
 }
 
 fn not_found() -> ApiError {
@@ -145,27 +144,21 @@ async fn library(State(s): State<Shared>) -> Result<Json<Vec<LibraryBook>>, ApiE
     db::library(&s.db()).map(Json).map_err(internal)
 }
 
-/// A book's status and processing progress.
+/// A book's status, processing progress and audio durations.
 async fn book(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<Json<types::BookDetail>, ApiError> {
+    // Probes the audio if nothing has yet; the book still shows without it.
+    if let Err((code, e)) = reader::audio_files(&s, id).await
+        && code != StatusCode::NOT_FOUND
+    {
+        eprintln!("book {id:?}: probing audio failed: {e}");
+    }
     db::book(&s.db(), id)
         .map_err(internal)?
         .map(Json)
         .ok_or_else(not_found)
-}
-
-/// The latest block map: final once the book is ready, partial while it's processing.
-async fn book_map(
-    State(s): State<Shared>,
-    UrlPath(id): UrlPath<db::BookId>,
-) -> Result<impl IntoResponse, ApiError> {
-    let map = db::map(&s.db(), id)
-        .map_err(internal)?
-        .ok_or_else(not_found)?
-        .ok_or((StatusCode::NOT_FOUND, "not synced yet".into()))?;
-    Ok(([(header::CONTENT_TYPE, "application/json")], map))
 }
 
 /// Processes the book again from scratch.
@@ -363,27 +356,40 @@ mod tests {
             }],
         };
         conn.execute(
-            "UPDATE books SET spec = ?1",
+            "UPDATE books SET spec = ?1, audio = json_extract(?1, '$.audio')",
             [serde_json::to_string(&spec).unwrap()],
         )
         .unwrap();
-        let app = router(AppState::new(conn));
+        let state = AppState::new(conn);
+        let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
             async move {
                 let res = app.oneshot(req).await.unwrap();
                 let status = res.status();
                 let mime = res.headers().get(header::CONTENT_TYPE).cloned();
+                let etag = res.headers().get(header::ETAG).cloned();
                 let body = axum::body::to_bytes(res.into_body(), usize::MAX)
                     .await
                     .unwrap();
-                (status, mime, body)
+                (status, mime, body, etag)
             }
         };
         let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+        let revalidate = |uri: &str, etag: Option<axum::http::HeaderValue>| {
+            Request::get(uri)
+                .header(header::IF_NONE_MATCH, etag.unwrap())
+                .body(Body::empty())
+                .unwrap()
+        };
 
-        let (status, _, body) = call(get("/api/books/1/content")).await;
+        let (status, _, body, etag) = call(get("/api/books/1/content")).await;
         assert_eq!(status, StatusCode::OK);
+        let uri = "/api/books/1/content";
+        assert_eq!(
+            call(revalidate(uri, etag)).await.0,
+            StatusCode::NOT_MODIFIED
+        );
         let blocks: Vec<ContentBlock> = serde_json::from_slice(&body).unwrap();
         let kinds: Vec<_> = blocks.iter().map(|b| (b.spine, b.kind.clone())).collect();
         assert_eq!(
@@ -399,7 +405,7 @@ mod tests {
                 )
             ]
         );
-        let (status, mime, body) = call(get("/api/books/1/assets/OEBPS/img/a.png")).await;
+        let (status, mime, body, _) = call(get("/api/books/1/assets/OEBPS/img/a.png")).await;
         assert_eq!((status, &body[..]), (StatusCode::OK, &b"PNGDATA"[..]));
         assert_eq!(mime.unwrap(), "image/png");
         // In the EPUB but not an image block, or not in it at all: refused.
@@ -414,7 +420,7 @@ mod tests {
             .header(header::RANGE, "bytes=3-")
             .body(Body::empty())
             .unwrap();
-        let (status, mime, body) = call(range).await;
+        let (status, mime, body, _) = call(range).await;
         assert_eq!(
             (status, &body[..]),
             (StatusCode::PARTIAL_CONTENT, &b"audio"[..])
@@ -424,11 +430,42 @@ mod tests {
             call(get("/api/books/1/audio/1")).await.0,
             StatusCode::NOT_FOUND
         );
-        let (_, _, body) = call(get("/api/books/1")).await;
+        let (_, _, body, _) = call(get("/api/books/1")).await;
         let detail: types::BookDetail = serde_json::from_slice(&body).unwrap();
         assert_eq!(detail.audio_ms, [60_000]);
 
         assert_eq!(&call(get("/api/books/1/position")).await.2[..], b"null");
+
+        // The map comes only if its blocks are the content's; else null.
+        let map_of = |ids: Vec<String>| types::BlockMap {
+            blocks: ids
+                .into_iter()
+                .map(|id| types::MappedBlock {
+                    id,
+                    state: types::State::Unresolved,
+                    start_ms: None,
+                    early_ms: None,
+                    between: None,
+                })
+                .collect(),
+            anchors: Vec::new(),
+        };
+        let ids: Vec<String> = blocks.iter().map(|b| b.id.clone()).collect();
+        for (ids, fits) in [(ids[1..].to_vec(), false), (ids, true)] {
+            let map = serde_json::to_string(&map_of(ids)).unwrap();
+            state
+                .db()
+                .execute("UPDATE books SET map = ?1", [&map])
+                .unwrap();
+            let (_, _, body, etag) = call(get("/api/books/1/map")).await;
+            let want: &[u8] = if fits { map.as_bytes() } else { b"null" };
+            assert_eq!(&body[..], want);
+            let uri = "/api/books/1/map";
+            assert_eq!(
+                call(revalidate(uri, etag)).await.0,
+                StatusCode::NOT_MODIFIED
+            );
+        }
         let p = Position {
             block_id: blocks[1].id.clone(),
             ms: 15_000,
@@ -449,9 +486,9 @@ mod tests {
             call(put("/api/books/9/position")).await.0,
             StatusCode::NOT_FOUND
         );
-        let (_, _, body) = call(get("/api/books/1/position")).await;
+        let (_, _, body, _) = call(get("/api/books/1/position")).await;
         assert_eq!(serde_json::from_slice::<Position>(&body).unwrap(), p);
-        let (_, _, body) = call(get("/api/library")).await;
+        let (_, _, body, _) = call(get("/api/library")).await;
         assert_eq!(
             serde_json::from_slice::<Vec<LibraryBook>>(&body).unwrap()[0].progress,
             25

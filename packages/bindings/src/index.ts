@@ -82,6 +82,13 @@ export type MappedBlock = {
 	id: string,
 	state: State,
 	startMs?: number | null,
+	/**  Guessed blocks: the earliest the block can start, the time of the anchor before it. */
+	earlyMs?: number | null,
+	/**
+	 *  Guessed blocks: the indexes of the anchored blocks around it, so the block is
+	 *  somewhere between them.
+	 */
+	between?: [number, number] | null,
 };
 
 /**  Which view the reader was in. */

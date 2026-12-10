@@ -213,10 +213,18 @@ impl Resolution {
             blocks: ids
                 .into_iter()
                 .zip(self.states.iter().zip(&self.times))
-                .map(|(id, (&state, &start_ms))| MappedBlock {
-                    id,
-                    state,
-                    start_ms: start_ms.map(ms),
+                .map(|(id, (&state, &start_ms))| {
+                    // A guessed block's bound: the trusted anchors around its time.
+                    let around = start_ms
+                        .filter(|_| state == State::Guessed)
+                        .and_then(|t| self.bracket(|a| a.0, t));
+                    MappedBlock {
+                        id,
+                        state,
+                        start_ms: start_ms.map(ms),
+                        early_ms: around.map(|(a, _)| ms(a.0)),
+                        between: around.map(|(a, b)| (index(block_at(a.1)), index(block_at(b.1)))),
+                    }
                 })
                 .collect(),
             anchors: self
@@ -334,6 +342,16 @@ mod tests {
         assert_eq!(r.block_to_time(4), None);
         // first block backs off from its anchor at the mean rate
         assert!(r.block_to_time(0).unwrap() < 1_000);
+        // A guessed block's bound: from the anchor before it, between blocks 0 and 3.
+        let map = r.block_map((0..5).map(|i: u32| i.to_string()), |o| {
+            starts.partition_point(|&s| s <= o) - 1
+        });
+        let b = &map.blocks[2];
+        assert_eq!((b.early_ms, b.between), (Some(1_000), Some((0, 3))));
+        assert_eq!(
+            (map.blocks[3].early_ms, map.blocks[3].between),
+            (None, None)
+        );
     }
 
     #[test]

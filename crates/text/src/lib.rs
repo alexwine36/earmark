@@ -32,6 +32,8 @@ impl fmt::Display for BlockId {
 #[serde(rename_all = "lowercase", tag = "type")]
 pub enum Kind {
     Text,
+    /// An `h1`–`h6`; matched like text.
+    Heading,
     /// `href` is the image's path inside the EPUB; `text` holds its alt text. Image blocks
     /// have empty `norm`, so they're never matched but still get a time from neighbours.
     Image {
@@ -50,16 +52,6 @@ pub struct Block {
     pub norm: String,
     #[serde(skip)]
     pub norm_map: Vec<u32>,
-}
-
-impl Block {
-    /// An `h1`–`h6` element, from the last step of its path.
-    #[must_use]
-    pub fn is_heading(&self) -> bool {
-        let tag = self.id.path.rsplit('/').next().unwrap_or_default();
-        let b = tag.as_bytes();
-        b.len() > 2 && b[0] == b'h' && (b'1'..=b'6').contains(&b[1]) && b[2] == b'['
-    }
 }
 
 pub struct Book {
@@ -131,7 +123,12 @@ pub fn read_epub(path: &Path) -> Result<Book> {
         let dir = href.rsplit_once('/').map_or("", |(d, _)| d);
         blocks.extend(blocks_from_xhtml(i as u32, &html).into_iter().map(|mut b| {
             if let Kind::Image { href } = &mut b.kind {
-                *href = resolve_href(dir, href);
+                // Not a file in the EPUB (data:, http:): left empty; the reader skips it.
+                *href = if href.contains(":") {
+                    String::new()
+                } else {
+                    resolve_href(dir, href)
+                };
             }
             b
         }));
@@ -143,19 +140,33 @@ pub fn read_epub(path: &Path) -> Result<Book> {
     })
 }
 
-/// The bytes of one file inside the EPUB, e.g. an image block's `href`.
-///
-/// # Errors
-///
-/// When the EPUB can't be opened or has no such file.
-pub fn read_file(path: &Path, name: &str) -> Result<Vec<u8>> {
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
-    let mut f = zip
-        .by_name(name)
-        .with_context(|| format!("missing {name} in EPUB"))?;
-    let mut out = Vec::with_capacity(usize::try_from(f.size()).unwrap_or(0));
-    f.read_to_end(&mut out)?;
-    Ok(out)
+/// An open EPUB, kept to read files from it (images) without reopening it each time.
+pub struct Archive(zip::ZipArchive<std::io::BufReader<std::fs::File>>);
+
+impl Archive {
+    /// # Errors
+    ///
+    /// When the file can't be opened or isn't a zip.
+    pub fn open(path: &Path) -> Result<Self> {
+        let f = std::io::BufReader::new(std::fs::File::open(path)?);
+        Ok(Self(zip::ZipArchive::new(f)?))
+    }
+
+    /// The bytes of one file inside the EPUB, e.g. an image block's `href`.
+    ///
+    /// # Errors
+    ///
+    /// When there's no such file or it can't be decompressed.
+    pub fn read(&mut self, name: &str) -> Result<Vec<u8>> {
+        let mut f = self
+            .0
+            .by_name(name)
+            .with_context(|| format!("missing {name} in EPUB"))?;
+        // Not with_capacity(f.size()): the zip's declared size isn't to be trusted.
+        let mut out = Vec::new();
+        f.read_to_end(&mut out)?;
+        Ok(out)
+    }
 }
 
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
@@ -290,7 +301,11 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                                 start,
                                 end: *pos,
                             },
-                            kind: Kind::Text,
+                            kind: if matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+                                Kind::Heading
+                            } else {
+                                Kind::Text
+                            },
                             text,
                             norm,
                             norm_map,
@@ -618,12 +633,16 @@ mod tests {
                 href: "OEBPS/img/a.jpg".into()
             }
         );
-        assert!(book.blocks[0].is_heading() && !book.blocks[1].is_heading());
         assert_eq!(
-            read_file(&path, "OEBPS/text/ch 1.xhtml").unwrap(),
+            (&book.blocks[0].kind, &book.blocks[1].kind),
+            (&Kind::Heading, &Kind::Text)
+        );
+        let mut zip = Archive::open(&path).unwrap();
+        assert_eq!(
+            zip.read("OEBPS/text/ch 1.xhtml").unwrap(),
             b"<html><body><p>One &amp; only.</p></body></html>"
         );
-        assert!(read_file(&path, "OEBPS/nope.jpg").is_err());
+        assert!(zip.read("OEBPS/nope.jpg").is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -642,7 +661,11 @@ mod tests {
             {
                 if f.path().extension().is_some_and(|e| e == "epub") {
                     let book = read_epub(&f.path()).unwrap();
-                    let images = book.blocks.iter().filter(|b| b.kind != Kind::Text).count();
+                    let images = book
+                        .blocks
+                        .iter()
+                        .filter(|b| matches!(b.kind, Kind::Image { .. }))
+                        .count();
                     println!(
                         "{}: {} spine, {} blocks, {images} images",
                         f.path().display(),

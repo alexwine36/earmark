@@ -76,6 +76,13 @@ pub struct MappedBlock {
     pub id: String,
     pub state: State,
     pub start_ms: Option<u32>,
+    /// Guessed blocks: the earliest the block can start, the time of the anchor before it.
+    #[serde(default)]
+    pub early_ms: Option<u32>,
+    /// Guessed blocks: the indexes of the anchored blocks around it, so the block is
+    /// somewhere between them.
+    #[serde(default)]
+    pub between: Option<(u32, u32)>,
 }
 
 impl BlockMap {

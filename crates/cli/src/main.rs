@@ -134,7 +134,7 @@ fn setup(c: &Common, clock: &mut Clock) -> Result<Ctx> {
         book_text
             .blocks
             .iter()
-            .filter(|b| b.kind != text::Kind::Text)
+            .filter(|b| matches!(b.kind, text::Kind::Image { .. }))
             .count(),
         index.block_starts().last().unwrap_or(&0),
         tl.files.len(),
