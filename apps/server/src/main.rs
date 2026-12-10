@@ -1,4 +1,4 @@
-//! Earmark server: syncs the library from Chaptarr, processes books with its worker,
+//! Earmark server: scans the library folders, processes books with its worker,
 //! and serves both over HTTP.
 
 mod db;

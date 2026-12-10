@@ -80,6 +80,9 @@ All crates live in `crates/` in one Cargo workspace.
 - `Policy` is the sampling policy: first-pass spacing (120 s), refinement at the midpoints of the stretches the resolver distrusts (at most 32 a round), and a budget per book (1,000 chunks).
 - Builds the `BlockMap` (defined in `types`, so the TS apps get it too): each block's id, state and start time, plus the anchors. A guessed block also carries its bound: `earlyMs`, the time of the trusted anchor before it, and `between`, the anchored blocks around it. The clients keep only UX policy (the lead-in, how early a guess may start, what to wash).
 
+### `library`
+- Which files are which book, and the pairing of ebooks with audiobooks: pure functions over the files the server finds and the metadata it reads (see "Library scan"), with table-driven tests over the cases below.
+
 ### `pipeline`
 - What the server's worker and the CLI share, on top of the crates above: `ChunkJob` (a book's `BookSpec`, the per-book part with engine, model, language, EPUB and audio files with durations, plus a time and length), `run_chunk` (decode, transcribe, search), `probe_audio` (files in play order with durations), `content_blocks` (a parsed book as the reader's `ContentBlock`s), `Runner` (keeps the engine and the last book read), and `round` (resolve what's been sampled, build the map, and say what's next: more chunks, ready, or no match).
 - Lookups in both directions: `time → block` (listening, then switching to reading) and `block → time` (reading, then switching to listening).
@@ -93,24 +96,29 @@ All crates live in `crates/` in one Cargo workspace.
 
 How the server does it today (all in SQLite, `apps/server`):
 
-- **Books have stable integer ids.** Sync matches each paired book on any id Chaptarr knows it by (both records' `foreignBookId`, their files' provider ids, and the record ids), so a book that gains its second format keeps its id, block map and jobs.
-- **Book states:** not processing (a file is missing) → queued → processing → ready, or failed (shown as "needs attention" with the error). A book with both files is queued when it first has both, when a file's path or size changes, or on `POST /api/books/:id/process`. Any of these starts over: jobs and map are dropped.
+- **Books have stable integer ids.** A scanned book keeps the id of any stored book sharing one of its files' paths (unused duplicate copies included), so a book that gains its second format keeps its id, block map and jobs. When a pairing is split, the ebook keeps the id.
+- **Book states:** not processing (a format is missing, or the book awaits review) → queued → processing → ready, or failed (shown as "needs attention" with the error). A book with both files is queued when it first has both, when a file's path or size changes, or on `POST /api/books/:id/process`. Any of these starts over: jobs and map are dropped.
 - **Two kinds of leased work**, both with a 10-minute lease, so abandoned work is retried: book work (plan the first pass: probe the audio in parallel, read the EPUB's language, store the `BookSpec` on the book and queue the chunks; or resolve a finished round) and chunk jobs (a row with the time and length; leasing joins in the book's spec to hand out a self-contained `ChunkJob`). A chunk job is tried 3 times, then failed; its error shows on the book, and the round goes on without it. All leases are released when the server starts, since today one process owns them all.
 - **A round ends** when the book has no queued or leased jobs. A worker then resolves everything sampled so far, stores the map (so it fills in while refining), and queues the chunks the policy asks for. When it asks for none, the book is ready, or failed if nothing matched.
 - **The worker** is `WORKERS` threads (default 1), each with its own engine (`ENGINE`, `MODEL`; loaded once) and its last book cached. Jobs are leased book by book, so one book finishes, refinement included, before the next starts. A queued book is planned only while fewer than `WORKERS` books are processing, so a large first import starts transcribing at once.
-- **API:** `GET /api/books/:id` (status, sync %, job counts, round, error, each audio file's duration), `GET /api/books/:id/map` (the latest `BlockMap`), `POST /api/books/:id/process`. For the reader: `GET /api/books/:id/content` (the blocks in reading order, each a paragraph, heading or image; parsed once and cached, only the last book opened), `GET /api/books/:id/assets/{href}` (only hrefs of the book's image blocks, read from the EPUB; cached a day), `GET /api/books/:id/audio/{n}` (the book's own audio files by index, with range requests; M4B and M4A are served as `audio/mp4`), and `GET`/`PUT /api/books/:id/position`. Content and map send ETags and answer `If-None-Match` with 304.
+- **API:** `GET /api/books/:id` (status, sync %, job counts, round, error, each audio file's duration), `GET /api/books/:id/map` (the latest `BlockMap`), `POST /api/books/:id/process`, and the review endpoints and `POST /api/library/scan` (see "Library scan"). For the reader: `GET /api/books/:id/content` (the blocks in reading order, each a paragraph, heading or image; parsed once and cached, only the last book opened), `GET /api/books/:id/assets/{href}` (only hrefs of the book's image blocks, read from the EPUB; cached a day), `GET /api/books/:id/audio/{n}` (the book's own audio files by index, with range requests; M4B and M4A are served as `audio/mp4`), and `GET`/`PUT /api/books/:id/position`. Content and map send ETags and answer `If-None-Match` with 304.
 - **Content and map come from one EPUB:** once a book is planned, content is read from the spec's EPUB, the one processing read, so map ids are content ids. Before that there's no map, and content comes from the book's EPUB file. If they ever differ (the EPUB changed on disk since processing), `/map` returns `null` rather than a map that doesn't fit.
-- **Audio durations** are probed (ffprobe) on the first detail request and stored with the book, so a queued book can be listened to before processing plans it. Planning stores them too; reprocessing clears them. `GET /api/health` reports the last library sync (`Health`), so an empty library can say why.
-- **Positions:** one per book (one user, decision 4): block id, audio ms, mode and the client's `updatedAt`. An older position never replaces a newer one. Library sync and reprocessing leave them alone; they go only with the book. `LibraryBook.progress` is the position's ms over the stored audio's total, computed in Rust.
-- **Schema versions:** `PRAGMA user_version`, migrated step by step in one transaction (`MIGRATIONS` in `db.rs`, append only). v2 is the frozen base; anything older held only derived data and is recreated at v2 first. A database newer than the build is refused. v3 adds positions; v4 the stored audio durations. The database runs in WAL mode.
+- **Audio durations** are probed (ffprobe) on the first detail request and stored with the book, so a queued book can be listened to before processing plans it. Planning stores them too; reprocessing clears them. `GET /api/health` reports the last library scan (`Health`), so an empty library can say why.
+- **Positions:** one per book (one user, decision 4): block id, audio ms, mode and the client's `updatedAt`. An older position never replaces a newer one. Rescans and reprocessing leave them alone; they go only with the book (so a book whose files move to new paths loses its position). `LibraryBook.progress` is the position's ms over the stored audio's total, computed in Rust.
+- **Schema versions:** `PRAGMA user_version`, migrated step by step in one transaction (`MIGRATIONS` in `db.rs`, append only). v2 is the frozen base; anything older held only derived data and is recreated at v2 first. A database newer than the build is refused. v3 adds positions; v4 the stored audio durations; v5 reprocesses maps without guessed bounds; v6 moves from Chaptarr to the folder scan: book keys become file paths (so books whose files stayed put keep their ids, maps and positions), and it adds `books.matched` and the `decisions` table. The database runs in WAL mode.
 
-## Library sync
+## Library scan
 
-- **Chaptarr is the main source** (Readarr v1 API, research §5). Pull `/book` and `/bookfile` on a schedule, and receive webhooks on import, upgrade, delete and rename.
-- **Pairing:** match on equal `foreignBookId`, then on any overlap in `matchProvenance.bookProviderIds`, then on fuzzy title and author. Duplicate records: prefer the one with files, then the newest.
-- Path mapping config for Chaptarr's container paths. The media is mounted read-only.
-- **Fallback:** a folder scan for setups without Chaptarr.
-- Requesting a title from the app: Chaptarr lookup, then add, done twice (once as ebook, once as audiobook).
+Earmark reads the library straight from the file system (`LIBRARY_DIRS`, mounted read-only). Integrations with download managers (Chaptarr, Shelfmark) may come back later as optional add-ons; nothing depends on them. A book is listed once it has at least one file on disk, and ebook-only and audiobook-only books are complete books.
+
+- **The scan** (`apps/server/src/scan.rs`) walks every root, skipping hidden entries and `@`/`#` folders (Synology's `@eaDir`, `#recycle`). It runs every `SCAN_INTERVAL_SECS` (300), retrying sooner after a failure, and on `POST /api/library/scan`. No inotify: it's unreliable on network shares. A copy's metadata is read again only when its first file's size or modification time changed; the last scan's copies are kept in memory, so a restart reads everything once. An unreadable root fails the scan, and so does finding nothing while the library has books (an unmounted share), so neither drops books and their positions.
+- **Copies** (`library::items`): each EPUB is an ebook; each M4B is an audiobook; a folder's other audio files (MP3, M4A, ...) together are one audiobook, in parts, ordered by `audio::sort_numeric`. A copy's key, which reviews and decisions use, is the EPUB's or M4B's path, or the folder's. Shortcut: two single-file MP3 books loose in one folder become one book in parts.
+- **Metadata:** an EPUB's OPF `dc:title`, `dc:creator`s and `dc:identifier`s; audio tags `album` (else `title`) and `album_artist` (else `artist`) via ffprobe, from the first file. Missing either, the names stand in: the file's stem (a folder's name for a book in parts), an `Author - Title` name, and last the parent folder as a weak author.
+- **Normalized titles:** lowercase words; `_ ` (Shelfmark's stand-in for `:`) and look-alike colons read as colons; `(…)`/`[…]` dropped (Unabridged, years, series); an author's name in front, `(un)abridged`, a trailing "Book 3" and a leading article dropped. A title with a subtitle is compared with and without it, since folder names run them together.
+- **Copies of one book** (one format): titles at least 0.9 alike (normalized Levenshtein, `strsim`) with agreeing authors, or ebooks sharing an identifier. The copy used: the user's choice, else an M4B, then the largest, then the newest, then the first path. Several copies make the book **need review**, listing the others, until the user confirms or chooses.
+- **Pairs:** authors must agree, order- and initial-tolerant ("Isaacson, Walter" = "Walter Isaacson", "J.R.R. Tolkien" = "John Ronald Reuel Tolkien"); if one side has no author or only a folder name, they're unclear. Title similarity of 0.9 with agreeing authors pairs them (**confident**); 0.75, or unclear authors, pairs them needing review with a reason (`titles differ: “…” and “…”`); less leaves them apart. Both titles having different subtitles caps equal main titles at 0.75, and so does one title merely starting with the other. In a folder holding only that ebook and that audiobook, both thresholds drop by 0.15. The best pairs are taken first.
+- **The user decides** with `POST /api/books/:id/confirm` (accept the pairing and copies shown), `/split` (`{"key"}`: take a copy out: the other format, or an unused copy), `/pair` (`{"with": id}`: an ebook-only book with an audiobook-only one) and `/choose` (`{"key"}`: use that copy). Decisions (`library::Decision`: pair, split, keep) are stored by copy key in `decisions`, a newer one replacing older ones about the same copies; the matcher never overrides them, and a decision naming a copy that's gone is dropped on the next scan. Each endpoint matches again at once, without rescanning.
+- **Exposed** as `LibraryBook.match`: `confident` or `needsReview`, the reasons, and the sources (each copy's key, format, title and author, and whether it's in use). `LibraryStatus` stays about files and processing: `ebookOnly`, `audiobookOnly`, then the processing states. Books awaiting review aren't processed.
 
 ## Apps and packages
 
@@ -125,7 +133,7 @@ packages/
   screens/     shared screens, built on a data-client interface
   bindings/    TS types generated from Rust (specta), with a drift check
 crates/
-  audio, engine, text, index, resolver, pipeline, types, chaptarr, cli
+  audio, engine, text, index, resolver, pipeline, types, library, cli
 ```
 
 - **One data interface for both apps.** `screens` call a typed client. On web it's HTTP to the server. On mobile it's Tauri commands backed by local SQLite. The Rust types live once in a shared crate, and `specta` (with `tauri-specta` for commands) generates the TS types and command bindings. A CI script fails if the generated bindings drift from the Rust types, as in skein.
@@ -164,9 +172,7 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 
 - Run decoding and transcription at the same time (decode workers feed a channel).
 - Replace the per-chunk ffmpeg process (decoding cost above).
-- Add requested/downloading from Chaptarr's queue to `LibraryStatus`.
-- Fetch `/bookfile` concurrently (or in one request, if Chaptarr accepts several `bookId`s like Readarr) once many books have files. It's one request per book today.
-- The webhook takes HTTP Basic credentials (`WEBHOOK_USERNAME`/`WEBHOOK_PASSWORD`), but the UI and the rest of `/api` have no authentication. Add it, or an authenticating proxy, before exposing the server beyond the LAN.
+- The UI and `/api` have no authentication. Add it, or an authenticating proxy, before exposing the server beyond the LAN.
 - The Vulkan image builds but hasn't run on the NAS's Radeon 780M yet: the `bench` step measures it against the CPU build.
 - HTTP lease endpoints for remote (mobile) workers. `ChunkJob` and `ChunkResult` already serialize; the database lease is the only transport today.
 - Each whisper.cpp job uses every CPU thread. With `WORKERS` above 1, cap threads per worker so the NAS stays responsive.
@@ -205,6 +211,6 @@ The book screen (`screens/book.tsx`, route `/books/$id` in `apps/web`) holds the
 
 1. **Feasibility spike (crates only):** `audio` + `engine` (both Whisper backends) + `text` + `index` + `resolver` + `cli`/`bench`. Run on one real book. Success = blocks resolve correctly at a reasonable speed on the NAS.
 2. **Monorepo shell:** Turborepo + Bun, `ui` (shadcn + Tailwind v4), Storybook, `bindings`, quality gates and lefthook.
-3. **Server:** library sync with Chaptarr, job queue, API.
+3. **Server:** library scan and matching, job queue, API.
 4. **Web reader and listener** on shared screens.
 5. **Mobile:** offline use, then mobile workers.

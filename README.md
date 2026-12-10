@@ -1,14 +1,14 @@
 # Earmark
 
-Earmark lets you read an ebook and listen to its audiobook from the same place: stop reading on one page, pick up the audiobook at the same paragraph, and switch back whenever you like. It's self-hosted, runs on your own hardware (a NAS is enough), and works with Chaptarr, which supplies the library. Earmark is early and in development: it runs, but expect rough edges and breaking changes. Design: [docs/design.md](docs/design.md), UX: [docs/ux.md](docs/ux.md).
+Earmark lets you read an ebook and listen to its audiobook from the same place: stop reading on one page, pick up the audiobook at the same paragraph, and switch back whenever you like. It's self-hosted, runs on your own hardware (a NAS is enough), and reads your books straight from a folder: EPUBs and audiobooks (M4B, or a folder of MP3s), in any layout, paired up by Earmark itself. Earmark is early and in development: it runs, but expect rough edges and breaking changes. Design: [docs/design.md](docs/design.md), UX: [docs/ux.md](docs/ux.md).
 
 ## Layout
 
-- `crates/`: Rust (sync engine, CLI, and `types`, which generates `packages/bindings`)
+- `crates/`: Rust (sync engine, CLI, `library` (which files are which book), and `types`, which generates `packages/bindings`)
 - `packages/ui`: shadcn/ui on Tailwind CSS v4, with the theme from docs/ux.md
 - `packages/screens`: shared screens, built on the `DataClient` interface
 - `packages/bindings`: TS types generated from `crates/types` (specta)
-- `apps/server`: Rust HTTP API (axum): syncs the library from Chaptarr into SQLite, syncs each book that has both files with its worker, and serves `/api`
+- `apps/server`: Rust HTTP API (axum): scans the library folders into SQLite, syncs each book that has both formats with its worker, and serves `/api`
 - `apps/web`: TanStack Start in SPA mode
 - `apps/storybook`: stories and interaction tests for `ui` and `screens`
 
@@ -16,14 +16,16 @@ Earmark lets you read an ebook and listen to its audiobook from the same place: 
 
 ```sh
 bun install          # also installs the lefthook git hooks
-cp .env.example .env # then fill it in: every variable the server reads, with notes
+cp .env.example .env # then set LIBRARY_DIRS: every variable the server reads, with notes
 bun run dev          # the server (release build) and the web app; Ctrl-C stops both
 bun run storybook    # storybook on :6006
 ```
 
 Open http://localhost:3000; it proxies `/api` to the server on `PORT` (8080). `scripts/dev.sh` loads `.env` (bun does not pass it to scripts); variables set in the shell win.
 
-On macOS, `bun run dev` routes Chaptarr through a localhost forwarder (`scripts/lan-forward.py`, port `CHAPTARR_FORWARD_PORT`, 18789). Local Network privacy treats every rebuild of the server as a new program and blocks it from the LAN ("No route to host") until it's approved again, while python stays the same program. The first run asks once to let python reach the local network. Set `CHAPTARR_FORWARD=0` to connect directly, as Docker and Linux do.
+`LIBRARY_DIRS` is required: one or more folders (separated by `:`) holding the books, searched all the way down. Each EPUB is an ebook; each M4B is an audiobook, and so are a folder's other audio files together (a book in parts, like `Leonardo da Vinci (23).mp3`). Hidden entries and NAS housekeeping folders (`@eaDir`, `#recycle`) are skipped. The server rescans every `SCAN_INTERVAL_SECS` (300), rereading only files whose size or modification time changed; `POST /api/library/scan` rescans now.
+
+**Matching.** Titles and authors come from the EPUB's OPF and the audio's tags, else from the file and folder names. An ebook and an audiobook by the same author with nearly the same title become one book. When Earmark isn't sure (close titles, an unclear author), or finds several copies of one format, it still makes one book but marks it **needs review**, and doesn't process it until you confirm, split, re-pair or choose a copy (`POST /api/books/:id/confirm`, `/split`, `/pair`, `/choose`). Your decisions are kept and always win. Details: [docs/design.md](docs/design.md#library-scan).
 
 ## Run on a NAS (Docker)
 
@@ -45,8 +47,8 @@ docker save earmark:latest | gzip | ssh nas 'gunzip | docker load'
 Then on the NAS, in a folder with `compose.yaml` and `.env`:
 
 ```sh
-cp .env.example .env   # fill in CHAPTARR_URL, CHAPTARR_API_KEY, CHAPTARR_PATH_PREFIX, WEBHOOK_*
-# edit compose.yaml: the media folder on the NAS (mounted read-only at /media/books)
+cp .env.example .env   # compose.yaml sets LIBRARY_DIRS=/books
+# edit compose.yaml: the books folder on the NAS (mounted read-only at /books)
 mkdir -p data && sudo chown 1000:1000 data   # or set `user:` in compose.yaml
 docker compose up -d
 docker compose logs -f
@@ -54,13 +56,7 @@ docker compose logs -f
 
 Open `http://<nas>:8080`. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
 
-**Chaptarr webhook** (so imports show up without waiting for the next sync): in Chaptarr, Settings › Connect › + › Webhook:
-
-- URL: `http://<nas>:8080/api/webhooks/chaptarr`, method POST
-- Username and password: `WEBHOOK_USERNAME` and `WEBHOOK_PASSWORD` from `.env`
-- Triggers: On Import, On Upgrade, On Rename, On Delete (any event triggers a full library sync)
-
-Test sends an event too, which should succeed. Without `WEBHOOK_*` the webhook accepts anyone and the server logs a warning at startup. Nothing else is authenticated yet, so keep the server on the LAN.
+New books show up at the next scan (5 minutes by default); `curl -X POST http://<nas>:8080/api/library/scan` scans now. Nothing is authenticated yet, so keep the server on the LAN.
 
 ## Quality gates
 
