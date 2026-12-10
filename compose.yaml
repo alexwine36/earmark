@@ -7,13 +7,13 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # Where the media is mounted below (overrides .env); Chaptarr's CHAPTARR_PATH_PREFIX maps onto it.
-      MEDIA_PATH_PREFIX: /media/books
+      # Where the books are mounted below (overrides .env).
+      LIBRARY_DIRS: /books
     ports:
       - "8080:8080"
     volumes:
       - ./data:/data # database and model cache; must be writable by uid 1000 (or set `user:`)
-      - /path/to/media/books:/media/books:ro # the NAS folder Chaptarr calls /data/media/books
+      - /path/to/books:/books:ro # the NAS folder holding the ebooks and audiobooks
     # user: "1000:1000" # the owner of ./data on the NAS, if not 1000
     # whisper.cpp runs one thread per CPU the container may use; cap it to keep the NAS
     # responsive (and it can be faster: busy-waiting threads fight anything else running).
