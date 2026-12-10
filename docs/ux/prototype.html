@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>read-sync · prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,300..700;1,7..72,300..700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+/* Tokens: exactly the shadcn variable set from docs/ux.md, plus reader/sync extras. */
+:root {
+  --reading: "Literata", "Charter", Georgia, serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.21 0.012 110);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.012 110);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.012 110);
+  --primary: oklch(0.47 0.085 118);
+  --primary-foreground: oklch(0.985 0.01 110);
+  --secondary: oklch(0.955 0.012 110);
+  --secondary-foreground: oklch(0.27 0.02 115);
+  --muted: oklch(0.965 0.006 110);
+  --muted-foreground: oklch(0.47 0.012 110);
+  --accent: oklch(0.94 0.03 112);
+  --accent-foreground: oklch(0.27 0.04 118);
+  --destructive: oklch(0.55 0.19 28);
+  --border: oklch(0.91 0.008 110);
+  --input: oklch(0.91 0.008 110);
+  --ring: oklch(0.6 0.1 115);
+  --warning: oklch(0.8 0.13 80);
+  --warning-foreground: oklch(0.25 0.05 70);
+  --sync-anchored: oklch(0.55 0.1 120);
+  --sync-guessed: oklch(0.8 0.13 80);
+  --sync-unresolved: oklch(0.88 0.005 110);
+}
+.dark {
+  --background: oklch(0.17 0.006 110);
+  --foreground: oklch(0.93 0.008 100);
+  --card: oklch(0.205 0.007 110);
+  --card-foreground: oklch(0.93 0.008 100);
+  --popover: oklch(0.22 0.008 110);
+  --popover-foreground: oklch(0.93 0.008 100);
+  --primary: oklch(0.82 0.12 112);
+  --primary-foreground: oklch(0.2 0.03 115);
+  --secondary: oklch(0.25 0.008 110);
+  --secondary-foreground: oklch(0.93 0.008 100);
+  --muted: oklch(0.24 0.006 110);
+  --muted-foreground: oklch(0.7 0.01 105);
+  --accent: oklch(0.28 0.03 115);
+  --accent-foreground: oklch(0.9 0.05 112);
+  --destructive: oklch(0.68 0.17 25);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.7 0.1 112);
+  --sync-anchored: oklch(0.72 0.12 115);
+  --sync-guessed: oklch(0.75 0.12 80);
+  --sync-unresolved: oklch(0.32 0.005 110);
+}
+[data-page="day"]   { --page: oklch(1 0 0); --page-ink: oklch(0.21 0.012 110); --page-muted: oklch(0.47 0.012 110); --page-now: oklch(0.95 0.045 112); --page-mark: oklch(0.47 0.085 118); }
+[data-page="sepia"] { --page: oklch(0.92 0.03 80); --page-ink: oklch(0.29 0.03 60); --page-muted: oklch(0.48 0.03 65); --page-now: oklch(0.86 0.05 85); --page-mark: oklch(0.5 0.08 100); }
+[data-page="dusk"]  { --page: oklch(0.17 0.006 110); --page-ink: oklch(0.88 0.008 100); --page-muted: oklch(0.68 0.01 105); --page-now: oklch(0.27 0.035 112); --page-mark: oklch(0.82 0.12 112); }
+[data-page="night"] { --page: oklch(0 0 0); --page-ink: oklch(0.8 0.01 100); --page-muted: oklch(0.6 0.01 100); --page-now: oklch(0.2 0.03 112); --page-mark: oklch(0.7 0.1 112); }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-page: var(--page);
+  --color-page-ink: var(--page-ink);
+  --color-page-muted: var(--page-muted);
+  --font-reading: "Literata", "Charter", Georgia, serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; -webkit-font-smoothing: antialiased; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+</style>
+<style>
+/* ---------- shell ---------- */
+body { margin: 0; min-height: 100vh; background: oklch(0.12 0.004 110); color: var(--foreground); }
+html:not(.dark) body { background: oklch(0.93 0.006 110); }
+.stage { display: flex; gap: 40px; justify-content: center; align-items: flex-start; padding: 32px 24px; }
+.device { position: relative; width: 390px; height: 844px; border-radius: 48px; overflow: hidden; background: var(--background);
+  box-shadow: 0 0 0 10px oklch(0.08 0 0), 0 0 0 11px oklch(0.3 0 0), 0 40px 80px -20px oklch(0 0 0 / 0.6); flex: none; }
+@media (max-width: 760px) {
+  .stage { padding: 0; } .demo { display: none; }
+  .device { width: 100vw; height: 100dvh; border-radius: 0; box-shadow: none; }
+}
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--background);
+  opacity: 0; visibility: hidden; transform: translateX(24px);
+  transition: opacity 200ms var(--ease), transform 220ms var(--ease), visibility 0s 220ms; }
+.screen.on { opacity: 1; visibility: visible; transform: none; transition: opacity 200ms var(--ease), transform 220ms var(--ease); }
+.screen.back { transform: translateX(-24px); }
+#player { transform: translateY(32px); }
+#player.on { transform: none; }
+.statusbar { height: 50px; flex: none; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 30px 6px; font-size: 14px; font-weight: 600; }
+.scroll { overflow-y: auto; flex: 1; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* ---------- covers (typographic fallback, as BookCover would render) ---------- */
+.cover { position: relative; aspect-ratio: 2/3; border-radius: 3px; overflow: hidden; flex: none; display: flex; flex-direction: column; justify-content: space-between;
+  padding: 10% 9%; font-family: var(--reading); box-shadow: 0 1px 2px oklch(0 0 0 / 0.25), inset 0 0 0 1px oklch(1 0 0 / 0.06); }
+.cover .t { font-size: 0.7em; font-weight: 600; line-height: 1.08; hyphens: auto; letter-spacing: -0.01em; text-wrap: balance; }
+.cover .a { font-size: 0.62em; opacity: 0.85; font-style: italic; }
+.cover .rule { height: 1px; background: currentColor; opacity: 0.4; margin: 6% 0; }
+
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: var(--radius);
+  font-weight: 600; font-size: 15px; transition: background-color 160ms, transform 120ms, opacity 160ms; }
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: var(--primary); color: var(--primary-foreground); }
+.btn-primary:hover { background: color-mix(in oklch, var(--primary) 88%, var(--foreground)); }
+.btn-secondary { background: var(--secondary); color: var(--secondary-foreground); }
+.btn-secondary:hover { background: color-mix(in oklch, var(--secondary) 85%, var(--foreground)); }
+.btn-ghost { color: var(--foreground); padding: 0 10px; }
+.btn-ghost:hover { background: var(--muted); }
+.btn[disabled] { opacity: 0.45; pointer-events: none; }
+.icon-btn { width: 44px; height: 44px; display: inline-grid; place-items: center; border-radius: 999px; color: inherit; transition: background-color 160ms; }
+.icon-btn:hover { background: color-mix(in oklch, currentColor 10%, transparent); }
+svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.fill { fill: currentColor; stroke: none; }
+
+.chip { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--muted-foreground); border: 1px solid var(--border); white-space: nowrap; }
+.chip[aria-pressed="true"] { background: var(--foreground); color: var(--background); border-color: transparent; }
+
+/* ---------- status line ---------- */
+.status { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted-foreground); }
+.dot { width: 7px; height: 7px; border-radius: 99px; flex: none; background: var(--muted-foreground); }
+.dot.ok { background: var(--primary); }
+.dot.work { background: var(--sync-guessed); animation: pulse 1.6s ease-in-out infinite; }
+.dot.err { background: var(--destructive); }
+.dot.idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted-foreground); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.status.err { color: var(--destructive); font-weight: 500; }
+
+/* ---------- sync map ---------- */
+.syncmap { display: flex; gap: 2px; height: 10px; }
+.syncmap span { flex: 1; border-radius: 2px; background: var(--sync-anchored); }
+.syncmap span.g { background: var(--sync-guessed); }
+.syncmap span.u { background: repeating-linear-gradient(135deg, var(--sync-unresolved) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--sync-unresolved); }
+.syncmap span.here { outline: 2px solid var(--foreground); outline-offset: 1px; }
+
+/* ---------- book rows ---------- */
+.row { display: flex; gap: 14px; align-items: center; padding: 10px 20px; width: 100%; text-align: left; transition: background-color 160ms; }
+.row:hover { background: var(--muted); }
+.row.dim { opacity: 0.45; }
+
+/* ---------- reader ---------- */
+#reader { background: var(--page); color: var(--page-ink); }
+.reader-chrome { transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+#reader.immersed .reader-chrome.top { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.prose { font-family: var(--reading); font-size: 19px; line-height: 1.6; max-width: 34em; margin: 0 auto; padding: 8px 24px 220px;
+  hyphens: auto; text-wrap: pretty; font-optical-sizing: auto; }
+.prose h2 { font-size: 0.8em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--page-muted); font-weight: 500; text-align: center; margin: 28px 0 4px; }
+.prose h1 { font-size: 1.6em; font-weight: 500; line-height: 1.2; text-align: center; margin: 0 0 36px; text-wrap: balance; letter-spacing: -0.01em; }
+.prose p { position: relative; margin: 0; text-indent: 1.4em; border-radius: 6px; cursor: pointer;
+  transition: background-color 1600ms ease-out, box-shadow 1600ms ease-out; }
+.prose h1 + p { text-indent: 0; }
+/* landing wash: one block = anchored, wide feathered band = guessed */
+.prose p.land { background: var(--page-now); box-shadow: 0 0 0 8px var(--page-now); transition: none; }
+.prose p.near { background: color-mix(in oklch, var(--page-now) 75%, transparent); box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-now) 75%, transparent); transition: none; }
+.prose p.near.edge-top { -webkit-mask: linear-gradient(to bottom, transparent, #000 60%); mask: linear-gradient(to bottom, transparent, #000 60%); }
+.prose p.near.edge-bot { -webkit-mask: linear-gradient(to top, transparent, #000 60%); mask: linear-gradient(to top, transparent, #000 60%); }
+/* margin dot = current / narrator position */
+.prose p::before { content: ""; position: absolute; left: -15px; top: 0.72em; width: 6px; height: 6px; border-radius: 9px; background: var(--page-mark);
+  opacity: 0; transform: scale(0.4); transition: opacity 200ms, transform 200ms var(--ease); }
+.prose p.mark::before { opacity: 1; transform: none; }
+.prose p.narr { background: color-mix(in oklch, var(--page-now) 45%, transparent); box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-now) 45%, transparent); transition: background-color 300ms, box-shadow 300ms; }
+.prose p.picked { box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-ink) 7%, transparent); background: color-mix(in oklch, var(--page-ink) 7%, transparent); transition: none; }
+.from-here { position: absolute; z-index: 15; display: none; }
+.readline { position: absolute; left: 0; right: 0; top: 30%; height: 0; border-top: 1px dashed var(--page-muted); opacity: 0; pointer-events: none; z-index: 5; }
+.show-readline .readline { opacity: 0.5; }
+.show-readline .readline::after { content: "reading line"; position: absolute; right: 8px; top: -18px; font: 11px system-ui, sans-serif; color: var(--page-muted); }
+
+.pill { height: 48px; padding: 0 20px 0 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600;
+  background: var(--primary); color: var(--primary-foreground); box-shadow: 0 6px 20px -6px oklch(0 0 0 / 0.5); transition: transform 120ms, opacity 160ms; }
+.pill:active { transform: scale(0.97); }
+.mini { background: color-mix(in oklch, var(--page) 88%, var(--page-ink)); color: var(--page-ink); border-radius: 16px; box-shadow: 0 8px 24px -8px oklch(0 0 0 / 0.45); }
+.backpill { height: 36px; padding: 0 14px; border-radius: 999px; background: var(--page-ink); color: var(--page); font-size: 13px; font-weight: 600; display: none; align-items: center; gap: 6px; }
+
+/* landing bar */
+.landing { position: absolute; left: 12px; right: 12px; bottom: 104px; z-index: 50; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 14px; border-radius: 14px;
+  background: var(--popover); color: var(--popover-foreground); box-shadow: 0 10px 30px -8px oklch(0 0 0 / 0.5); border: 1px solid var(--border);
+  opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+.landing.on { opacity: 1; transform: none; pointer-events: auto; }
+.landing .msg { flex: 1; font-size: 13px; line-height: 1.35; }
+.landing .msg b { font-weight: 600; }
+.landing .sm { height: 36px; padding: 0 10px; border-radius: 10px; font-size: 13px; font-weight: 600; background: var(--secondary); color: var(--secondary-foreground); }
+.landing .badge { width: 8px; height: 8px; border-radius: 9px; flex: none; }
+
+/* player */
+.nowtext { font-family: var(--reading); font-size: 23px; line-height: 1.5; text-wrap: pretty; position: relative; }
+.nowwrap { -webkit-mask: linear-gradient(to bottom, transparent 0, #000 14%, #000 80%, transparent 100%); mask: linear-gradient(to bottom, transparent 0, #000 14%, #000 80%, transparent 100%); }
+.ghost { color: var(--muted-foreground); opacity: 0.55; font-size: 17px; }
+.scrub { position: relative; height: 4px; border-radius: 4px; background: var(--muted); }
+.scrub .fill { position: absolute; inset: 0 auto 0 0; background: var(--foreground); border-radius: 4px; }
+.scrub .knob { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 99px; background: var(--foreground); transform: translate(-50%, -50%); }
+.scrub .hatch { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--muted-foreground) 0 2px, transparent 2px 5px); opacity: 0.6; }
+
+/* sheets */
+.sheet-bg { position: absolute; inset: 0; z-index: 30; background: oklch(0 0 0 / 0.45); opacity: 0; visibility: hidden; transition: opacity 200ms, visibility 0s 200ms; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--popover); color: var(--popover-foreground); border-radius: 22px 22px 0 0;
+  transform: translateY(100%); transition: transform 260ms var(--ease); max-height: 88%; display: flex; flex-direction: column; }
+.sheet.on { transform: none; }
+.sheet-bg.on { opacity: 1; visibility: visible; transition: opacity 200ms; }
+.grab { width: 36px; height: 5px; border-radius: 9px; background: var(--border); margin: 8px auto 4px; flex: none; }
+.swatch { height: 56px; border-radius: 12px; border: 1px solid var(--border); font-family: var(--reading); font-size: 18px; }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: 2px; }
+.check { width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--muted-foreground); display: inline-grid; place-items: center; flex: none; }
+.check.on { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+.toast { position: absolute; left: 50%; bottom: 40px; z-index: 50; transform: translate(-50%, 10px); opacity: 0; background: var(--foreground); color: var(--background);
+  padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 500; white-space: nowrap; transition: opacity 200ms, transform 200ms var(--ease); pointer-events: none; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+.issue { border: 1px solid color-mix(in oklch, var(--destructive) 40%, transparent); background: color-mix(in oklch, var(--destructive) 9%, transparent); border-radius: var(--radius); padding: 14px; }
+.notice { border: 1px solid var(--border); background: var(--muted); border-radius: var(--radius); padding: 14px; }
+.step { display: flex; align-items: center; gap: 10px; font-size: 14px; padding: 5px 0; }
+.step .ix { width: 18px; height: 18px; border-radius: 99px; display: grid; place-items: center; flex: none; }
+.step.done .ix { background: var(--primary); color: var(--primary-foreground); }
+.step.now .ix { box-shadow: inset 0 0 0 2px var(--sync-guessed); }
+.step.todo { color: var(--muted-foreground); }
+.step.todo .ix { box-shadow: inset 0 0 0 1.5px var(--border); }
+
+/* demo panel */
+.demo { width: 300px; font-size: 13px; color: oklch(0.85 0.006 110); position: sticky; top: 32px; }
+html:not(.dark) .demo { color: oklch(0.3 0.01 110); }
+.demo h3 { font-size: 12px; font-weight: 600; margin: 18px 0 6px; opacity: 0.7; }
+.demo .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.demo .seg button { padding: 6px 10px; border-radius: 8px; border: 1px solid oklch(0.5 0 0 / 0.35); font-size: 12px; }
+.demo .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.demo p { line-height: 1.5; opacity: 0.8; margin: 4px 0; }
+
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; }
+::view-transition-group(nowblock) { animation-duration: 320ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .screen, .screen.on, .sheet, .landing, .toast { transition: opacity 120ms !important; transform: none !important; }
+  .prose p { transition: none !important; }
+  .dot.work { animation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 120ms !important; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+<div class="device" id="device">
+
+  <!-- ================= LIBRARY ================= -->
+  <section class="screen on" id="library" aria-label="Library">
+    <div class="statusbar tnum"><span>22:41</span><span>●●●</span></div>
+    <header class="flex items-center justify-between px-5 pt-2 pb-3">
+      <h1 class="text-[30px] font-bold tracking-tight">Library</h1>
+      <div class="flex items-center gap-1">
+        <span id="offlineChip" class="hidden items-center gap-1.5 h-7 px-2.5 rounded-full bg-muted text-muted-foreground text-xs font-medium"><span class="dot idle"></span>Offline</span>
+        <button class="icon-btn" aria-label="Request a title" onclick="openSheet('request')"><svg class="i"><use href="#i-plus"/></svg></button>
+      </div>
+    </header>
+    <div class="scroll" id="libScroll">
+      <!-- Continue -->
+      <div class="px-5 pb-6">
+        <div class="flex gap-4">
+          <div class="cover w-[104px] text-[15px]" style="background:oklch(0.42 0.07 160);color:oklch(0.95 0.03 120)"><div><div class="t">The Wind in the Willows</div><div class="rule"></div></div><div class="a">Kenneth Grahame</div></div>
+          <div class="flex flex-col min-w-0 pt-1">
+            <div class="text-xs font-medium text-muted-foreground">Continue</div>
+            <div class="font-reading text-[20px] leading-tight mt-1 text-balance">The Wind in the Willows</div>
+            <div class="text-sm text-muted-foreground mt-1">Ch. 1 · The River Bank</div>
+            <div class="text-sm text-muted-foreground tnum">About 12 min left in chapter</div>
+            <div class="mt-auto h-1 rounded bg-muted overflow-hidden"><div class="h-full bg-primary" style="width:6%"></div></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-4">
+          <button class="btn btn-secondary" onclick="openBook('willows'); openReader()"><svg class="i"><use href="#i-book"/></svg>Read</button>
+          <button class="btn btn-primary" onclick="openBook('willows'); listenFromReader()"><svg class="i"><use href="#i-head"/></svg>Listen</button>
+        </div>
+      </div>
+      <div class="flex gap-2 px-5 pb-2 overflow-x-auto" style="scrollbar-width:none" role="group" aria-label="Filter">
+        <button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">Reading</button><button class="chip" aria-pressed="false">Processing</button><button class="chip" aria-pressed="false">Wanted</button><button class="chip" aria-pressed="false">On this device</button>
+      </div>
+      <div id="rows" class="pb-10"></div>
+    </div>
+  </section>
+
+  <!-- ================= BOOK DETAIL ================= -->
+  <section class="screen" id="detail" aria-label="Book">
+    <div class="statusbar tnum"><span>22:41</span><span>●●●</span></div>
+    <header class="flex items-center justify-between px-2 pb-1">
+      <button class="icon-btn" aria-label="Back" onclick="go('library', true)"><svg class="i"><use href="#i-back"/></svg></button>
+      <button class="icon-btn" aria-label="More"><svg class="i"><use href="#i-more"/></svg></button>
+    </header>
+    <div class="scroll" id="detailBody"></div>
+  </section>
+
+  <!-- ================= READER ================= -->
+  <section class="screen" id="reader" data-page="dusk" aria-label="Reader">
+    <div class="reader-chrome top flex items-center justify-between px-2 pt-[46px] pb-1 absolute top-0 inset-x-0 z-10" style="background:linear-gradient(var(--page) 70%, transparent)">
+      <button class="icon-btn" aria-label="Back to book" onclick="leaveReader()"><svg class="i"><use href="#i-back"/></svg></button>
+      <div class="text-[13px] text-page-muted font-medium">Ch. 1 · The River Bank</div>
+      <div class="flex"><button class="icon-btn" aria-label="Contents"><svg class="i"><use href="#i-list"/></svg></button><button class="icon-btn font-reading text-[17px]" aria-label="Reading settings" onclick="openSheet('aa')">Aa</button></div>
+    </div>
+    <div class="readline"></div>
+    <div class="scroll relative pt-[100px]" id="readerScroll"><article class="prose" id="prose"></article></div>
+
+    <button class="from-here btn btn-primary !h-9 !px-3 !text-[13px]" id="fromHere" onclick="playFromPicked()"><svg class="i fill !w-4 !h-4"><use href="#i-play"/></svg>From here</button>
+
+    <div class="absolute inset-x-0 bottom-0 z-20 px-3 pb-7 pt-10 flex flex-col items-center gap-2 pointer-events-none" style="background:linear-gradient(transparent, var(--page) 55%)">
+      <button class="backpill pointer-events-auto" id="backNarr" onclick="resumeFollow()">Back to narrator<svg class="i !w-4 !h-4"><use href="#i-down"/></svg></button>
+      <!-- idle: progress + mode pill -->
+      <div id="readIdle" class="w-full flex items-center justify-between pointer-events-auto pl-3">
+        <div class="text-[12px] text-page-muted tnum">6% · 12 min left in chapter</div>
+        <button class="pill" id="pillListen" onclick="listenFromReader()"><svg class="i"><use href="#i-head"/></svg>Listen</button>
+      </div>
+      <!-- follow-along mini player -->
+      <div id="mini" class="mini w-full hidden items-center gap-1 p-1.5 pointer-events-auto">
+        <button class="flex-1 min-w-0 text-left pl-2.5" onclick="openPlayer()">
+          <div class="text-[13px] font-semibold truncate">Following the narrator</div>
+          <div class="text-[12px] opacity-70 tnum" id="miniTime">14:02 · ¶ 3</div>
+        </button>
+        <button class="icon-btn" aria-label="Previous paragraph" onclick="skipBlock(-1)"><svg class="i"><use href="#i-pprev"/></svg></button>
+        <button class="icon-btn" aria-label="Play or pause" onclick="togglePlay()"><svg class="i fill" id="miniPP"><use href="#i-pause"/></svg></button>
+        <button class="icon-btn" aria-label="Next paragraph" onclick="skipBlock(1)"><svg class="i"><use href="#i-pnext"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PLAYER ================= -->
+  <section class="screen" id="player" aria-label="Listening">
+    <div class="statusbar tnum"><span>22:41</span><span>●●●</span></div>
+    <header class="flex items-center justify-between px-2">
+      <button class="icon-btn" aria-label="Close player" onclick="closePlayer()"><svg class="i"><use href="#i-down"/></svg></button>
+      <div class="text-center">
+        <div class="text-[13px] font-semibold">The Wind in the Willows</div>
+        <div class="text-[12px] text-muted-foreground">Ch. 1 · The River Bank</div>
+      </div>
+      <button class="icon-btn" aria-label="Chapters"><svg class="i"><use href="#i-list"/></svg></button>
+    </header>
+    <button class="nowwrap flex-1 min-h-0 overflow-hidden px-7 pt-6 pb-10 text-left flex flex-col gap-5" id="nowWrap" onclick="readFromPlayer()" aria-label="Read from here">
+      <p class="font-reading ghost line-clamp-1" id="prevText"></p>
+      <p class="nowtext" id="nowText"></p>
+      <p class="font-reading ghost line-clamp-2" id="nextText"></p>
+    </button>
+    <div class="px-7 pt-3">
+      <div class="scrub" id="scrub"><div class="hatch" style="left:78%;width:9%" title="Not synced yet"></div><div class="fill" id="scrubFill"></div><div class="knob" id="scrubKnob"></div></div>
+      <div class="flex justify-between text-[12px] text-muted-foreground mt-2 tnum"><span id="tNow">14:02</span><span>−12:38</span></div>
+    </div>
+    <div class="flex items-center justify-between px-5 pt-3">
+      <button class="icon-btn" aria-label="Previous paragraph" onclick="skipBlock(-1)"><svg class="i"><use href="#i-pprev"/></svg></button>
+      <button class="icon-btn" aria-label="Back 15 seconds" onclick="nudge(-15)"><svg class="i"><use href="#i-b15"/></svg></button>
+      <button class="w-[72px] h-[72px] rounded-full bg-foreground text-background grid place-items-center" aria-label="Play or pause" onclick="togglePlay()"><svg class="i fill !w-8 !h-8" id="bigPP"><use href="#i-pause"/></svg></button>
+      <button class="icon-btn" aria-label="Forward 30 seconds" onclick="nudge(30)"><svg class="i"><use href="#i-f30"/></svg></button>
+      <button class="icon-btn" aria-label="Next paragraph" onclick="skipBlock(1)"><svg class="i"><use href="#i-pnext"/></svg></button>
+    </div>
+    <div class="flex items-center justify-between px-5 pt-4 pb-9">
+      <div class="flex gap-1">
+        <button class="btn btn-ghost !h-10 text-sm tnum" onclick="cycleSpeed(this)">1.0×</button>
+        <button class="btn btn-ghost !h-10 text-sm" aria-label="Sleep timer"><svg class="i !w-5 !h-5"><use href="#i-moon"/></svg></button>
+      </div>
+      <button class="pill" onclick="readFromPlayer()"><svg class="i"><use href="#i-book"/></svg>Read</button>
+    </div>
+  </section>
+
+  <div class="landing" id="landing" role="status" aria-live="polite">
+    <span class="badge" id="landBadge"></span>
+    <div class="msg" id="landMsg"></div>
+    <button class="sm" id="landEarlier" onclick="landShift(-1)">‹ Earlier</button>
+    <button class="sm" id="landLater" onclick="landShift(1)">Later ›</button>
+  </div>
+
+  <!-- ================= SHEETS ================= -->
+  <div class="sheet-bg" id="sheetBg" onclick="closeSheet()"></div>
+
+  <div class="sheet" id="sheet-request" role="dialog" aria-label="Request a title">
+    <div class="grab"></div>
+    <div class="px-5 pt-2 pb-3">
+      <h2 class="text-[20px] font-bold">Request a title</h2>
+      <p class="text-sm text-muted-foreground mt-1">Searches Chaptarr. Both formats are requested, so they can be synced.</p>
+      <label class="mt-4 flex items-center gap-2 h-11 px-3 rounded-[var(--radius)] bg-muted">
+        <svg class="i !w-5 !h-5 text-muted-foreground"><use href="#i-search"/></svg>
+        <input class="bg-transparent outline-none flex-1 text-[15px]" value="Treasure Island" aria-label="Search">
+      </label>
+    </div>
+    <div class="scroll px-5 pb-8">
+      <div class="py-3 flex gap-3">
+        <div class="cover w-[52px] text-[8px]" style="background:oklch(0.55 0.11 45);color:oklch(0.97 0.02 80)"><div class="t">Treasure Island</div><div class="a">Stevenson</div></div>
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold">Treasure Island</div>
+          <div class="text-sm text-muted-foreground">Robert Louis Stevenson · 1883</div>
+          <div class="flex gap-4 mt-2.5 text-sm">
+            <button class="flex items-center gap-2" onclick="this.firstElementChild.classList.toggle('on')"><span class="check on"><svg class="i !w-3.5 !h-3.5" style="stroke-width:3"><use href="#i-check"/></svg></span>Ebook</button>
+            <button class="flex items-center gap-2" onclick="this.firstElementChild.classList.toggle('on')"><span class="check on"><svg class="i !w-3.5 !h-3.5" style="stroke-width:3"><use href="#i-check"/></svg></span>Audiobook</button>
+          </div>
+        </div>
+      </div>
+      <div class="py-3 flex gap-3 border-t">
+        <div class="cover w-[52px] text-[8px]" style="background:oklch(0.35 0.05 250);color:oklch(0.95 0.01 250)"><div class="t">Kidnapped</div><div class="a">Stevenson</div></div>
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold">Kidnapped</div>
+          <div class="text-sm text-muted-foreground">Robert Louis Stevenson · 1886</div>
+          <div class="flex gap-4 mt-2.5 text-sm">
+            <span class="flex items-center gap-2"><span class="check on"><svg class="i !w-3.5 !h-3.5" style="stroke-width:3"><use href="#i-check"/></svg></span>Ebook</span>
+            <span class="flex items-center gap-2 text-muted-foreground"><span class="check" style="opacity:.4"></span>No audiobook found</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-primary w-full mt-4" onclick="requestTitle()">Request Treasure Island</button>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-aa" role="dialog" aria-label="Reading settings">
+    <div class="grab"></div>
+    <div class="px-5 pt-2 pb-9">
+      <h2 class="text-[17px] font-semibold mb-3">Page</h2>
+      <div class="grid grid-cols-4 gap-2" id="swatches">
+        <button class="swatch" data-p="day" style="background:oklch(1 0 0);color:oklch(0.21 0.012 110)">Aa</button>
+        <button class="swatch" data-p="sepia" style="background:oklch(0.92 0.03 80);color:oklch(0.29 0.03 60)">Aa</button>
+        <button class="swatch" data-p="dusk" style="background:oklch(0.17 0.006 110);color:oklch(0.88 0.008 100)">Aa</button>
+        <button class="swatch" data-p="night" style="background:#000;color:oklch(0.8 0.01 100)">Aa</button>
+      </div>
+      <div class="grid grid-cols-4 gap-2 text-[12px] text-muted-foreground text-center mt-1.5"><span>Day</span><span>Sepia</span><span>Dusk</span><span>Night</span></div>
+      <h2 class="text-[17px] font-semibold mt-5 mb-3">Text</h2>
+      <div class="flex items-center gap-2">
+        <button class="btn btn-secondary flex-1 font-reading" onclick="fontSize(-1)">A−</button>
+        <span class="w-14 text-center tnum text-sm" id="fsLabel">19 px</span>
+        <button class="btn btn-secondary flex-1 font-reading text-lg" onclick="fontSize(1)">A+</button>
+      </div>
+      <div class="flex gap-2 mt-3 text-sm">
+        <button class="chip" aria-pressed="true">Literata</button><button class="chip" aria-pressed="false" style="font-family:Charter,Georgia,serif">Charter</button><button class="chip" aria-pressed="false">Hyperlegible</button><button class="chip" aria-pressed="false">Publisher</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<!-- ================= DEMO PANEL ================= -->
+<aside class="demo">
+  <div class="text-[15px] font-semibold">read-sync · prototype</div>
+  <p>A design hypothesis, not a build. See <code>docs/ux.md</code>.</p>
+  <h3>Sync quality of the block you switch from</h3>
+  <div class="seg" data-k="sync"><button data-v="anchored" aria-pressed="true">Anchored</button><button data-v="guessed">Guessed</button><button data-v="unresolved">Unresolved</button></div>
+  <p>Try: Read → <b>Listen</b>, then <b>Read</b> again. Anchored lands on one paragraph, Guessed on a feathered band with a nudge bar, Unresolved at the last sure point.</p>
+  <h3>When switching to Read</h3>
+  <div class="seg" data-k="follow"><button data-v="pause" aria-pressed="true">Pause audio</button><button data-v="follow">Keep playing (follow along)</button></div>
+  <h3>Connection</h3>
+  <div class="seg" data-k="net"><button data-v="online" aria-pressed="true">Online</button><button data-v="offline">Offline</button></div>
+  <h3>App theme</h3>
+  <div class="seg" data-k="theme"><button data-v="dark" aria-pressed="true">Dark</button><button data-v="light">Light</button></div>
+  <h3>Reader page</h3>
+  <div class="seg" data-k="page"><button data-v="day">Day</button><button data-v="sepia">Sepia</button><button data-v="dusk" aria-pressed="true">Dusk</button><button data-v="night">Night</button></div>
+  <h3>Debug</h3>
+  <div class="seg" data-k="line"><button data-v="off" aria-pressed="true">Hide reading line</button><button data-v="on">Show reading line</button></div>
+  <div class="seg mt-1" data-k="clock"><button data-v="1" aria-pressed="true">Real time</button><button data-v="12">Playback ×12</button></div>
+  <h3>Books to open</h3>
+  <p><b>Wind in the Willows</b>: ready, downloaded. <b>Middlemarch</b>: processing, partly synced. <b>The Moonstone</b>: edition mismatch. <b>Moby-Dick</b>: audiobook still downloading.</p>
+</aside>
+</div>
+
+<!-- ================= ICONS ================= -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0116 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 001.5.86l12.5-7.5a1 1 0 000-1.72L8.5 3.64A1 1 0 007 4.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></symbol>
+  <symbol id="i-pprev" viewBox="0 0 24 24"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></symbol>
+  <symbol id="i-pnext" viewBox="0 0 24 24"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></symbol>
+  <symbol id="i-b15" viewBox="0 0 24 24"><path d="M4 12a8 8 0 108-8H8M8 4l3-3M8 4l3 3"/><text x="12" y="15.5" font-size="7" text-anchor="middle" stroke="none" fill="currentColor" font-family="system-ui" font-weight="700">15</text></symbol>
+  <symbol id="i-f30" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-8-8h4M16 4l-3-3M16 4l-3 3"/><text x="12" y="15.5" font-size="7" text-anchor="middle" stroke="none" fill="currentColor" font-family="system-ui" font-weight="700">30</text></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></symbol>
+</svg>
+
+<script>
+/* ---------- content: Kenneth Grahame, The Wind in the Willows (1908), public domain ---------- */
+const BLOCKS = [
+  "The Mole had been working very hard all the morning, spring-cleaning his little home. First with brooms, then with dusters; then on ladders and steps and chairs, with a brush and a pail of whitewash; till he had dust in his throat and eyes, and splashes of whitewash all over his black fur, and an aching back and weary arms.",
+  "Spring was moving in the air above and in the earth below and around him, penetrating even his dark and lowly little house with its spirit of divine discontent and longing. It was small wonder, then, that he suddenly flung down his brush on the floor, said “Bother!” and “O blow!” and also “Hang spring-cleaning!” and bolted out of the house without even waiting to put on his coat.",
+  "Something up above was calling him imperiously, and he made for the steep little tunnel which answered in his case to the gravelled carriage-drive owned by animals whose residences are nearer to the sun and air. So he scraped and scratched and scrabbled and scrooged, and then he scrooged again and scrabbled and scratched and scraped, working busily with his little paws and muttering to himself, “Up we go! Up we go!” till at last, pop! his snout came out into the sunlight, and he found himself rolling in the warm grass of a great meadow.",
+  "“This is fine!” he said to himself. “This is better than whitewashing!” The sunshine struck hot on his fur, soft breezes caressed his heated brow, and after the seclusion of the cellarage he had lived in so long the carol of happy birds fell on his dulled hearing almost like a shout.",
+  "Jumping off all his four legs at once, in the joy of living and the delight of spring without its cleaning, he pursued his way across the meadow till he reached the hedge on the further side.",
+  "“Hold up!” said an elderly rabbit at the gap. “Sixpence for the privilege of passing by the private road!” He was bowled over in an instant by the impatient and contemptuous Mole, who trotted along the side of the hedge chaffing the other rabbits as they peeped hurriedly from their holes to see what the row was about.",
+  "It all seemed too good to be true. Hither and thither through the meadows he rambled busily, along the hedgerows, across the copses, finding everywhere birds building, flowers budding, leaves thrusting—everything happy, and progressive, and occupied. And instead of having an uneasy conscience pricking him and whispering “whitewash!” he somehow could only feel how jolly it was to be the only idle dog among all these busy citizens.",
+  "He thought his happiness was complete when, as he meandered aimlessly along, suddenly he stood by the edge of a full-fed river. Never in his life had he seen a river before—this sleek, sinuous, full-bodied animal, chasing and chuckling, gripping things with a gurgle and leaving them with a laugh, to fling itself on fresh playmates that shook themselves free, and were caught and held again.",
+  "All was a-shake and a-shiver—glints and gleams and sparkles, rustle and swirl, chatter and bubble. The Mole was bewitched, entranced, fascinated. By the side of the river he trotted as one trots, when very small, by the side of a man who holds one spellbound by exciting stories; and when tired at last, he sat on the bank, while the river still chattered on to him, a babbling procession of the best stories in the world.",
+];
+const CH_START = 842; // seconds into chapter where block 0 begins
+const DUR = BLOCKS.map(b => b.split(/\s+/).length / 2.6);
+const START = DUR.reduce((a, d, i) => (a.push(i ? a[i - 1] + DUR[i - 1] : CH_START), a), []);
+const CH_LEN = 1600;
+
+const BOOKS = {
+  willows: { title: "The Wind in the Willows", author: "Kenneth Grahame", narr: "Narrated by Elsie Marlowe · 7 h 12 min", c: ["oklch(0.42 0.07 160)", "oklch(0.95 0.03 120)"],
+    state: "ready", status: ["ok", "Ready · on this device"], device: true, map: "aaaaaaaaaaag", here: 0 },
+  middlemarch: { title: "Middlemarch", author: "George Eliot", narr: "Narrated by Ruth Abernethy · 35 h 40 min", c: ["oklch(0.38 0.06 20)", "oklch(0.93 0.03 60)"],
+    state: "processing", status: ["work", "Readable · sync 41%"], device: false, map: "aaaaaagaaaagguuuuuuuuuuu", here: 3 },
+  moonstone: { title: "The Moonstone", author: "Wilkie Collins", narr: "Narrated by Peter Hollis · 6 h 03 min", c: ["oklch(0.3 0.04 260)", "oklch(0.9 0.04 230)"],
+    state: "error", status: ["err", "Needs attention · editions differ"], device: false, map: "aauuauuuuguuuuuauuuuu", here: 0 },
+  moby: { title: "Moby-Dick", author: "Herman Melville", narr: "Audiobook downloading in Chaptarr", c: ["oklch(0.5 0.08 230)", "oklch(0.97 0.01 230)"],
+    state: "ebook", status: ["work", "Ebook only · audiobook 62%"], device: false, map: "", here: 0 },
+  persuasion: { title: "Persuasion", author: "Jane Austen", narr: "Narrated by Clara Wyn · 8 h 30 min", c: ["oklch(0.6 0.07 330)", "oklch(0.98 0.01 330)"],
+    state: "ready", status: ["ok", "Ready"], device: false, map: "aaaaaaaaaaaaaaaaaaaaaaaa", here: 0 },
+  frankenstein: { title: "Frankenstein", author: "Mary Shelley", narr: "Requested", c: ["oklch(0.25 0.01 110)", "oklch(0.85 0.1 112)"],
+    state: "wanted", status: ["idle", "Requested · searching Chaptarr"], device: false, map: "", here: 0 },
+};
+const ORDER = ["willows", "middlemarch", "moonstone", "moby", "persuasion", "frankenstein"];
+
+const S = { book: "willows", sync: "anchored", follow: "pause", net: "online", clock: 1,
+  block: 2, t: START[2], playing: false, following: true, picked: null, landBase: 0, landShiftN: 0, fs: 19 };
+
+const $ = id => document.getElementById(id);
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const coverHTML = (b, w, fs) => `<div class="cover" style="width:${w}px;font-size:${fs}px;background:${b.c[0]};color:${b.c[1]}"><div><div class="t">${b.title}</div><div class="rule"></div></div><div class="a">${b.author}</div></div>`;
+
+/* ---------- navigation ---------- */
+let current = "library";
+function go(id, back = false) {
+  if (id === current) return;
+  const from = $(current), to = $(id);
+  from.classList.remove("on"); from.classList.toggle("back", !back);
+  to.classList.remove("back"); to.classList.add("on");
+  current = id;
+}
+function transition(fn) {
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(fn);
+  else fn();
+}
+
+/* ---------- library ---------- */
+function renderRows() {
+  const off = S.net === "offline";
+  $("offlineChip").style.display = off ? "inline-flex" : "none";
+  $("rows").innerHTML = ORDER.map(k => {
+    const b = BOOKS[k], dim = off && !b.device;
+    const [d, txt] = dim ? ["idle", "Not on this device"] : b.status;
+    return `<button class="row ${dim ? "dim" : ""}" onclick="${dim ? "toast('Download it while online to read offline')" : `openBook('${k}')`}">
+      ${coverHTML(b, 48, 7)}
+      <div class="min-w-0 flex-1">
+        <div class="font-semibold truncate">${b.title}</div>
+        <div class="text-sm text-muted-foreground truncate">${b.author}</div>
+        <div class="status ${d === "err" ? "err" : ""} mt-1"><span class="dot ${d}"></span>${txt}${b.device && !dim ? ` <svg class="i !w-3.5 !h-3.5 ml-0.5" aria-label="on device"><use href="#i-phone"/></svg>` : ""}</div>
+      </div></button>`;
+  }).join("");
+}
+
+/* ---------- book detail ---------- */
+function syncMap(b) {
+  return `<div class="syncmap" role="img" aria-label="Sync by chapter">${[...b.map].map((c, i) => `<span class="${c === "a" ? "" : c}${i === b.here ? " here" : ""}"></span>`).join("")}</div>
+    <div class="flex gap-4 text-[12px] text-muted-foreground mt-2">
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--sync-anchored)"></span>Synced</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--sync-guessed)"></span>Close</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:repeating-linear-gradient(135deg,var(--sync-unresolved) 0 2px,transparent 2px 4px);box-shadow:inset 0 0 0 1px var(--sync-unresolved)"></span>Not yet</span>
+    </div>`;
+}
+function steps(active, pct) {
+  const names = ["Files imported", "Reading the ebook", "Preparing audio", "Matching", "Refining"];
+  return names.map((n, i) => `<div class="step ${i < active ? "done" : i === active ? "now" : "todo"}"><span class="ix">${i < active ? '<svg class="i !w-3 !h-3" style="stroke-width:3"><use href="#i-check"/></svg>' : ""}</span><span class="flex-1">${n}</span>${i === active ? `<span class="text-muted-foreground tnum text-[13px]">${pct}</span>` : ""}</div>`).join("");
+}
+function openBook(k) {
+  S.book = k;
+  const b = BOOKS[k];
+  const canRead = b.state !== "wanted", canListen = ["ready", "processing", "error"].includes(b.state);
+  let status = "";
+  if (b.state === "ready") status = `<div class="text-sm mb-3"><span class="font-semibold">Fully synced.</span> <span class="text-muted-foreground">Switch anywhere.</span></div>${syncMap(b)}`;
+  if (b.state === "processing") status = `<div class="text-sm mb-3"><span class="font-semibold">Synced through chapter 35 of 86.</span> <span class="text-muted-foreground">You can read and listen now; later chapters switch to the chapter start until they're done.</span></div>${syncMap(b)}
+      <div class="mt-4">${steps(3, "41% · about 25 min left")}</div>`;
+  if (b.state === "error") status = `<div class="issue">
+        <div class="flex items-center gap-2 font-semibold text-destructive"><svg class="i !w-5 !h-5"><use href="#i-alert"/></svg>These look like different editions</div>
+        <p class="text-sm mt-2 leading-relaxed">Only 38% of the ebook's text was found in the audiobook. The audiobook may be abridged. Reading and listening both work, but switching is only reliable in the parts marked synced.</p>
+        <div class="mt-3">${syncMap(b)}</div>
+        <div class="flex flex-wrap gap-2 mt-4"><button class="btn btn-secondary !h-9 !text-sm">Sync what matches</button><button class="btn btn-ghost !h-9 !text-sm">Pick another file</button></div>
+        <details class="mt-3 text-[12px] text-muted-foreground"><summary class="cursor-pointer">Details</summary><pre class="mt-2 whitespace-pre-wrap font-mono">stage=resolve anchors=212/558 rate=0.38
+engine=whisper-cpp (vulkan) chunks=880
+audio: The Moonstone (Abridged).m4b</pre></details>
+      </div>`;
+  if (b.state === "ebook") status = `<div class="notice"><div class="font-semibold text-sm">Waiting for the audiobook</div>
+      <p class="text-sm text-muted-foreground mt-1">Chaptarr is downloading it (62%). Syncing starts on its own once it's imported. You can read in the meantime.</p>
+      <div class="h-1 rounded bg-background mt-3 overflow-hidden"><div class="h-full" style="width:62%;background:var(--sync-guessed)"></div></div>
+      <div class="flex gap-2 mt-3"><button class="btn btn-ghost !h-9 !text-sm !px-2">Open in Chaptarr</button></div></div>`;
+  if (b.state === "wanted") status = `<div class="notice"><div class="font-semibold text-sm">Requested · searching Chaptarr</div><p class="text-sm text-muted-foreground mt-1">Ebook and audiobook. You'll see it here when files arrive.</p></div>`;
+
+  const dl = b.state === "wanted" ? "" : `<h3 class="text-[13px] font-semibold text-muted-foreground mt-8 mb-1">On this device</h3>
+      ${dlRow("Ebook", "1.2 MB", b.device)}${canListen ? dlRow("Audiobook", k === "middlemarch" ? "1.1 GB" : "212 MB · Wi-Fi only", b.device) : ""}`;
+
+  $("detailBody").innerHTML = `<div class="px-5 pb-12">
+    <div class="flex gap-4 items-end">${coverHTML(b, 116, 16)}
+      <div class="min-w-0 pb-1"><h1 class="font-reading text-[24px] leading-tight text-balance">${b.title}</h1>
+      <div class="text-sm mt-1">${b.author}</div><div class="text-[13px] text-muted-foreground mt-0.5">${b.narr}</div></div></div>
+    <div class="grid grid-cols-2 gap-2 mt-5">
+      <button class="btn btn-secondary" ${canRead ? "" : "disabled"} onclick="openReader()"><svg class="i"><use href="#i-book"/></svg>Read</button>
+      <button class="btn btn-primary" ${canListen ? "" : "disabled"} onclick="listenFromReader()"><svg class="i"><use href="#i-head"/></svg>Listen</button>
+    </div>
+    ${canRead && b.state !== "ebook" ? `<div class="text-[13px] text-muted-foreground mt-2 text-center tnum">${k === "willows" ? "Resume at ch. 1, ¶ 3 · 14:02" : "Start at the beginning"}</div>` : ""}
+    <h3 class="text-[13px] font-semibold text-muted-foreground mt-8 mb-3">Sync</h3>
+    ${status}
+    ${dl}
+  </div>`;
+  go("detail");
+}
+function dlRow(name, size, on) {
+  return `<div class="flex items-center gap-3 py-3 border-b"><div class="flex-1"><div class="text-[15px]">${name}</div><div class="text-[13px] text-muted-foreground">${size}</div></div>
+    <button class="h-9 px-3 rounded-full text-sm font-medium flex items-center gap-1.5 ${on ? "bg-accent text-accent-foreground" : "border"}" onclick="toast('${on ? "Already downloaded" : "Download queued"}')">
+    <svg class="i !w-4 !h-4"><use href="#i-${on ? "check" : "dl"}"/></svg>${on ? "Downloaded" : "Download"}</button></div>`;
+}
+
+/* ---------- reader ---------- */
+function renderProse() {
+  $("prose").innerHTML = `<h2>Chapter I</h2><h1>The River Bank</h1>` + BLOCKS.map((t, i) => `<p data-i="${i}">${t}</p>`).join("");
+  $("prose").querySelectorAll("p").forEach(p => p.addEventListener("click", e => pick(+p.dataset.i, e)));
+}
+const P = i => $("prose").querySelector(`p[data-i="${i}"]`);
+function clearMarks() { $("prose").querySelectorAll("p").forEach(p => p.classList.remove("land", "near", "edge-top", "edge-bot", "mark", "narr", "picked")); }
+function readingLineBlock() {
+  let best = 0;
+  $("prose").querySelectorAll("p").forEach(p => { if (p.getBoundingClientRect().top <= $("reader").getBoundingClientRect().top + $("reader").clientHeight * 0.3) best = +p.dataset.i; });
+  return best;
+}
+function scrollToBlock(i, smooth) {
+  const sc = $("readerScroll"), p = P(i);
+  const target = p.offsetTop - $("reader").clientHeight * 0.3 + 4;
+  sc.scrollTo({ top: Math.max(0, target), behavior: smooth ? "smooth" : "instant" });
+}
+function openReader() {
+  stopPlayback(); hideLanding();
+  clearMarks(); setMode();
+  go("reader");
+  requestAnimationFrame(() => { scrollToBlock(S.block); P(S.block).classList.add("mark"); });
+}
+function leaveReader() { $("fromHere").style.display = "none"; openBook(S.book); go("detail", true); }
+let pickTimer;
+function pick(i, e) {
+  clearMarks(); S.picked = i; P(i).classList.add("picked");
+  const btn = $("fromHere"), r = P(i).getBoundingClientRect(), d = $("device").getBoundingClientRect();
+  btn.style.display = "inline-flex"; btn.style.top = (r.top - d.top - 44) + "px"; btn.style.right = "20px";
+  clearTimeout(pickTimer); pickTimer = setTimeout(() => { S.picked = null; btn.style.display = "none"; P(i)?.classList.remove("picked"); }, 10000);
+}
+function playFromPicked() { listenFromReader(); }
+
+/* ---------- the switch ---------- */
+function landingFor(target, dir) {
+  // target = block "here"; returns {play, msg, kind}
+  if (S.sync === "anchored") return { play: target, kind: "anchored" };
+  if (S.sync === "guessed") return { play: target, kind: "guessed",
+    msg: dir === "listen" ? "<b>Close match.</b> Started a few seconds early." : "<b>Close match.</b> The narrator is in the highlighted part." };
+  const sure = Math.max(0, target - 2);
+  return { play: sure, kind: "unresolved",
+    msg: dir === "listen" ? `<b>This part isn't synced yet.</b> Started ${Math.round(START[target] - START[sure])} s earlier, at the last sure point.` : "<b>Synced up to here.</b> The narrator is a little further on." };
+}
+function listenFromReader() {
+  const fromReader = current === "reader";
+  const here = S.picked ?? (fromReader ? readingLineBlock() : S.block);
+  const L = landingFor(here, "listen");
+  S.block = L.play; S.t = START[L.play] - (L.kind === "anchored" ? 1.5 : 6);
+  $("fromHere").style.display = "none"; S.picked = null;
+  if (fromReader) P(here).style.viewTransitionName = "nowblock";
+  $("nowText").style.viewTransitionName = "";
+  transition(() => {
+    if (fromReader) P(here).style.viewTransitionName = "";
+    $("nowText").style.viewTransitionName = "nowblock";
+    renderNow(); go("player");
+  });
+  startPlayback();
+  if (L.kind !== "anchored") showLanding(L, "listen"); else hideLanding();
+}
+function readFromPlayer() {
+  const here = S.block, L = landingFor(here, "read");
+  if (S.follow === "pause") stopPlayback();
+  clearMarks(); setMode();
+  $("nowText").style.viewTransitionName = "nowblock";
+  transition(() => {
+    $("nowText").style.viewTransitionName = "";
+    P(L.play).style.viewTransitionName = "nowblock";
+    go("reader");
+    scrollToBlock(L.play);
+  });
+  setTimeout(() => { P(L.play).style.viewTransitionName = ""; }, 400);
+  applyWash(L);
+  if (L.kind !== "anchored") showLanding(L, "read"); else hideLanding();
+  S.following = true;
+}
+function applyWash(L) {
+  const i = L.play;
+  if (L.kind === "guessed") {
+    const lo = Math.max(0, i - 1), hi = Math.min(BLOCKS.length - 1, i + 1);
+    for (let k = lo; k <= hi; k++) P(k).classList.add("near");
+    P(lo).classList.add("edge-top"); P(hi).classList.add("edge-bot");
+  } else P(i).classList.add("land");
+  P(i).classList.add("mark");
+  setTimeout(() => $("prose").querySelectorAll("p.land, p.near").forEach(p => p.classList.remove("land", "near", "edge-top", "edge-bot")), 60);
+}
+let landTimer;
+function showLanding(L, dir) {
+  S.landBase = L.play; S.landShiftN = 0; S.landDir = dir;
+  $("landMsg").innerHTML = L.msg;
+  $("landBadge").style.background = L.kind === "guessed" ? "var(--sync-guessed)" : "var(--muted-foreground)";
+  $("landEarlier").style.display = L.kind === "guessed" ? "" : "none";
+  $("landing").style.bottom = dir === "read" ? "88px" : "262px";
+  $("landing").classList.add("on");
+  clearTimeout(landTimer); landTimer = setTimeout(hideLanding, 8000);
+}
+function hideLanding() { $("landing").classList.remove("on"); }
+function landShift(d) {
+  const i = Math.min(BLOCKS.length - 1, Math.max(0, S.block + d));
+  clearTimeout(landTimer); landTimer = setTimeout(hideLanding, 8000);
+  S.block = i;
+  if (S.landDir === "listen") { S.t = START[i] - 1; renderNow(); }
+  else { clearMarks(); P(i).classList.add("land", "mark"); scrollToBlock(i, true); setTimeout(() => P(i).classList.remove("land"), 60); }
+  toast(d < 0 ? "Moved one paragraph earlier · thanks, this improves sync" : "Moved one paragraph later · thanks, this improves sync");
+}
+
+/* ---------- playback (simulated) ---------- */
+let tick;
+function startPlayback() { S.playing = true; clearInterval(tick); tick = setInterval(step, 250); setPP(); }
+function stopPlayback() { S.playing = false; clearInterval(tick); setPP(); setMode(); }
+function togglePlay() { S.playing ? stopPlayback() : startPlayback(); setMode(); }
+function setPP() { const h = S.playing ? "#i-pause" : "#i-play"; $("bigPP").firstElementChild.setAttribute("href", h); $("miniPP").firstElementChild.setAttribute("href", h); }
+function step() {
+  S.t += 0.25 * S.clock;
+  let i = S.block;
+  while (i < BLOCKS.length - 1 && S.t >= START[i + 1]) i++;
+  if (S.t >= START[BLOCKS.length - 1] + DUR[BLOCKS.length - 1]) { S.t = START[0]; i = 0; }
+  if (i !== S.block) { S.block = i; renderNow(); if (current === "reader") followUpdate(); }
+  renderTime();
+}
+function renderTime() {
+  const p = Math.min(1, S.t / CH_LEN) * 100;
+  $("scrubFill").style.width = p + "%"; $("scrubKnob").style.left = p + "%";
+  $("tNow").textContent = fmt(Math.max(0, S.t));
+  const w = $("nowWrap"), f = Math.min(1, Math.max(0, (S.t - START[S.block]) / DUR[S.block]));
+  w.scrollTop = f * Math.max(0, w.scrollHeight - w.clientHeight); // follow the narrator through long paragraphs
+  $("miniTime").textContent = `${fmt(Math.max(0, S.t))} · ¶ ${S.block + 1}`;
+}
+function renderNow() {
+  $("prevText").textContent = BLOCKS[S.block - 1] || "";
+  $("nowText").textContent = BLOCKS[S.block];
+  $("nextText").textContent = BLOCKS[S.block + 1] || "";
+  renderTime();
+}
+function skipBlock(d) { S.block = Math.min(BLOCKS.length - 1, Math.max(0, S.block + d)); S.t = START[S.block]; renderNow(); if (current === "reader") { S.following = true; followUpdate(); } }
+function nudge(s) { S.t = Math.max(0, S.t + s); S.block = Math.max(0, START.findLastIndex(x => x <= S.t)); renderNow(); }
+function cycleSpeed(el) { const v = ["1.0×", "1.2×", "1.5×", "0.8×"]; el.textContent = v[(v.indexOf(el.textContent) + 1) % v.length]; }
+function openPlayer() { renderNow(); go("player"); }
+function closePlayer() { if (S.playing) { setMode(); go("reader", true); requestAnimationFrame(() => followUpdate(true)); } else openReader(); }
+
+/* ---------- follow-along ---------- */
+function setMode() {
+  const playing = S.playing;
+  $("readIdle").style.display = playing ? "none" : "flex";
+  $("mini").style.display = playing ? "flex" : "none";
+  if (!playing) $("backNarr").style.display = "none";
+}
+function followUpdate(force) {
+  $("prose").querySelectorAll("p.narr, p.mark").forEach(p => p.classList.remove("narr", "mark"));
+  P(S.block).classList.add("narr", "mark");
+  if (S.following || force) { S.following = true; $("backNarr").style.display = "none"; scrollToBlock(S.block, true); }
+}
+function resumeFollow() { S.following = true; followUpdate(true); }
+["wheel", "touchmove"].forEach(ev => $("readerScroll").addEventListener(ev, () => {
+  if (S.playing && current === "reader" && S.following) { S.following = false; $("backNarr").style.display = "inline-flex"; }
+  $("fromHere").style.display = "none";
+}, { passive: true }));
+// tap empty page area toggles chrome (immersion)
+$("readerScroll").addEventListener("click", e => { if (e.target.tagName !== "P") $("reader").classList.toggle("immersed"); });
+
+/* ---------- sheets / misc ---------- */
+function openSheet(n) { $("sheet-" + n).classList.add("on"); $("sheetBg").classList.add("on"); }
+function closeSheet() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("on")); $("sheetBg").classList.remove("on"); }
+function requestTitle() {
+  BOOKS.treasure = { title: "Treasure Island", author: "Robert Louis Stevenson", narr: "Requested", c: ["oklch(0.55 0.11 45)", "oklch(0.97 0.02 80)"], state: "wanted", status: ["idle", "Requested · searching Chaptarr"], device: false, map: "", here: 0 };
+  if (!ORDER.includes("treasure")) ORDER.unshift("treasure");
+  closeSheet(); renderRows(); toast("Requested ebook and audiobook");
+}
+let toastT;
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2400); }
+function fontSize(d) { S.fs = Math.min(30, Math.max(15, S.fs + d)); $("prose").style.fontSize = S.fs + "px"; $("fsLabel").textContent = S.fs + " px"; }
+function setPage(p) {
+  $("reader").dataset.page = p;
+  document.querySelectorAll("#swatches .swatch").forEach(s => s.setAttribute("aria-pressed", s.dataset.p === p));
+  document.querySelectorAll('.demo [data-k="page"] button').forEach(b => b.setAttribute("aria-pressed", b.dataset.v === p));
+}
+document.querySelectorAll("#swatches .swatch").forEach(s => s.onclick = () => setPage(s.dataset.p));
+
+document.querySelectorAll(".demo .seg").forEach(seg => seg.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  const k = seg.dataset.k, v = b.dataset.v;
+  if (k === "sync") S.sync = v;
+  if (k === "follow") S.follow = v;
+  if (k === "net") { S.net = v; renderRows(); }
+  if (k === "theme") document.documentElement.classList.toggle("dark", v === "dark");
+  if (k === "page") setPage(v);
+  if (k === "line") $("reader").classList.toggle("show-readline", v === "on");
+  if (k === "clock") S.clock = +v;
+}));
+document.querySelectorAll('#library .chip').forEach(c => c.onclick = () => document.querySelectorAll('#library .chip').forEach(x => x.setAttribute("aria-pressed", x === c)));
+
+renderRows(); renderProse(); renderNow(); setMode();
+</script>
+</body>
+</html>
