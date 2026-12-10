@@ -7,3 +7,5 @@ dist/
 storybook-static/
 .tanstack/
 .fallow/
+/data/
+.DS_Store
