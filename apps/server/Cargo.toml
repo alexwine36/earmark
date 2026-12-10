@@ -8,6 +8,10 @@ publish.workspace = true
 name = "read-sync-server"
 path = "src/main.rs"
 
+[features]
+# The Docker image's Vulkan variant (Mesa RADV on the NAS's Radeon iGPU).
+vulkan = ["engine/whisper-cpp-vulkan"]
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
@@ -25,6 +29,8 @@ rusqlite = { version = "0.40", features = ["bundled", "fallible_uint"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 dotenvy = "0.15"
+base64 = "0.22"
+subtle = "2"
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }

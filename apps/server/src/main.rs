@@ -15,13 +15,17 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
-    extract::{Path as UrlPath, State},
-    http::StatusCode,
-    routing::{get, post},
+    extract::{Path as UrlPath, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::Response,
+    routing::{any, get, post},
 };
 use chaptarr::{Pair, Record};
 use rusqlite::Connection;
+use subtle::ConstantTimeEq;
 use tokio::sync::Notify;
+use tower_http::services::{ServeDir, ServeFile};
 use types::{Health, LibraryBook, SyncStatus};
 
 /// Config comes from the environment only.
@@ -34,6 +38,10 @@ struct Config {
     data_dir: PathBuf,
     sync_interval: Duration,
     port: u16,
+    /// The web app's build (`apps/web/dist/client`).
+    web_dir: PathBuf,
+    /// The `Authorization` header the webhook must send, if credentials are set.
+    webhook_auth: Option<String>,
     worker: worker::Config,
 }
 
@@ -60,6 +68,11 @@ impl Config {
             "ENGINE {engine:?} isn't compiled in; available: {:?}",
             engine::AVAILABLE
         );
+        let webhook_auth = match (var("WEBHOOK_USERNAME"), var("WEBHOOK_PASSWORD")) {
+            (Some(user), Some(pass)) => Some(basic_auth(&user, &pass)),
+            (None, None) => None,
+            _ => anyhow::bail!("set both WEBHOOK_USERNAME and WEBHOOK_PASSWORD, or neither"),
+        };
         Ok(Self {
             chaptarr_url: required("CHAPTARR_URL")?,
             chaptarr_api_key: required("CHAPTARR_API_KEY")?,
@@ -68,6 +81,8 @@ impl Config {
             data_dir: var("DATA_DIR").unwrap_or_else(|| "data".into()).into(),
             sync_interval: Duration::from_secs(interval),
             port: num("PORT", 8080)?,
+            web_dir: var("WEB_DIR").unwrap_or_else(|| "/app/web".into()).into(),
+            webhook_auth,
             worker: worker::Config {
                 engine,
                 model: var("MODEL").unwrap_or_else(|| "base.en".into()),
@@ -85,11 +100,13 @@ struct AppState {
     /// shortcut: only the last book opened is kept parsed (one user reads one book at a
     /// time); keep a few once several readers share a server.
     content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
+    webhook_auth: Option<String>,
 }
 
 impl AppState {
-    fn new(db: Connection) -> Arc<Self> {
+    fn new(db: Connection, webhook_auth: Option<String>) -> Arc<Self> {
         Arc::new(Self {
+            webhook_auth,
             db: Mutex::new(db),
             sync: Mutex::default(),
             trigger: Notify::new(),
@@ -120,7 +137,45 @@ fn router(state: Shared) -> Router {
             get(reader::position).put(reader::save_position),
         )
         .route("/api/webhooks/chaptarr", post(webhook))
+        // Unknown API paths stay 404 instead of falling through to the web app.
+        .route("/api/{*rest}", any(StatusCode::NOT_FOUND))
         .with_state(state)
+}
+
+/// The API, plus the web app from `web_dir`: its files, else the SPA shell for any other path
+/// outside `/assets` (a missing asset is a 404, not the shell cached for a year).
+fn app(state: Shared, web_dir: &Path) -> Router {
+    let files = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("_shell.html")));
+    router(state).fallback_service(
+        Router::new()
+            .nest_service("/assets", ServeDir::new(web_dir.join("assets")))
+            .fallback_service(files)
+            .layer(middleware::from_fn(cache_control)),
+    )
+}
+
+/// Vite's hashed `/assets/` never change; the shell must be revalidated to pick up a deploy.
+async fn cache_control(req: Request, next: Next) -> Response {
+    let hashed = req.uri().path().starts_with("/assets/");
+    let mut res = next.run(req).await;
+    let html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
+    let value = match (res.status().is_success(), hashed, html) {
+        (true, true, _) => "public, max-age=31536000, immutable",
+        (_, _, true) => "no-cache",
+        _ => return res,
+    };
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    res
+}
+
+fn basic_auth(user: &str, pass: &str) -> String {
+    use base64::Engine;
+    let token = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{pass}"));
+    format!("Basic {token}")
 }
 
 async fn health(State(s): State<Shared>) -> Json<Health> {
@@ -178,7 +233,15 @@ async fn process(
 }
 
 /// Any Chaptarr event (import, upgrade, delete, rename, test) triggers a full sync.
-async fn webhook(State(s): State<Shared>) -> StatusCode {
+async fn webhook(State(s): State<Shared>, headers: HeaderMap) -> StatusCode {
+    if let Some(want) = &s.webhook_auth {
+        let got = headers
+            .get(header::AUTHORIZATION)
+            .map(HeaderValue::as_bytes);
+        if !bool::from(got.unwrap_or_default().ct_eq(want.as_bytes())) {
+            return StatusCode::UNAUTHORIZED;
+        }
+    }
     s.trigger.notify_one();
     StatusCode::ACCEPTED
 }
@@ -312,13 +375,23 @@ fn main() -> Result<()> {
 async fn serve(cfg: Config) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir)
         .with_context(|| format!("creating DATA_DIR {}", cfg.data_dir.display()))?;
-    let state = AppState::new(db::open(&cfg.data_dir.join("read-sync.db"))?);
+    if cfg.webhook_auth.is_none() {
+        eprintln!(
+            "warning: WEBHOOK_USERNAME and WEBHOOK_PASSWORD aren't set, so anyone who can reach \
+             the server can trigger a sync through the webhook"
+        );
+    }
+    let state = AppState::new(
+        db::open(&cfg.data_dir.join("read-sync.db"))?,
+        cfg.webhook_auth.clone(),
+    );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!("listening on {}", listener.local_addr()?);
     // Engine work is blocking, so the worker runs on its own threads.
     worker::spawn(state.clone(), cfg.worker.clone());
-    tokio::spawn(sync_loop(state.clone(), cfg));
-    axum::serve(listener, router(state)).await?;
+    let app = app(state.clone(), &cfg.web_dir);
+    tokio::spawn(sync_loop(state, cfg));
+    axum::serve(listener, app).await?;
     Ok(())
 }
 
@@ -344,7 +417,7 @@ mod tests {
     async fn serves_library() {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book(&["hc:1"], &["/b/a.epub"], &[])]).unwrap();
-        let res = router(AppState::new(conn))
+        let res = router(AppState::new(conn, None))
             .oneshot(Request::get("/api/library").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -415,7 +488,7 @@ mod tests {
             [serde_json::to_string(&spec).unwrap()],
         )
         .unwrap();
-        let state = AppState::new(conn);
+        let state = AppState::new(conn, None);
         let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
@@ -552,6 +625,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn serves_the_web_app_with_spa_fallback() {
+        let dir = std::env::temp_dir().join(format!("read-sync-web-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("_shell.html"), "<html>shell</html>").unwrap();
+        std::fs::write(dir.join("assets/app-abc.js"), "js").unwrap();
+        let app = app(
+            AppState::new(db::open(Path::new(":memory:")).unwrap(), None),
+            &dir,
+        );
+        let call = |uri: &'static str| {
+            let app = app.clone();
+            async move {
+                let res = app
+                    .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                let cache = res.headers().get(header::CACHE_CONTROL).cloned();
+                let status = res.status();
+                let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, cache, body)
+            }
+        };
+        for uri in ["/", "/books/107"] {
+            let (status, cache, body) = call(uri).await;
+            assert_eq!(
+                (status, &body[..]),
+                (StatusCode::OK, &b"<html>shell</html>"[..])
+            );
+            assert_eq!(cache.unwrap(), "no-cache", "{uri}");
+        }
+        let (status, cache, body) = call("/assets/app-abc.js").await;
+        assert_eq!((status, &body[..]), (StatusCode::OK, &b"js"[..]));
+        assert_eq!(cache.unwrap(), "public, max-age=31536000, immutable");
+        for uri in ["/api/x", "/assets/gone-123.js"] {
+            assert_eq!(call(uri).await.0, StatusCode::NOT_FOUND, "{uri}");
+        }
+        assert_eq!(call("/api/library").await.0, StatusCode::OK);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn webhook_requires_basic_auth_when_set() {
+        let state = |auth| AppState::new(db::open(Path::new(":memory:")).unwrap(), auth);
+        let send = |state: Shared, auth: Option<&str>| {
+            let mut req = Request::post("/api/webhooks/chaptarr");
+            if let Some(a) = auth {
+                req = req.header(header::AUTHORIZATION, a);
+            }
+            let req = req.body(Body::empty()).unwrap();
+            async move { router(state).oneshot(req).await.unwrap().status() }
+        };
+        let good = basic_auth("chaptarr", "s3cret");
+        let locked = state(Some(good.clone()));
+        assert_eq!(
+            send(locked.clone(), Some(&good)).await,
+            StatusCode::ACCEPTED
+        );
+        let wrong = basic_auth("chaptarr", "nope");
+        for auth in [None, Some(wrong.as_str())] {
+            assert_eq!(send(locked.clone(), auth).await, StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(send(state(None), None).await, StatusCode::ACCEPTED);
+    }
+
+    #[tokio::test]
     async fn book_endpoints() {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         let books = [
@@ -559,7 +699,7 @@ mod tests {
             db::test_book(&["hc:2"], &["/b.epub"], &["/b.mp3"]),
         ];
         db::replace_library(&mut conn, &books).unwrap();
-        let app = router(AppState::new(conn));
+        let app = router(AppState::new(conn, None));
         let call = |req: Request<Body>| {
             let app = app.clone();
             async move { app.oneshot(req).await.unwrap().status() }

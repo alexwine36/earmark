@@ -10,6 +10,7 @@ candle-whisper = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers",
 candle-metal = ["candle-whisper", "candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
 whisper-cpp = ["dep:whisper-rs", "dep:hf-hub"]
 whisper-cpp-metal = ["whisper-cpp", "whisper-rs/metal"]
+whisper-cpp-vulkan = ["whisper-cpp", "whisper-rs/vulkan"]
 
 [dependencies]
 anyhow.workspace = true

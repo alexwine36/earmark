@@ -18,6 +18,8 @@ impl WhisperCpp {
             .get(&format!("ggml-{model}.bin"))
             .with_context(|| format!("downloading ggml-{model}.bin"))?;
         whisper_rs::install_logging_hooks(); // silences whisper.cpp's stderr chatter
+        // The CPU features this build uses (AVX2, AVX512...): checks the Docker build flags.
+        eprintln!("whisper.cpp: {}", whisper_rs::print_system_info());
         let ctx = WhisperContext::new_with_params(
             path.to_str().context("non-utf8 model path")?,
             WhisperContextParameters::default(),
