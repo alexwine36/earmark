@@ -1,0 +1,22 @@
+[package]
+name = "engine"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+candle-whisper = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:tokenizers", "dep:hf-hub", "dep:serde_json"]
+candle-metal = ["candle-whisper", "candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
+whisper-cpp = ["dep:whisper-rs", "dep:hf-hub"]
+whisper-cpp-metal = ["whisper-cpp", "whisper-rs/metal"]
+
+[dependencies]
+anyhow.workspace = true
+candle-core = { version = "0.11", optional = true }
+candle-nn = { version = "0.11", optional = true }
+candle-transformers = { version = "0.11", optional = true }
+tokenizers = { version = "0.22", optional = true }
+hf-hub = { version = "0.4", optional = true, default-features = false, features = ["ureq", "rustls-tls"] }
+serde_json = { workspace = true, optional = true }
+whisper-rs = { version = "0.16", optional = true }

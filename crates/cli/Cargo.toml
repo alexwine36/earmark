@@ -1,0 +1,27 @@
+[package]
+name = "cli"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "read-sync"
+path = "src/main.rs"
+
+[features]
+default = []
+candle-whisper = ["engine/candle-whisper"]
+candle-metal = ["engine/candle-metal"]
+whisper-cpp = ["engine/whisper-cpp"]
+whisper-cpp-metal = ["engine/whisper-cpp-metal"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+audio.workspace = true
+engine.workspace = true
+text.workspace = true
+index.workspace = true
+resolver.workspace = true

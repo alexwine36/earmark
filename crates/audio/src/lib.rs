@@ -1,0 +1,270 @@
+//! Many audio files as one timeline; decoding, voiced regions and chunk picking.
+
+use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub const SAMPLE_RATE: u32 = 16_000;
+
+pub struct Timeline {
+    pub files: Vec<PathBuf>,
+    /// Global start of each file, plus the total length as the last entry.
+    starts_ms: Vec<u64>,
+}
+
+impl Timeline {
+    /// Files must already be in play order; see [`sort_numeric`].
+    pub fn open(files: Vec<PathBuf>) -> Result<Self> {
+        let durations = files
+            .iter()
+            .map(|f| probe_ms(f))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self::from_durations(files, &durations))
+    }
+
+    pub fn from_durations(files: Vec<PathBuf>, durations_ms: &[u64]) -> Self {
+        let mut starts_ms = vec![0];
+        for d in durations_ms {
+            starts_ms.push(starts_ms.last().unwrap() + d);
+        }
+        Self { files, starts_ms }
+    }
+
+    pub fn total_ms(&self) -> u64 {
+        *self.starts_ms.last().unwrap()
+    }
+
+    /// Global time → (file index, offset within that file).
+    pub fn locate(&self, global_ms: u64) -> (usize, u64) {
+        let i = self.starts_ms[1..]
+            .partition_point(|&end| end <= global_ms)
+            .min(self.files.len() - 1);
+        (i, global_ms - self.starts_ms[i])
+    }
+
+    pub fn global(&self, file: usize, offset_ms: u64) -> u64 {
+        self.starts_ms[file] + offset_ms
+    }
+
+    /// Decode `[start, start + dur)` of the timeline to 16 kHz mono, crossing file
+    /// boundaries if needed.
+    pub fn decode(&self, start_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
+        let end = (start_ms + dur_ms).min(self.total_ms());
+        let mut out = Vec::new();
+        let mut t = start_ms;
+        while t < end {
+            let (i, off) = self.locate(t);
+            let take = (self.starts_ms[i + 1] - t).min(end - t);
+            out.extend(decode_file(&self.files[i], off, take)?);
+            t += take;
+        }
+        Ok(out)
+    }
+}
+
+/// Sort paths so "Book (2).mp3" comes before "Book (10).mp3".
+pub fn sort_numeric(paths: &mut [PathBuf]) {
+    paths.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+}
+
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, _) => return std::cmp::Ordering::Less,
+            (_, None) => return std::cmp::Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let num = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut s = String::new();
+                    while let Some(c) = it.next_if(|c| c.is_ascii_digit()) {
+                        s.push(c);
+                    }
+                    s.trim_start_matches('0').to_string()
+                };
+                let (na, nb) = (num(&mut a), num(&mut b));
+                let ord = na.len().cmp(&nb.len()).then(na.cmp(&nb));
+                if ord.is_ne() {
+                    return ord;
+                }
+            }
+            (Some(x), Some(y)) => {
+                if x != y {
+                    return x.cmp(&y);
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
+// shortcut: shells out to ffprobe/ffmpeg; move to symphonia (or ffmpeg bindings) for the server.
+fn probe_ms(path: &Path) -> Result<u64> {
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .context("running ffprobe")?;
+    if !out.status.success() {
+        bail!("ffprobe failed on {}", path.display());
+    }
+    let secs: f64 = String::from_utf8_lossy(&out.stdout).trim().parse()?;
+    Ok((secs * 1000.0) as u64)
+}
+
+fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-ss"])
+        .arg(format!("{:.3}", offset_ms as f64 / 1000.0))
+        .arg("-t")
+        .arg(format!("{:.3}", dur_ms as f64 / 1000.0))
+        .arg("-i")
+        .arg(path)
+        .args(["-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+        .output()
+        .context("running ffmpeg")?;
+    if !out.status.success() {
+        bail!(
+            "ffmpeg failed on {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(out
+        .stdout
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
+}
+
+const FRAME: usize = SAMPLE_RATE as usize / 50; // 20 ms
+
+/// Per-20ms-frame voiced flags from an energy threshold relative to the window's own
+/// loudness, so quiet and loud recordings behave the same.
+pub fn voiced_frames(samples: &[f32]) -> Vec<bool> {
+    let rms: Vec<f32> = samples
+        .chunks(FRAME)
+        .map(|f| (f.iter().map(|s| s * s).sum::<f32>() / f.len() as f32).sqrt())
+        .collect();
+    let mut sorted = rms.clone();
+    sorted.sort_by(f32::total_cmp);
+    let loud = sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0.0);
+    let threshold = (loud * 0.1).max(1e-4);
+    rms.iter().map(|&r| r > threshold).collect()
+}
+
+pub struct Chunk {
+    pub start_ms: u64,
+    pub samples: Vec<f32>,
+}
+
+impl Chunk {
+    pub fn dur_ms(&self) -> u64 {
+        self.samples.len() as u64 * 1000 / SAMPLE_RATE as u64
+    }
+}
+
+/// A chunk of about `len_ms` starting near `at_ms`, with both edges moved to the nearest
+/// pause so words aren't cut. `None` if the region is mostly silence.
+pub fn pick_chunk(tl: &Timeline, at_ms: u64, len_ms: u64) -> Result<Option<Chunk>> {
+    const SLACK_MS: u64 = 1500;
+    let start = at_ms.min(tl.total_ms().saturating_sub(len_ms + SLACK_MS));
+    let window = tl.decode(start, len_ms + SLACK_MS)?;
+    let voiced = voiced_frames(&window);
+    if voiced.iter().filter(|&&v| v).count() < voiced.len() / 3 {
+        return Ok(None);
+    }
+    let slack_frames = (SLACK_MS / 20) as usize;
+    // First silent frame near the start, last silent frame in the final slack.
+    let begin = voiced
+        .iter()
+        .take(slack_frames)
+        .position(|&v| !v)
+        .unwrap_or(0);
+    let tail = voiced.len().saturating_sub(slack_frames);
+    let end = (tail..voiced.len())
+        .find(|&i| !voiced[i])
+        .unwrap_or(voiced.len());
+    let (a, b) = (begin * FRAME, (end * FRAME).min(window.len()));
+    Ok(Some(Chunk {
+        start_ms: start + (begin as u64) * 20,
+        samples: window[a..b].to_vec(),
+    }))
+}
+
+/// `n` evenly spaced times in `[from, to)`, centred in their slots.
+pub fn spread(from_ms: u64, to_ms: u64, n: usize) -> Vec<u64> {
+    let span = to_ms.saturating_sub(from_ms);
+    (0..n as u64)
+        .map(|i| from_ms + span * (2 * i + 1) / (2 * n as u64))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeline_maps_both_ways() {
+        let tl =
+            Timeline::from_durations(vec!["a".into(), "b".into(), "c".into()], &[1000, 500, 2000]);
+        assert_eq!(tl.total_ms(), 3500);
+        assert_eq!(tl.locate(0), (0, 0));
+        assert_eq!(tl.locate(999), (0, 999));
+        assert_eq!(tl.locate(1000), (1, 0));
+        assert_eq!(tl.locate(1700), (2, 200));
+        assert_eq!(tl.locate(3500), (2, 2000)); // end clamps to last file
+        assert_eq!(tl.global(2, 200), 1700);
+    }
+
+    #[test]
+    fn numeric_sort() {
+        let mut p: Vec<PathBuf> = [
+            "L (10).mp3",
+            "L (2).mp3",
+            "L (1).mp3",
+            "L (36).mp3",
+            "L (3).mp3",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        sort_numeric(&mut p);
+        let names: Vec<_> = p.iter().map(|p| p.to_str().unwrap()).collect();
+        assert_eq!(
+            names,
+            [
+                "L (1).mp3",
+                "L (2).mp3",
+                "L (3).mp3",
+                "L (10).mp3",
+                "L (36).mp3"
+            ]
+        );
+    }
+
+    #[test]
+    fn voiced_detects_tone_between_silence() {
+        let mut s = vec![0.0f32; 16_000];
+        for (i, x) in s[4000..12000].iter_mut().enumerate() {
+            *x = (i as f32 * 0.1).sin() * 0.5;
+        }
+        let v = voiced_frames(&s);
+        assert!(!v[0] && !v[49]);
+        assert!(v[13..37].iter().all(|&x| x));
+    }
+
+    #[test]
+    fn spread_is_even() {
+        assert_eq!(spread(0, 100, 4), vec![12, 37, 62, 87]);
+        assert_eq!(spread(50, 60, 1), vec![55]);
+    }
+}

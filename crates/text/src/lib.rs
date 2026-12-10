@@ -1,0 +1,583 @@
+//! EPUB 2/3 → blocks (≈ one paragraph or heading each) with stable ids, plus the
+//! normalization used to match speech transcripts against them.
+
+use anyhow::{Context, Result};
+use scraper::{Html, Node};
+use serde::Serialize;
+use std::fmt;
+use std::io::{Read, Seek};
+use std::path::Path;
+
+/// Stable address of a block: spine index, element path, and its char range within the
+/// spine item's text (all text nodes in document order). Independent of rendering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockId {
+    pub spine: u32,
+    pub path: String,
+    pub start: u32,
+    pub end: u32,
+}
+
+impl fmt::Display for BlockId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "{}:{}:{}-{}",
+            self.spine, self.path, self.start, self.end
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase", tag = "type")]
+pub enum Kind {
+    Text,
+    /// `href` is the image's path inside the EPUB; `text` holds its alt text. Image blocks
+    /// have empty `norm`, so they're never matched but still get a time from neighbours.
+    Image {
+        href: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Block {
+    pub id: BlockId,
+    pub kind: Kind,
+    /// Display text, whitespace collapsed (alt text for images).
+    pub text: String,
+    /// Normalized text for matching, and for each of its chars the byte offset in `text`.
+    #[serde(skip)]
+    pub norm: String,
+    #[serde(skip)]
+    pub norm_map: Vec<u32>,
+}
+
+pub struct Book {
+    pub spine: Vec<String>,
+    pub blocks: Vec<Block>,
+}
+
+pub fn read_epub(path: &Path) -> Result<Book> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let container = read_entry(&mut zip, "META-INF/container.xml")?;
+    let doc = roxmltree::Document::parse(&container)?;
+    let opf_path = doc
+        .descendants()
+        .find(|n| n.has_tag_name("rootfile"))
+        .and_then(|n| n.attribute("full-path"))
+        .context("container.xml has no rootfile")?
+        .to_string();
+    let opf = read_entry(&mut zip, &opf_path)?;
+    let doc = roxmltree::Document::parse(&opf)?;
+    let opf_dir = opf_path.rsplit_once('/').map_or("", |(d, _)| d);
+    let href_of = |id: &str| {
+        doc.descendants()
+            .find(|n| n.tag_name().name() == "item" && n.attribute("id") == Some(id))
+            .and_then(|n| n.attribute("href"))
+    };
+    let spine: Vec<String> = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "itemref")
+        .filter_map(|n| href_of(n.attribute("idref")?))
+        .map(|href| resolve_href(opf_dir, href))
+        .collect();
+    let mut blocks = Vec::new();
+    for (i, href) in spine.iter().enumerate() {
+        let html = read_entry(&mut zip, href)?;
+        let dir = href.rsplit_once('/').map_or("", |(d, _)| d);
+        blocks.extend(blocks_from_xhtml(i as u32, &html).into_iter().map(|mut b| {
+            if let Kind::Image { href } = &mut b.kind {
+                *href = resolve_href(dir, href);
+            }
+            b
+        }));
+    }
+    Ok(Book { spine, blocks })
+}
+
+fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
+    let mut s = String::new();
+    zip.by_name(name)
+        .with_context(|| format!("missing {name} in EPUB"))?
+        .read_to_string(&mut s)?;
+    Ok(s)
+}
+
+/// Join an OPF-relative, percent-encoded href onto the OPF's directory.
+fn resolve_href(dir: &str, href: &str) -> String {
+    let href = href.split('#').next().unwrap_or(href);
+    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    for p in href.split('/') {
+        match p {
+            ".." => {
+                parts.pop();
+            }
+            "." | "" => {}
+            p => parts.push(p),
+        }
+    }
+    percent_decode(&parts.join("/"))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const BLOCK_TAGS: &[&str] = &[
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "li",
+    "blockquote",
+    "div",
+    "td",
+    "th",
+    "dt",
+    "dd",
+    "pre",
+    "figcaption",
+    "caption",
+    "section",
+    "article",
+    "aside",
+    "header",
+    "footer",
+    "figure",
+    "address",
+    "center",
+];
+// Not narrated: `sup` is almost always a footnote marker.
+const SKIP_TAGS: &[&str] = &["head", "script", "style", "sup"];
+
+type NodeRef<'a> = ego_tree::NodeRef<'a, Node>;
+
+/// Leaf block elements (block tags with no block tags inside) become blocks.
+/// shortcut: loose text sitting directly in a container next to block children is dropped;
+/// rare in EPUBs, revisit if a book shows gaps.
+pub fn blocks_from_xhtml(spine: u32, html: &str) -> Vec<Block> {
+    let doc = Html::parse_document(html);
+    let mut out = Vec::new();
+    let mut pos = 0u32;
+    walk(doc.tree.root(), "", spine, &mut pos, &mut out);
+    out
+}
+
+fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Block>) {
+    let mut seen: Vec<(&str, u32)> = Vec::new();
+    for child in node.children() {
+        match child.value() {
+            Node::Text(t) => *pos += t.chars().count() as u32,
+            Node::Element(e) => {
+                let name = e.name();
+                let k = match seen.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, k)) => {
+                        *k += 1;
+                        *k
+                    }
+                    None => {
+                        seen.push((name, 1));
+                        1
+                    }
+                };
+                let child_path = format!("{path}/{name}[{k}]");
+                let is_leaf_block = BLOCK_TAGS.contains(&name)
+                    && !child.descendants().skip(1).any(|d| {
+                        d.value()
+                            .as_element()
+                            .is_some_and(|e| BLOCK_TAGS.contains(&e.name()))
+                    });
+                if matches!(name, "img" | "image") {
+                    out.push(image_block(child, child_path, spine, *pos));
+                } else if is_leaf_block {
+                    let start = *pos;
+                    *pos += all_text(child).chars().count() as u32;
+                    let mut raw = String::new();
+                    spoken_text(child, &mut raw);
+                    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let (norm, norm_map) = normalize(&text);
+                    if !norm.trim().is_empty() {
+                        out.push(Block {
+                            id: BlockId {
+                                spine,
+                                path: child_path.clone(),
+                                start,
+                                end: *pos,
+                            },
+                            kind: Kind::Text,
+                            text,
+                            norm,
+                            norm_map,
+                        });
+                    }
+                    // Images inside a text block (often the only content of a <p>).
+                    for (k, img) in child
+                        .descendants()
+                        .filter(|d| {
+                            d.value()
+                                .as_element()
+                                .is_some_and(|e| matches!(e.name(), "img" | "image"))
+                        })
+                        .enumerate()
+                    {
+                        out.push(image_block(
+                            img,
+                            format!("{child_path}//img[{}]", k + 1),
+                            spine,
+                            *pos,
+                        ));
+                    }
+                } else {
+                    walk(child, &child_path, spine, pos, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Zero-length block at char position `pos`: `<img src alt>` or SVG `<image xlink:href>`.
+fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
+    let e = node.value().as_element().expect("image node is an element");
+    let href = e
+        .attr("src")
+        .or(e.attr("xlink:href"))
+        .or(e.attr("href"))
+        .unwrap_or_default();
+    Block {
+        id: BlockId {
+            spine,
+            path,
+            start: pos,
+            end: pos,
+        },
+        kind: Kind::Image {
+            href: href.to_string(),
+        },
+        text: e.attr("alt").unwrap_or_default().to_string(),
+        norm: String::new(),
+        norm_map: Vec::new(),
+    }
+}
+
+fn all_text(node: NodeRef) -> String {
+    node.descendants()
+        .filter_map(|d| d.value().as_text().map(|t| &**t))
+        .collect()
+}
+
+fn spoken_text(node: NodeRef, out: &mut String) {
+    for c in node.children() {
+        match c.value() {
+            Node::Text(t) => out.push_str(t),
+            Node::Element(e) if !SKIP_TAGS.contains(&e.name()) => {
+                if e.name() == "br" {
+                    out.push(' ');
+                }
+                spoken_text(c, out)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Lowercase, letters and digits only, single spaces, digits spelled out. Apostrophes are
+/// dropped ("don't" → "dont") so contractions stay one word. Returns the normalized text
+/// and, for each of its chars, the byte offset of the source char in `s`.
+pub fn normalize(s: &str) -> (String, Vec<u32>) {
+    let mut out = String::new();
+    let mut map = Vec::new();
+    let push = |out: &mut String, map: &mut Vec<u32>, c: char, at: usize| {
+        if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
+            return;
+        }
+        out.push(c);
+        map.push(at as u32);
+    };
+    let mut it = s.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if c.is_ascii_digit() {
+            let mut n: u64 = c.to_digit(10).unwrap() as u64;
+            // "1,452" is one number; a comma not followed by a digit ends it.
+            while let Some(&(_, d)) = it.peek() {
+                if let Some(v) = d.to_digit(10) {
+                    n = n.saturating_mul(10).saturating_add(v as u64);
+                    it.next();
+                } else if d == ',' {
+                    let mut look = it.clone();
+                    look.next();
+                    if look.peek().is_some_and(|&(_, x)| x.is_ascii_digit()) {
+                        it.next();
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            push(&mut out, &mut map, ' ', i);
+            for ch in number_words(n).chars() {
+                push(&mut out, &mut map, ch, i);
+            }
+            push(&mut out, &mut map, ' ', i);
+        } else if c.is_alphanumeric() {
+            for l in c.to_lowercase() {
+                push(&mut out, &mut map, l, i);
+            }
+        } else if !matches!(c, '\'' | '’' | '‘') {
+            push(&mut out, &mut map, ' ', i);
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+        map.pop();
+    }
+    (out, map)
+}
+
+fn number_words(n: u64) -> String {
+    const ONES: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 10] = [
+        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    match n {
+        0..20 => ONES[n as usize].into(),
+        20..100 => {
+            let t = TENS[(n / 10) as usize];
+            if n % 10 == 0 {
+                t.into()
+            } else {
+                format!("{t} {}", ONES[(n % 10) as usize])
+            }
+        }
+        100..1000 => {
+            let rest = if n % 100 == 0 {
+                String::new()
+            } else {
+                format!(" {}", number_words(n % 100))
+            };
+            format!("{} hundred{rest}", ONES[(n / 100) as usize])
+        }
+        _ => {
+            let (div, word) = [
+                (1_000_000_000_000, "trillion"),
+                (1_000_000_000, "billion"),
+                (1_000_000, "million"),
+                (1_000, "thousand"),
+            ]
+            .into_iter()
+            .find(|(d, _)| n >= *d)
+            .unwrap_or((1_000_000_000_000, "trillion"));
+            let rest = if n % div == 0 {
+                String::new()
+            } else {
+                format!(" {}", number_words(n % div))
+            };
+            format!("{} {word}{rest}", number_words(n / div))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn normalize_basics() {
+        let (n, map) = normalize("“Don’t,” she said—at 3:15, in 1,452.");
+        assert_eq!(
+            n,
+            "dont she said at three fifteen in one thousand four hundred fifty two"
+        );
+        assert_eq!(n.chars().count(), map.len());
+        // 's' of "she" maps back to its byte in the original
+        let s_idx = n.find("she").unwrap();
+        assert_eq!(
+            &"“Don’t,” she said—at 3:15, in 1,452."[map[s_idx] as usize..][..3],
+            "she"
+        );
+    }
+
+    #[test]
+    fn number_words_cover_years() {
+        assert_eq!(number_words(1452), "one thousand four hundred fifty two");
+        assert_eq!(number_words(20), "twenty");
+        assert_eq!(number_words(1_000_000), "one million");
+    }
+
+    #[test]
+    fn blocks_have_leaf_elements_and_stable_ids() {
+        let html = r#"<html><head><title>T</title></head><body>
+            <h1>Chapter 1</h1>
+            <div><p>First <i>para</i>.<sup>1</sup></p><p>Second.</p></div>
+            <div><img src="x.png" alt="A horse"/></div>
+            <figure><img src="y.png"/><figcaption>Fig. 2</figcaption></figure>
+            <ul><li>Item</li></ul></body></html>"#;
+        let b = blocks_from_xhtml(2, html);
+        let texts: Vec<_> = b.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Chapter 1",
+                "First para.",
+                "Second.",
+                "A horse",
+                "",
+                "Fig. 2",
+                "Item"
+            ]
+        );
+        assert_eq!(
+            b[3].kind,
+            Kind::Image {
+                href: "x.png".into()
+            }
+        );
+        assert_eq!(
+            b[4].kind,
+            Kind::Image {
+                href: "y.png".into()
+            }
+        );
+        assert!(b[3].norm.is_empty() && b[3].id.start == b[3].id.end);
+        assert_eq!(b[1].id.path, "/html[1]/body[1]/div[1]/p[1]");
+        assert_eq!(b[2].id.path, "/html[1]/body[1]/div[1]/p[2]");
+        assert_eq!(b[1].id.spine, 2);
+        assert!(b[1].id.end > b[1].id.start && b[2].id.start >= b[1].id.end);
+        // Same input, same ids.
+        let again = blocks_from_xhtml(2, html);
+        assert_eq!(
+            b.iter().map(|b| &b.id).collect::<Vec<_>>(),
+            again.iter().map(|b| &b.id).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn reads_tiny_epub() {
+        let dir = std::env::temp_dir().join(format!("read-sync-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tiny.epub");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        let files = [
+            ("mimetype", "application/epub+zip"),
+            (
+                "META-INF/container.xml",
+                r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/content.opf",
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
+            ),
+            (
+                "OEBPS/text/ch 1.xhtml",
+                "<html><body><p>One &amp; only.</p></body></html>",
+            ),
+            (
+                "OEBPS/text/ch2.xhtml",
+                r#"<html><body><h2>Two</h2><p>Para.</p><p><img src="../img/a.jpg"/></p></body></html>"#,
+            ),
+        ];
+        for (name, body) in files {
+            z.start_file(name, opts).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let book = read_epub(&path).unwrap();
+        assert_eq!(
+            book.spine,
+            ["OEBPS/text/ch2.xhtml", "OEBPS/text/ch 1.xhtml"]
+        );
+        let t: Vec<_> = book
+            .blocks
+            .iter()
+            .map(|b| (b.id.spine, b.text.as_str()))
+            .collect();
+        assert_eq!(t, [(0, "Two"), (0, "Para."), (0, ""), (1, "One & only.")]);
+        assert_eq!(
+            book.blocks[2].kind,
+            Kind::Image {
+                href: "OEBPS/img/a.jpg".into()
+            }
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// `READ_SYNC_SAMPLES=/path/to/samples cargo test -p text real_samples -- --nocapture`
+    /// reads every `<dir>/*/*.epub`. Skipped (passes) when unset.
+    #[test]
+    fn real_samples() {
+        let Ok(root) = std::env::var("READ_SYNC_SAMPLES") else {
+            return;
+        };
+        for dir in std::fs::read_dir(root).unwrap().flatten() {
+            for f in std::fs::read_dir(dir.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if f.path().extension().is_some_and(|e| e == "epub") {
+                    let book = read_epub(&f.path()).unwrap();
+                    let images = book.blocks.iter().filter(|b| b.kind != Kind::Text).count();
+                    println!(
+                        "{}: {} spine, {} blocks, {images} images",
+                        f.path().display(),
+                        book.spine.len(),
+                        book.blocks.len()
+                    );
+                    assert!(book.blocks.len() > 100);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn href_resolution() {
+        assert_eq!(
+            resolve_href("OEBPS", "../Text/a%20b.html#x"),
+            "Text/a b.html"
+        );
+        assert_eq!(resolve_href("", "a.html"), "a.html");
+    }
+}

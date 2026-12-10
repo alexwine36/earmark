@@ -1,0 +1,293 @@
+//! Transcript matches → block ↔ time map.
+//!
+//! Audio and text move forward together, so the anchors are the longest chain of matches
+//! that increase in both time and book offset at a plausible reading speed. Blocks between
+//! two close anchors get times by linear interpolation; anything else is unresolved.
+
+use serde::Serialize;
+
+/// One transcribed chunk: when it starts and where (if anywhere) it matched the book.
+#[derive(Debug, Clone, Copy)]
+pub struct Sample {
+    pub time_ms: u64,
+    pub offset: Option<u32>,
+    pub score: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Anchored,
+    Guessed,
+    Unresolved,
+}
+
+#[derive(Debug, Clone)]
+pub struct Params {
+    pub min_score: f32,
+    /// Two anchors further apart than this don't vouch for the blocks between them.
+    pub max_gap_ms: u64,
+    /// Fastest plausible advance through the text, chars per second, plus fixed slack
+    /// for short unnarrated bits (captions, epigraphs).
+    pub max_chars_per_sec: f64,
+    pub slack_chars: u32,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self {
+            min_score: 0.4,
+            max_gap_ms: 240_000,
+            max_chars_per_sec: 40.0,
+            slack_chars: 4000,
+        }
+    }
+}
+
+pub struct Resolution {
+    /// (time_ms, global char offset), increasing in both.
+    pub anchors: Vec<(u64, u32)>,
+    pub states: Vec<State>,
+    /// Start time of each block; `None` when unresolved.
+    pub times: Vec<Option<u64>>,
+    block_starts: Vec<u32>,
+    max_gap_ms: u64,
+}
+
+/// `block_starts`: global char offset of each block plus the total length at the end.
+pub fn resolve(samples: &[Sample], block_starts: &[u32], p: &Params) -> Resolution {
+    let anchors = chain(samples, p);
+    let n_blocks = block_starts.len() - 1;
+    let mut r = Resolution {
+        anchors,
+        states: vec![State::Unresolved; n_blocks],
+        times: vec![None; n_blocks],
+        block_starts: block_starts.to_vec(),
+        max_gap_ms: p.max_gap_ms,
+    };
+    let rate = r.mean_rate();
+    for b in 0..n_blocks {
+        let (s, e) = (block_starts[b], block_starts[b + 1]);
+        let anchored = r.anchors.iter().find(|a| a.1 >= s && a.1 < e).copied();
+        r.times[b] = r.char_to_time(s);
+        if let Some((t, off)) = anchored {
+            r.states[b] = State::Anchored;
+            // First anchored block has no anchor before it; back off at the mean rate.
+            r.times[b].get_or_insert(t.saturating_sub(((off - s) as f64 / rate) as u64));
+        } else if r.times[b].is_some() {
+            r.states[b] = State::Guessed;
+        }
+    }
+    r
+}
+
+/// Longest chain increasing in time and offset whose steps respect the speed limit.
+/// O(n²), fine for the few thousand samples a book needs.
+fn chain(samples: &[Sample], p: &Params) -> Vec<(u64, u32)> {
+    let mut pts: Vec<(u64, u32)> = samples
+        .iter()
+        .filter(|s| s.score >= p.min_score)
+        .filter_map(|s| Some((s.time_ms, s.offset?)))
+        .collect();
+    pts.sort_unstable();
+    let n = pts.len();
+    let mut best = vec![1usize; n];
+    let mut prev = vec![usize::MAX; n];
+    for i in 0..n {
+        for j in 0..i {
+            let (dt, ok) = (pts[i].0 - pts[j].0, pts[i].1 > pts[j].1);
+            let limit = p.slack_chars as f64 + p.max_chars_per_sec * dt as f64 / 1000.0;
+            if ok && dt > 0 && ((pts[i].1 - pts[j].1) as f64) <= limit && best[j] + 1 > best[i] {
+                best[i] = best[j] + 1;
+                prev[i] = j;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut i = (0..n).max_by_key(|&i| best[i]).unwrap_or(usize::MAX);
+    while i != usize::MAX {
+        out.push(pts[i]);
+        i = prev[i];
+    }
+    out.reverse();
+    out
+}
+
+impl Resolution {
+    /// Chars per ms over the whole anchored span (≈15 chars/s if unknown).
+    fn mean_rate(&self) -> f64 {
+        match (self.anchors.first(), self.anchors.last()) {
+            (Some(a), Some(b)) if b.0 > a.0 => (b.1 - a.1) as f64 / (b.0 - a.0) as f64,
+            _ => 0.015,
+        }
+    }
+
+    /// Anchors bracketing a value, if both exist and are close enough to trust.
+    fn bracket(
+        &self,
+        key: impl Fn(&(u64, u32)) -> u64,
+        v: u64,
+    ) -> Option<((u64, u32), (u64, u32))> {
+        let k = self.anchors.partition_point(|a| key(a) <= v);
+        if k == 0 || k == self.anchors.len() && key(&self.anchors[k - 1]) != v {
+            return None;
+        }
+        let a = self.anchors[k - 1];
+        let b = *self.anchors.get(k).unwrap_or(&a);
+        (b.0 - a.0 <= self.max_gap_ms).then_some((a, b))
+    }
+
+    pub fn char_to_time(&self, off: u32) -> Option<u64> {
+        let (a, b) = self.bracket(|a| a.1 as u64, off as u64)?;
+        if b.1 == a.1 {
+            return Some(a.0);
+        }
+        Some(a.0 + ((off - a.1) as f64 / (b.1 - a.1) as f64 * (b.0 - a.0) as f64) as u64)
+    }
+
+    pub fn time_to_char(&self, t: u64) -> Option<u32> {
+        let (a, b) = self.bracket(|a| a.0, t)?;
+        if b.0 == a.0 {
+            return Some(a.1);
+        }
+        Some(a.1 + ((t - a.0) as f64 / (b.0 - a.0) as f64 * (b.1 - a.1) as f64) as u32)
+    }
+
+    pub fn time_to_block(&self, t: u64) -> Option<usize> {
+        let off = self.time_to_char(t)?;
+        Some(
+            self.block_starts
+                .partition_point(|&s| s <= off)
+                .saturating_sub(1),
+        )
+    }
+
+    pub fn block_to_time(&self, block: usize) -> Option<u64> {
+        self.times.get(block).copied().flatten()
+    }
+
+    /// Time ranges worth sampling next, largest first: the biggest not-yet-sampled stretch
+    /// inside each untrusted region (before the first anchor, after the last, and between
+    /// anchors further apart than `max_gap_ms`). Stretches shorter than `min_spacing_ms`
+    /// count as done, which stops the loop on audio that isn't in the book.
+    pub fn needs_samples(
+        &self,
+        sampled: &[u64],
+        total_ms: u64,
+        min_spacing_ms: u64,
+    ) -> Vec<(u64, u64)> {
+        let mut regions = Vec::new();
+        let mut last = 0;
+        for (i, &(t, _)) in self.anchors.iter().enumerate() {
+            if i == 0 || t - last > self.max_gap_ms {
+                regions.push((last, t));
+            }
+            last = t;
+        }
+        regions.push((last, total_ms));
+        let mut out = Vec::new();
+        for (a, b) in regions {
+            let mut pts: Vec<u64> = sampled
+                .iter()
+                .copied()
+                .filter(|&t| t > a && t < b)
+                .collect();
+            pts.extend([a, b]);
+            pts.sort_unstable();
+            if let Some(w) = pts.windows(2).max_by_key(|w| w[1] - w[0])
+                && w[1] - w[0] >= min_spacing_ms
+            {
+                out.push((w[0], w[1]));
+            }
+        }
+        out.sort_by_key(|&(a, b)| std::cmp::Reverse(b - a));
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(time_ms: u64, offset: u32) -> Sample {
+        Sample {
+            time_ms,
+            offset: Some(offset),
+            score: 0.9,
+        }
+    }
+
+    #[test]
+    fn chain_rejects_out_of_order_and_too_fast() {
+        let p = Params {
+            slack_chars: 100,
+            ..Params::default()
+        };
+        let samples = [
+            s(0, 0),
+            s(10_000, 150),
+            s(20_000, 90_000), // jumps far ahead: too fast
+            s(30_000, 450),
+            s(40_000, 50), // goes backwards
+            s(50_000, 750),
+            Sample {
+                time_ms: 60_000,
+                offset: Some(900),
+                score: 0.1,
+            }, // weak
+        ];
+        let a = chain(&samples, &p);
+        assert_eq!(a, vec![(0, 0), (10_000, 150), (30_000, 450), (50_000, 750)]);
+    }
+
+    #[test]
+    fn interpolates_between_anchors_and_marks_states() {
+        // Blocks of 100 chars; anchors at 15 chars/s in blocks 0 and 3.
+        let starts = [0, 100, 200, 300, 400, 500];
+        let p = Params {
+            max_gap_ms: 30_000,
+            ..Params::default()
+        };
+        let r = resolve(&[s(1_000, 10), s(20_000, 295 + 10)], &starts, &p);
+        assert_eq!(
+            r.states,
+            [
+                State::Anchored,
+                State::Guessed,
+                State::Guessed,
+                State::Anchored,
+                State::Unresolved
+            ]
+        );
+        // block 1 starts 90 chars after the first anchor: 1000 + 90/295 * 19000
+        assert_eq!(
+            r.block_to_time(1),
+            Some(1_000 + (90.0 / 295.0 * 19_000.0) as u64)
+        );
+        assert_eq!(r.time_to_block(10_000), Some(1));
+        assert_eq!(r.time_to_block(500), None);
+        assert_eq!(r.block_to_time(4), None);
+        // first block backs off from its anchor at the mean rate
+        assert!(r.block_to_time(0).unwrap() < 1_000);
+    }
+
+    #[test]
+    fn far_apart_anchors_leave_blocks_unresolved_and_ask_for_samples() {
+        let starts = [0, 100, 200, 300];
+        let p = Params {
+            max_gap_ms: 10_000,
+            ..Params::default()
+        };
+        let r = resolve(&[s(5_000, 10), s(65_000, 210)], &starts, &p);
+        assert_eq!(
+            r.states,
+            [State::Anchored, State::Unresolved, State::Anchored]
+        );
+        let sampled = [5_000, 65_000];
+        let need = r.needs_samples(&sampled, 100_000, 4_000);
+        assert_eq!(need, vec![(5_000, 65_000), (65_000, 100_000), (0, 5_000)]);
+        // Densely sampled gaps stop asking.
+        let dense: Vec<u64> = (0..100).map(|i| i * 1_000).collect();
+        assert!(r.needs_samples(&dense, 100_000, 4_000).is_empty());
+    }
+}
