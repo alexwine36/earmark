@@ -12,7 +12,9 @@ export type Settings = {
   follow: boolean;
 };
 
-export const SETTINGS_KEY = "read-sync:reader";
+export const SETTINGS_KEY = "earmark:reader";
+/** The key from before the project was called Earmark, read until the first save. */
+const OLD_SETTINGS_KEY = "read-sync:reader";
 
 /** Narrow screens; wide ones get 21 px text. */
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,7 +30,11 @@ function load(): Settings {
   try {
     return {
       ...defaults,
-      ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"),
+      ...JSON.parse(
+        localStorage.getItem(SETTINGS_KEY) ??
+          localStorage.getItem(OLD_SETTINGS_KEY) ??
+          "{}",
+      ),
     };
   } catch {
     return defaults;

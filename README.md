@@ -1,6 +1,6 @@
-# read-sync
+# Earmark
 
-Read an ebook and listen to its audiobook from the same position. Design: [docs/design.md](docs/design.md), UX: [docs/ux.md](docs/ux.md).
+Earmark lets you read an ebook and listen to its audiobook from the same place: stop reading on one page, pick up the audiobook at the same paragraph, and switch back whenever you like. It's self-hosted, runs on your own hardware (a NAS is enough), and works with Chaptarr, which supplies the library. Earmark is early and in development: it runs, but expect rough edges and breaking changes. Design: [docs/design.md](docs/design.md), UX: [docs/ux.md](docs/ux.md).
 
 ## Layout
 
@@ -33,13 +33,13 @@ Build args: `AVX512=ON` adds AVX-512 kernels (Zen 4/5, the NAS's Ryzen 7 255); w
 
 ```sh
 # On the NAS, from a copy of the repo:
-docker build --build-arg AVX512=ON -t read-sync:latest .
+docker build --build-arg AVX512=ON -t earmark:latest .
 
 # Or on a Mac (emulated amd64, slower), then copy it over SSH:
-docker buildx build --platform linux/amd64 --build-arg AVX512=ON -t read-sync:latest --load .
-docker save read-sync:latest | gzip | ssh nas 'gunzip | docker load'
+docker buildx build --platform linux/amd64 --build-arg AVX512=ON -t earmark:latest --load .
+docker save earmark:latest | gzip | ssh nas 'gunzip | docker load'
 
-# The Vulkan variant: add --build-arg GPU=vulkan and tag it read-sync:vulkan.
+# The Vulkan variant: add --build-arg GPU=vulkan and tag it earmark:vulkan.
 ```
 
 Then on the NAS, in a folder with `compose.yaml` and `.env`:
@@ -52,7 +52,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Open `http://<nas>:8080`. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: read-sync:vulkan`.
+Open `http://<nas>:8080`. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
 
 **Chaptarr webhook** (so imports show up without waiting for the next sync): in Chaptarr, Settings › Connect › + › Webhook:
 
@@ -75,3 +75,7 @@ It runs `biome check`, `tsc` in every package, the tests (`bun test` plus the St
 lefthook runs `biome check` on staged files and `cargo fmt --check` before each commit.
 
 After changing `crates/types`, run `cargo test -p types` and commit the regenerated `packages/bindings/src/index.ts`.
+
+## Licence
+
+Earmark is free software under the GNU Affero General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE).

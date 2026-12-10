@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# read-sync: the server and the web app in one image. Build args:
+# Earmark: the server and the web app in one image. Build args:
 #   GPU=vulkan  whisper.cpp on Vulkan (Mesa RADV); run with /dev/dri passed through
 #   AVX512=ON   x86 only: AVX-512 kernels (Zen 4/5, recent Intel). The default build needs
 #               only AVX2 (x86-64-v3) so it runs on any recent x86 CPU.
@@ -35,25 +35,25 @@ COPY apps/server apps/server
 # One target cache per variant: whisper-rs-sys doesn't rebuild when GGML_* flags change.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/src/target,id=read-sync-target-${TARGETARCH}-${GPU}-${AVX512} \
+    --mount=type=cache,target=/src/target,id=earmark-target-${TARGETARCH}-${GPU}-${AVX512} \
     cargo build --release --locked -p server $([ "$GPU" = vulkan ] && echo --features vulkan) \
-    && cp target/release/read-sync-server /usr/local/bin/
+    && cp target/release/earmark-server /usr/local/bin/
 
 FROM debian:trixie-slim
 ARG GPU
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
     && if [ "$GPU" = vulkan ]; then apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1; fi \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 1000 --user-group --home-dir /data read-sync \
-    && mkdir -p /data && chown read-sync:read-sync /data
-COPY --from=server /usr/local/bin/read-sync-server /usr/local/bin/
+    && useradd --system --uid 1000 --user-group --home-dir /data earmark \
+    && mkdir -p /data && chown earmark:earmark /data
+COPY --from=server /usr/local/bin/earmark-server /usr/local/bin/
 COPY --from=web /src/apps/web/dist/client /app/web
 # Models download into the Hugging Face cache on first use; keep it on the data volume.
 ENV DATA_DIR=/data HF_HOME=/data/hf WEB_DIR=/app/web PORT=8080
-USER read-sync
+USER earmark
 WORKDIR /data
 VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
     CMD curl -fsS "http://localhost:$PORT/api/health" || exit 1
-CMD ["read-sync-server"]
+CMD ["earmark-server"]

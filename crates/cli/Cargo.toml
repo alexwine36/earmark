@@ -2,10 +2,11 @@
 name = "cli"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "read-sync"
+name = "earmark"
 path = "src/main.rs"
 
 [features]

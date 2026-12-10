@@ -1,4 +1,4 @@
-//! read-sync server: syncs the library from Chaptarr, processes books with its worker,
+//! Earmark server: syncs the library from Chaptarr, processes books with its worker,
 //! and serves both over HTTP.
 
 mod db;
@@ -382,7 +382,7 @@ async fn serve(cfg: Config) -> Result<()> {
         );
     }
     let state = AppState::new(
-        db::open(&cfg.data_dir.join("read-sync.db"))?,
+        db::open(&db_path(&cfg.data_dir)?)?,
         cfg.webhook_auth.clone(),
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
@@ -393,6 +393,30 @@ async fn serve(cfg: Config) -> Result<()> {
     tokio::spawn(sync_loop(state, cfg));
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// `DATA_DIR/earmark.db`, first renaming the database from before the project was called
+/// Earmark (`read-sync.db`) if only that one exists.
+fn db_path(data_dir: &Path) -> Result<PathBuf> {
+    let path = data_dir.join("earmark.db");
+    let old = data_dir.join("read-sync.db");
+    if !path.exists() && old.exists() {
+        // The WAL files first: if this stops halfway, the next start finishes the job.
+        for ext in ["-wal", "-shm", ""] {
+            let (from, to) = (
+                data_dir.join(format!("read-sync.db{ext}")),
+                data_dir.join(format!("earmark.db{ext}")),
+            );
+            match std::fs::rename(&from, &to) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                r => {
+                    r.with_context(|| format!("renaming {} to {}", from.display(), to.display()))?
+                }
+            }
+        }
+        eprintln!("renamed {} to {}", old.display(), path.display());
+    }
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -411,6 +435,29 @@ mod tests {
         assert_eq!(secs(u32::MAX), 900);
         // An interval under 30 s is never exceeded.
         assert_eq!(sync_delay(1, Duration::from_secs(10)).as_secs(), 10);
+    }
+
+    #[test]
+    fn renames_the_old_database_with_its_wal_files() {
+        let dir = std::env::temp_dir().join(format!("earmark-db-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for ext in ["", "-wal", "-shm"] {
+            std::fs::write(dir.join(format!("read-sync.db{ext}")), ext).unwrap();
+        }
+        assert_eq!(db_path(&dir).unwrap(), dir.join("earmark.db"));
+        for ext in ["", "-wal", "-shm"] {
+            assert_eq!(
+                std::fs::read_to_string(dir.join(format!("earmark.db{ext}"))).unwrap(),
+                ext
+            );
+            assert!(!dir.join(format!("read-sync.db{ext}")).exists());
+        }
+        // An existing earmark.db wins; a leftover old file is not touched.
+        std::fs::write(dir.join("read-sync.db"), "old").unwrap();
+        db_path(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("earmark.db")).unwrap(), "");
+        assert!(dir.join("read-sync.db").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]
@@ -465,7 +512,7 @@ mod tests {
     #[tokio::test]
     async fn reader_endpoints() {
         use types::{BlockKind, ContentBlock, Mode, Position};
-        let dir = std::env::temp_dir().join(format!("read-sync-reader-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("earmark-reader-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (epub, mp3) = (dir.join("b.epub"), dir.join("b.mp3"));
         tiny_epub(&epub);
@@ -626,7 +673,7 @@ mod tests {
 
     #[tokio::test]
     async fn serves_the_web_app_with_spa_fallback() {
-        let dir = std::env::temp_dir().join(format!("read-sync-web-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("earmark-web-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(dir.join("_shell.html"), "<html>shell</html>").unwrap();
         std::fs::write(dir.join("assets/app-abc.js"), "js").unwrap();

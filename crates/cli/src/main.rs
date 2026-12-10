@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Parser)]
 #[command(
-    name = "read-sync",
+    name = "earmark",
     about = "Sync an ebook with its audiobook at block level"
 )]
 struct Cli {

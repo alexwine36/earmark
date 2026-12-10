@@ -1074,7 +1074,7 @@ mod tests {
     }
 
     fn temp_db(name: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("read-sync-{name}-{}.db", std::process::id()));
+        let path = std::env::temp_dir().join(format!("earmark-{name}-{}.db", std::process::id()));
         remove_db(&path);
         path
     }

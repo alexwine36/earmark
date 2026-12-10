@@ -1,6 +1,6 @@
 # Design
 
-A self-hosted app that keeps an ebook and its audiobook in sync: switch between reading and listening and land in the same place. Background and sources are in [research.md](research.md).
+Earmark is a self-hosted app that keeps an ebook and its audiobook in sync: switch between reading and listening and land in the same place. Background and sources are in [research.md](research.md).
 
 ## Goals for v1
 

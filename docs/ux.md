@@ -1,6 +1,6 @@
 # UX
 
-The first design hypothesis for read-sync. It's meant to be argued with. The clickable version is [ux/prototype.html](ux/prototype.html); open it in a browser. The controls to its right switch sync quality, connection and reader theme.
+The first design hypothesis for Earmark. It's meant to be argued with. The clickable version is [ux/prototype.html](ux/prototype.html); open it in a browser. The controls to its right switch sync quality, connection and reader theme.
 
 Context: [design.md](design.md) (block-level sync, processing on the NAS, Chaptarr library) and [research.md](research.md).
 

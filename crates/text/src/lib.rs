@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn reads_tiny_epub() {
-        let dir = std::env::temp_dir().join(format!("read-sync-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("earmark-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tiny.epub");
         let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
@@ -646,11 +646,11 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
-    /// `READ_SYNC_SAMPLES=/path/to/samples cargo test -p text real_samples -- --nocapture`
+    /// `EARMARK_SAMPLES=/path/to/samples cargo test -p text real_samples -- --nocapture`
     /// reads every `<dir>/*/*.epub`. Skipped (passes) when unset.
     #[test]
     fn real_samples() {
-        let Ok(root) = std::env::var("READ_SYNC_SAMPLES") else {
+        let Ok(root) = std::env::var("EARMARK_SAMPLES") else {
             return;
         };
         for dir in std::fs::read_dir(root).unwrap().flatten() {
