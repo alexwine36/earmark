@@ -26,4 +26,9 @@ export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
       dot: "bg-sync-guessed",
     },
     imported: { text: "Imported", dot: "bg-success" },
+    queued: { text: "Readable · queued for sync", dot: "bg-sync-guessed" },
+    // The row appends the sync percentage: "Readable · sync 41%".
+    processing: { text: "Readable · sync", dot: "bg-sync-guessed" },
+    ready: { text: "Ready", dot: "bg-success" },
+    needsAttention: { text: "Needs attention", dot: "bg-destructive" },
   };

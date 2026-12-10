@@ -13,8 +13,7 @@ pub enum State {
     Unresolved,
 }
 
-/// A book's library status, computed by the server. Today that's only what library
-/// sync knows: which files exist. Processing states come with the job queue.
+/// A book's library status, computed by the server from its files and its processing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum LibraryStatus {
@@ -22,8 +21,16 @@ pub enum LibraryStatus {
     Wanted,
     EbookMissing,
     AudiobookMissing,
-    /// Both files exist; not processed yet.
+    /// Both files exist; not queued for processing.
     Imported,
+    /// Waiting for a worker; readable and listenable already.
+    Queued,
+    /// Being synced; `LibraryBook::sync` says how far.
+    Processing,
+    /// Synced as far as processing can take it.
+    Ready,
+    /// Processing failed or found no match; the book detail says why.
+    NeedsAttention,
 }
 
 impl LibraryStatus {
@@ -47,6 +54,8 @@ pub struct LibraryBook {
     /// Reading position, 0–100.
     pub progress: u8,
     pub status: LibraryStatus,
+    /// Share of blocks synced to the audio, 0–100.
+    pub sync: u8,
     /// Sync state per chapter, in reading order. Empty until processing starts.
     pub chapters: Vec<State>,
 }
@@ -84,11 +93,12 @@ mod tests {
             author: "A".into(),
             progress: 6,
             status: LibraryStatus::AudiobookMissing,
+            sync: 0,
             chapters: vec![State::Guessed],
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"audiobookMissing","chapters":["guessed"]}"#
+            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"audiobookMissing","sync":0,"chapters":["guessed"]}"#
         );
     }
 }

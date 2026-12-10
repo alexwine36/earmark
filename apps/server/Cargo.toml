@@ -16,7 +16,15 @@ axum.workspace = true
 tokio.workspace = true
 chaptarr.workspace = true
 types.workspace = true
+audio.workspace = true
+engine = { workspace = true, features = ["whisper-cpp"] }
+index.workspace = true
+resolver.workspace = true
+text.workspace = true
 rusqlite = { version = "0.40", features = ["bundled"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+engine = { workspace = true, features = ["whisper-cpp-metal"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

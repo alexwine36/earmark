@@ -100,7 +100,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 // shortcut: shells out to ffprobe/ffmpeg; move to symphonia (or ffmpeg bindings) for the server.
-fn probe_ms(path: &Path) -> Result<u64> {
+pub fn probe_ms(path: &Path) -> Result<u64> {
     let out = Command::new("ffprobe")
         .args([
             "-v",
@@ -200,14 +200,6 @@ pub fn pick_chunk(tl: &Timeline, at_ms: u64, len_ms: u64) -> Result<Option<Chunk
     }))
 }
 
-/// `n` evenly spaced times in `[from, to)`, centred in their slots.
-pub fn spread(from_ms: u64, to_ms: u64, n: usize) -> Vec<u64> {
-    let span = to_ms.saturating_sub(from_ms);
-    (0..n as u64)
-        .map(|i| from_ms + span * (2 * i + 1) / (2 * n as u64))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,11 +252,5 @@ mod tests {
         let v = voiced_frames(&s);
         assert!(!v[0] && !v[49]);
         assert!(v[13..37].iter().all(|&x| x));
-    }
-
-    #[test]
-    fn spread_is_even() {
-        assert_eq!(spread(0, 100, 4), vec![12, 37, 62, 87]);
-        assert_eq!(spread(50, 60, 1), vec![55]);
     }
 }

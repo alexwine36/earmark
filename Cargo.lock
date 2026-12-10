@@ -816,10 +816,13 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audio",
  "candle-core",
  "candle-nn",
  "candle-transformers",
  "hf-hub",
+ "index",
+ "serde",
  "serde_json",
  "tokenizers 0.22.2",
  "whisper-rs",
@@ -1499,6 +1502,10 @@ dependencies = [
 [[package]]
 name = "index"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "text",
+]
 
 [[package]]
 name = "indexmap"
@@ -2378,6 +2385,7 @@ dependencies = [
 name = "resolver"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "types",
 ]
 
@@ -2656,11 +2664,16 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audio",
  "axum",
  "chaptarr",
+ "engine",
+ "index",
+ "resolver",
  "rusqlite",
  "serde",
  "serde_json",
+ "text",
  "tokio",
  "tower",
  "types",

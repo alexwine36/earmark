@@ -38,8 +38,7 @@ All crates live in `crates/` in one Cargo workspace.
 ### `audio`
 - `Timeline`: ordered files, their durations, chapter markers (from M4B or ID3 metadata), and global↔file time mapping.
 - Decodes to 16 kHz mono `f32` (ffmpeg, or `symphonia` if it covers our formats).
-- Finds voiced regions (an energy threshold first, Silero later if needed) and picks chunks.
-- Picks chunks two ways: spread evenly across the book (first pass), or within a requested time range (refinement).
+- Finds voiced regions (an energy threshold first, Silero later if needed) and picks a chunk near a requested time, with its edges at pauses.
 
 ### `engine`
 - One trait. The output is just text with timestamps, so any speech-to-text model fits:
@@ -50,6 +49,7 @@ All crates live in `crates/` in one Cargo workspace.
   }
   pub struct Segment { pub start_ms: u32, pub end_ms: u32, pub text: String, pub confidence: Option<f32> }
   ```
+- `run_chunk` is the per-chunk job every worker runs: decode a chunk near a time, transcribe it, search the index. The engine gets the book's language (EPUB `dc:language`, else English); English-only models ignore it.
 - Each backend is a cargo feature, so a build includes only what it needs:
 
   | Feature | Runtime | Where it fits |
@@ -65,16 +65,20 @@ All crates live in `crates/` in one Cargo workspace.
 - Reads EPUB 2 and EPUB 3 straight from the original file, with no rewrite. Later formats (AZW3, MOBI) would go through a conversion step that writes to app storage.
 - Splits each spine item into **blocks**, roughly one block-level HTML element (a paragraph or heading). Each block has a stable id: spine index, element path and character range. That id doesn't change with zoom, font or page layout. Pages are a rendering concern only: a page shows some blocks.
 - Normalizes text for matching (lowercase, no punctuation, numbers spelled out) and keeps a map back to the original.
+- Reads the book's language from `dc:language`.
 
 ### `index`
 - A fuzzy index over the normalized book text (character n-grams, e.g. trigrams), returning `(block_id, offset, score)`.
-- Stored on disk per book, so it's built once.
+- Built from the book (`Index::from_book`); `search` takes raw transcript text and normalizes it itself.
+- Built in memory when needed (about 1 s for a long book); workers keep the last book's index. Store it on disk per book if that cost starts to show.
 - Kept as its own crate so the same code can run on the server and in the mobile app.
 
 ### `resolver`
 - Takes transcripts with their times and index hits, and produces the block↔time map along with the state of each block.
 - Rejects hits that break the order of the book (longest increasing run, or RANSAC if needed), fills gaps by time, and gives each block a confidence.
 - Decides which time range needs more chunks next. That's the work queue's input.
+- `Policy` is the sampling policy: first-pass spacing (120 s), refinement at the midpoints of the stretches the resolver distrusts (at most 32 a round), and a budget per book (1,000 chunks).
+- `BlockMap` is the serializable output: each block's id, state and start time, plus the anchors.
 - Lookups in both directions: `time → block` (listening, then switching to reading) and `block → time` (reading, then switching to listening).
 
 ## Jobs and workers
@@ -83,6 +87,16 @@ All crates live in `crates/` in one Cargo workspace.
 - Workers **lease** jobs, run them and post results. The server's own worker pool is just one worker.
 - **Mobile processing later:** the Tauri app runs the same `engine` crate. When the server is busy and the phone is idle and charging, the phone leases jobs. It often already has the audio offline, so it only uploads small transcript results. The protocol needs no changes; only a new kind of worker joins.
 - A cap on concurrent jobs and threads keeps the NAS responsive.
+
+How the server does it today (all in SQLite, `apps/server`):
+
+- **Books have stable integer ids.** Sync matches each paired book on any id Chaptarr knows it by (both records' `foreignBookId`, their files' provider ids, and the record ids), so a book that gains its second format keeps its id, block map and jobs.
+- **Book states:** not processing (a file is missing) → queued → processing → ready, or failed (shown as "needs attention" with the error). A book with both files is queued when it first has both, when a file's path or size changes, or on `POST /api/books/:id/process`. Any of these starts over: jobs and map are dropped.
+- **Two kinds of leased work**, both with a 10-minute lease, so a crashed worker's work is retried: book work (plan the first pass: probe the audio, read the EPUB, queue the chunks; or resolve a finished round) and chunk jobs (`ChunkJob`: book id, time, engine, model, language, EPUB path, audio files with durations, as JSON). A chunk job is tried 3 times, then failed; its error shows on the book, and the round goes on without it.
+- **A round ends** when the book has no queued or leased jobs. A worker then resolves everything sampled so far, stores the map (so it fills in while refining), and queues the chunks the policy asks for. When it asks for none, the book is ready, or failed if nothing matched.
+- **The worker** is `WORKERS` threads (default 1), each with its own engine (`ENGINE`, `MODEL`; loaded once) and its last book cached. Jobs are leased book by book, so one book finishes, refinement included, before the next starts.
+- **API:** `GET /api/books/:id` (status, sync %, job counts, round, error), `GET /api/books/:id/map` (the latest `BlockMap`), `POST /api/books/:id/process`.
+- **Schema versions:** `PRAGMA user_version`. Any version other than the current one is recreated, which is fine while nothing but derived data is stored. Write real migrations before positions or settings are stored.
 
 ## Library sync
 
@@ -141,20 +155,19 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 - **Leonardo's misses come from gap filling, not speech recognition.** The same spots miss with tiny and large-v3-turbo models. Next step: allow extra time at headings and paragraph breaks when filling gaps, or sample more densely there.
 - **Front and back matter** (title pages, notes, index) are the large "unresolved" counts: 0 unresolved blocks between the first and last anchor. Pin front matter to t=0 and mark back matter "not narrated".
 
-### Deferred to the server step
+### Deferred from the server step
 
-- Move the per-chunk job (decode, transcribe, normalize, search) and the sampling policy (first-pass spacing, refinement midpoints, budget) out of `cli` into the library crates, so server and mobile workers share them.
-- `index` should own query normalization (build from the book, normalize inside `search`), so a caller can't forget it and get silently low scores.
-- Define the block-map output as a serializable type next to `Resolution`, not ad-hoc JSON in the CLI.
 - Run decoding and transcription at the same time (decode workers feed a channel), and probe file durations in parallel.
 - Replace the per-chunk ffmpeg process (decoding cost above).
 - Docker/NAS builds must set `GGML_NATIVE=ON`. The repo's `.cargo/config.toml` turns it off for the M5 Mac.
-- Pass the book's language to the engines instead of forcing English.
-- `LibraryStatus` (crates/types) covers what sync knows today (wanted / ebook missing / audiobook missing / imported). Add the processing states (ready, readable with a percentage, needs attention) with the job queue, and requested/downloading from Chaptarr's queue.
+- Add requested/downloading from Chaptarr's queue to `LibraryStatus`.
 - Fetch `/bookfile` concurrently (or in one request, if Chaptarr accepts several `bookId`s like Readarr) once many books have files. It's one request per book today.
-
-- Give books a stable internal id, matched on any known Chaptarr id. Today a book's id is its ebook's (or audiobook's) `foreignBookId`, so it changes when a second format with a different provider id arrives, and the book is deleted and re-added. Fix before anything is stored per book (positions, processing results).
 - The Chaptarr webhook has no authentication. Add a shared secret before exposing the server beyond the LAN.
+- HTTP lease endpoints for remote (mobile) workers. `ChunkJob` and `ChunkResult` already serialize; the database lease is the only transport today.
+- Each whisper.cpp job uses every CPU thread. With `WORKERS` above 1, cap threads per worker so the NAS stays responsive.
+- Fill `LibraryBook::chapters` from the block map, and flag a low anchor rate (edition mismatch) as needing attention. Today only errors and "nothing matched at all" do.
+- Every chunk job repeats the book's audio file list. Fine for hundreds of jobs per book; move it to a per-book record if it grows.
+- Text normalization (numbers spelled out) is English-only, even though engines now get the book's language.
 
 ### Deferred to the next UI work
 

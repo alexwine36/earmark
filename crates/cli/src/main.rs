@@ -1,9 +1,9 @@
 use anyhow::{Result, bail};
-use audio::{Chunk, Timeline};
+use audio::Timeline;
 use clap::{Args, Parser, Subcommand};
-use engine::Engine;
-use index::{Hit, Index};
-use resolver::{Params, Resolution, Sample, State};
+use engine::{ChunkResult, Engine};
+use index::Index;
+use resolver::{Params, Policy, Resolution, Sample, State};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use text::Book;
@@ -69,6 +69,7 @@ struct Ctx {
     params: Params,
     verbose: bool,
     chunk_ms: u64,
+    language: String,
 }
 
 /// Wall-clock per stage, printed at the end.
@@ -102,16 +103,16 @@ fn main() -> Result<()> {
         } => {
             let mut clock = Clock::default();
             let ctx = setup(&common, &mut clock)?;
-            let mut eng = clock.time("engine load", || engine::load(&engine, &common.model))?;
-            sync(
-                &ctx,
-                eng.as_mut(),
-                spacing_secs * 1000,
+            let mut eng = clock.time("engine load", || {
+                engine::load(&engine, &common.model, &ctx.language)
+            })?;
+            let policy = Policy {
+                spacing_ms: spacing_secs * 1000,
+                chunk_ms: ctx.chunk_ms,
                 budget,
-                validate,
-                &out,
-                &mut clock,
-            )?;
+                ..Policy::default()
+            };
+            sync(&ctx, eng.as_mut(), &policy, validate, &out, &mut clock)?;
             println!("\nwall time per stage:");
             for (s, d) in &clock.0 {
                 println!("  {s:<16} {:>8.1} s", d.as_secs_f64());
@@ -128,9 +129,7 @@ fn main() -> Result<()> {
 
 fn setup(c: &Common, clock: &mut Clock) -> Result<Ctx> {
     let book = clock.time("read epub", || text::read_epub(&c.epub))?;
-    let index = clock.time("build index", || {
-        Index::new(book.blocks.iter().map(|b| b.norm.as_str()))
-    });
+    let index = clock.time("build index", || Index::from_book(&book));
     let mut files = c.audio.clone();
     audio::sort_numeric(&mut files);
     let tl = clock.time("probe audio", || Timeline::open(files))?;
@@ -146,6 +145,7 @@ fn setup(c: &Common, clock: &mut Clock) -> Result<Ctx> {
         tl.files.len(),
         tl.total_ms() as f64 / 3.6e6
     );
+    let language = book.language.clone().unwrap_or_else(|| "en".into());
     Ok(Ctx {
         book,
         index,
@@ -153,52 +153,44 @@ fn setup(c: &Common, clock: &mut Clock) -> Result<Ctx> {
         params: Params::default(),
         verbose: c.verbose,
         chunk_ms: c.chunk_secs * 1000,
+        language,
     })
 }
 
-struct Transcribed {
-    chunk: Chunk,
-    text: String,
-    hit: Option<Hit>,
-}
-
-/// Decode, transcribe and look up one chunk near `at_ms`. `None` if it's silence.
+/// One chunk job near `at_ms` (`None` if silence), with its stages on the clock.
 fn sample(
     ctx: &Ctx,
     eng: &mut dyn Engine,
     at_ms: u64,
     len_ms: u64,
     clock: &mut Clock,
-) -> Result<Option<Transcribed>> {
-    let Some(chunk) = clock.time("decode", || audio::pick_chunk(&ctx.tl, at_ms, len_ms))? else {
+) -> Result<Option<ChunkResult>> {
+    let t = Instant::now();
+    let r = engine::run_chunk(eng, &ctx.tl, &ctx.index, at_ms, len_ms)?;
+    let Some(r) = r else {
+        clock.add("decode", t.elapsed());
         return Ok(None);
     };
-    let segs = clock.time("transcribe", || eng.transcribe(&chunk.samples))?;
-    let text: String = segs
-        .iter()
-        .map(|s| s.text.trim())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let hit = clock.time("search", || {
-        ctx.index
-            .search(&text::normalize(&text).0, 1)
-            .first()
-            .copied()
-    });
+    let (decode, transcribe) = (
+        Duration::from_millis(r.decode_ms),
+        Duration::from_millis(r.transcribe_ms),
+    );
+    clock.add("decode", decode);
+    clock.add("transcribe", transcribe);
+    clock.add("search", t.elapsed().saturating_sub(decode + transcribe));
     if ctx.verbose {
-        let h = hit.map_or("-".into(), |h| {
+        let h = r.hit.map_or("-".into(), |h| {
             format!("block {} score {:.2}", h.block, h.score)
         });
-        println!("  {} [{h}] {text}", fmt_ms(chunk.start_ms));
+        println!("  {} [{h}] {}", fmt_ms(r.start_ms), r.text);
     }
-    Ok(Some(Transcribed { chunk, text, hit }))
+    Ok(Some(r))
 }
 
 fn sync(
     ctx: &Ctx,
     eng: &mut dyn Engine,
-    spacing_ms: u64,
-    budget: usize,
+    policy: &Policy,
     n_validate: usize,
     out: &PathBuf,
     clock: &mut Clock,
@@ -207,16 +199,15 @@ fn sync(
     let mut samples: Vec<Sample> = Vec::new();
     let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
     let mut transcribed_ms = 0u64;
-    let mut queue = audio::spread(0, total, (total / spacing_ms).max(1) as usize);
-    queue.truncate(budget);
+    let mut queue = policy.first_pass(total);
     let mut rounds = 0;
     let res = loop {
         for at in queue.drain(..) {
             sampled_at.push(at);
             if let Some(t) = sample(ctx, eng, at, ctx.chunk_ms, clock)? {
-                transcribed_ms += t.chunk.dur_ms();
+                transcribed_ms += t.dur_ms;
                 samples.push(Sample {
-                    time_ms: t.chunk.start_ms,
+                    time_ms: t.start_ms,
                     offset: t.hit.map(|h| h.offset),
                     score: t.hit.map_or(0.0, |h| h.score),
                 });
@@ -225,14 +216,7 @@ fn sync(
         let res = clock.time("resolve", || {
             resolver::resolve(&samples, ctx.index.block_starts(), &ctx.params)
         });
-        let left = budget.saturating_sub(sampled_at.len());
-        let min_spacing = (ctx.chunk_ms * 3).max(30_000);
-        queue = res
-            .needs_samples(&sampled_at, total, min_spacing)
-            .into_iter()
-            .map(|(a, b)| (a + b) / 2)
-            .take(left.min(32))
-            .collect();
+        queue = policy.refine(&res, &sampled_at, total);
         if queue.is_empty() {
             break res;
         }
@@ -359,8 +343,8 @@ fn validate(
             unverifiable += 1;
             continue;
         };
-        let start = tr.chunk.start_ms;
-        let end = start + tr.chunk.dur_ms();
+        let start = tr.start_ms;
+        let end = start + tr.dur_ms;
         let hit = tr.hit.filter(|h| h.score >= ctx.params.min_score);
         let block = |t| res.time_to_char(t).map(|o| ctx.index.block_at(o));
         let pred = (block(start), block(end));
@@ -411,28 +395,9 @@ fn validate(
 }
 
 fn write_map(ctx: &Ctx, res: &Resolution, out: &PathBuf, summary: serde_json::Value) -> Result<()> {
-    let blocks: Vec<_> = ctx
-        .book
-        .blocks
-        .iter()
-        .enumerate()
-        .map(|(i, b)| {
-            serde_json::json!({
-                "id": b.id.to_string(),
-                "kind": b.kind,
-                "state": res.states[i],
-                "start_ms": res.times[i],
-                "text": b.text.chars().take(80).collect::<String>(),
-            })
-        })
-        .collect();
-    let anchors: Vec<_> = res
-        .anchors
-        .iter()
-        .map(|&(t, o)| serde_json::json!([t, ctx.index.block_at(o)]))
-        .collect();
-    let doc =
-        serde_json::json!({ "summary": summary, "anchors_ms_block": anchors, "blocks": blocks });
+    let ids = ctx.book.blocks.iter().map(|b| b.id.to_string());
+    let map = res.block_map(ids, ctx.index.block_starts());
+    let doc = serde_json::json!({ "summary": summary, "map": map });
     std::fs::write(out, serde_json::to_string_pretty(&doc)?)?;
     Ok(())
 }
@@ -441,19 +406,19 @@ fn bench(ctx: &Ctx, model: &str, n: usize) -> Result<()> {
     if engine::AVAILABLE.is_empty() {
         bail!("no engines compiled in; build with --features candle-whisper,whisper-cpp");
     }
-    let targets = audio::spread(0, ctx.tl.total_ms(), n);
+    let targets = resolver::spread(0, ctx.tl.total_ms(), n);
     println!(
         "\n{:<28} {:>8} {:>8} {:>7} {:>8}",
         "engine", "audio s", "wall s", "RTF", "matched"
     );
     for name in engine::AVAILABLE {
-        let mut eng = engine::load(name, model)?;
+        let mut eng = engine::load(name, model, &ctx.language)?;
         let mut clock = Clock::default();
         let (mut audio_ms, mut matched, mut total) = (0, 0, 0);
         for &t in &targets {
             if let Some(tr) = sample(ctx, eng.as_mut(), t, ctx.chunk_ms, &mut clock)? {
                 total += 1;
-                audio_ms += tr.chunk.dur_ms();
+                audio_ms += tr.dur_ms;
                 matched += tr.hit.is_some_and(|h| h.score >= ctx.params.min_score) as usize;
             }
         }

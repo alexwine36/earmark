@@ -34,6 +34,9 @@ pub struct Book {
 #[serde(rename_all = "camelCase")]
 pub struct BookFile {
     pub path: String,
+    /// Bytes; a changed size means a new file at the same path.
+    #[serde(default)]
+    pub size: u64,
     #[serde(default)]
     pub match_provenance: MatchProvenance,
 }
@@ -140,6 +143,16 @@ impl Pair {
             .as_ref()
             .or(self.audiobook.as_ref())
             .expect("a pair has a side")
+    }
+
+    /// Every id Chaptarr knows this book by: both sides' `foreignBookId`s, their files'
+    /// provider ids, and their record ids as `chaptarr:<id>`.
+    pub fn keys(&self) -> Vec<String> {
+        let sides: Vec<Record> = self.ebook.iter().chain(&self.audiobook).cloned().collect();
+        let mut keys: Vec<String> = provider_ids(&sides).into_iter().map(String::from).collect();
+        keys.extend(sides.iter().map(|r| format!("chaptarr:{}", r.book.id)));
+        keys.sort();
+        keys
     }
 }
 
@@ -309,6 +322,7 @@ mod tests {
                 .iter()
                 .map(|ids| BookFile {
                     path: format!("/f/{id}"),
+                    size: 1,
                     match_provenance: MatchProvenance {
                         book_provider_ids: ids.iter().map(|s| s.to_string()).collect(),
                     },
@@ -386,6 +400,15 @@ mod tests {
         assert_eq!(p[0].main().book.id, 2);
         let p = pair(vec![rec(1, "audiobook", "hc:1", "Unruly", &[])]);
         assert_eq!(p[0].main().book.id, 1);
+    }
+
+    #[test]
+    fn keys_cover_both_sides() {
+        let p = pair(vec![
+            rec(1, "audiobook", "gr:9", "Unruly", &[&["hc:1", "gr:9"]]),
+            rec(2, "ebook", "hc:1", "Unruly", &[]),
+        ]);
+        assert_eq!(p[0].keys(), ["chaptarr:1", "chaptarr:2", "gr:9", "hc:1"]);
     }
 
     #[test]

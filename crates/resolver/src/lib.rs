@@ -4,6 +4,7 @@
 //! that increase in both time and book offset at a plausible reading speed. Blocks between
 //! two close anchors get times by linear interpolation; anything else is unresolved.
 
+use serde::{Deserialize, Serialize};
 pub use types::State;
 
 /// One transcribed chunk: when it starts and where (if anywhere) it matched the book.
@@ -43,6 +44,86 @@ pub struct Resolution {
     /// Start time of each block; `None` when unresolved.
     pub times: Vec<Option<u64>>,
     max_gap_ms: u64,
+}
+
+/// The block ↔ time map a book's processing produces, as stored and served.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockMap {
+    pub blocks: Vec<MappedBlock>,
+    /// (time_ms, block index) of every anchor, in order.
+    pub anchors: Vec<(u64, usize)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedBlock {
+    /// The block's stable id (`text::BlockId` as a string).
+    pub id: String,
+    pub state: State,
+    pub start_ms: Option<u64>,
+}
+
+impl BlockMap {
+    /// Share of blocks that have a time (anchored or guessed), 0–100.
+    #[must_use]
+    pub fn synced_pct(&self) -> u8 {
+        let synced = self.blocks.iter().filter(|b| b.start_ms.is_some()).count();
+        (100 * synced / self.blocks.len().max(1)) as u8
+    }
+}
+
+/// How a book gets sampled: an even first pass, then refinement rounds at the midpoints
+/// of the stretches the resolver distrusts, within a total budget of chunks.
+#[derive(Debug, Clone)]
+pub struct Policy {
+    pub spacing_ms: u64,
+    pub chunk_ms: u64,
+    /// Max chunks per book, first pass and refinement together.
+    pub budget: usize,
+    pub max_per_round: usize,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            spacing_ms: 120_000,
+            chunk_ms: 10_000,
+            budget: 1000,
+            max_per_round: 32,
+        }
+    }
+}
+
+impl Policy {
+    #[must_use]
+    pub fn first_pass(&self, total_ms: u64) -> Vec<u64> {
+        let mut at = spread(0, total_ms, (total_ms / self.spacing_ms).max(1) as usize);
+        at.truncate(self.budget);
+        at
+    }
+
+    /// Where to sample next; empty when the book is done. `sampled` holds every attempt
+    /// so far, silent or not.
+    #[must_use]
+    pub fn refine(&self, res: &Resolution, sampled: &[u64], total_ms: u64) -> Vec<u64> {
+        let left = self.budget.saturating_sub(sampled.len());
+        let min_spacing = (self.chunk_ms * 3).max(30_000);
+        res.needs_samples(sampled, total_ms, min_spacing)
+            .into_iter()
+            .map(|(a, b)| (a + b) / 2)
+            .take(left.min(self.max_per_round))
+            .collect()
+    }
+}
+
+/// `n` evenly spaced times in `[from, to)`, centred in their slots.
+#[must_use]
+pub fn spread(from_ms: u64, to_ms: u64, n: usize) -> Vec<u64> {
+    let span = to_ms.saturating_sub(from_ms);
+    (0..n as u64)
+        .map(|i| from_ms + span * (2 * i + 1) / (2 * n as u64))
+        .collect()
 }
 
 /// `block_starts`: global char offset of each block plus the total length at the end.
@@ -143,6 +224,36 @@ impl Resolution {
             return Some(a.1);
         }
         Some(a.1 + ((t - a.0) as f64 / (b.0 - a.0) as f64 * (b.1 - a.1) as f64) as u32)
+    }
+
+    /// The map for blocks with these ids; `block_starts` as given to [`resolve`].
+    #[must_use]
+    pub fn block_map(
+        &self,
+        ids: impl IntoIterator<Item = String>,
+        block_starts: &[u32],
+    ) -> BlockMap {
+        let block_at = |off: u32| {
+            block_starts
+                .partition_point(|&s| s <= off)
+                .saturating_sub(1)
+        };
+        BlockMap {
+            blocks: ids
+                .into_iter()
+                .zip(self.states.iter().zip(&self.times))
+                .map(|(id, (&state, &start_ms))| MappedBlock {
+                    id,
+                    state,
+                    start_ms,
+                })
+                .collect(),
+            anchors: self
+                .anchors
+                .iter()
+                .map(|&(t, o)| (t, block_at(o)))
+                .collect(),
+        }
     }
 
     pub fn block_to_time(&self, block: usize) -> Option<u64> {
@@ -272,5 +383,51 @@ mod tests {
         // Densely sampled gaps stop asking.
         let dense: Vec<u64> = (0..100).map(|i| i * 1_000).collect();
         assert!(r.needs_samples(&dense, 100_000, 4_000).is_empty());
+    }
+
+    #[test]
+    fn spread_is_even() {
+        assert_eq!(spread(0, 100, 4), vec![12, 37, 62, 87]);
+        assert_eq!(spread(50, 60, 1), vec![55]);
+    }
+
+    /// The server's loop: sample, resolve, refine until `refine` comes back empty.
+    fn run(policy: &Policy, total_ms: u64, matches: impl Fn(u64) -> Option<u32>) -> (usize, usize) {
+        let starts: Vec<u32> = (0..=100).map(|b| b * 1000).collect();
+        let (mut sampled, mut samples, mut rounds) = (Vec::new(), Vec::new(), 0);
+        let mut next = policy.first_pass(total_ms);
+        while !next.is_empty() {
+            for at in next {
+                sampled.push(at);
+                samples.push(Sample {
+                    time_ms: at,
+                    offset: matches(at),
+                    score: 0.9,
+                });
+            }
+            let res = resolve(&samples, &starts, &Params::default());
+            next = policy.refine(&res, &sampled, total_ms);
+            rounds += 1;
+            assert!(rounds < 1000, "refinement never ends");
+        }
+        (rounds, sampled.len())
+    }
+
+    #[test]
+    fn refinement_terminates() {
+        let p = Policy::default();
+        let hour = 3_600_000;
+        // Audio that never matches the book: stops on spacing, within budget.
+        let (rounds, n) = run(&p, hour, |_| None);
+        assert!(n <= p.budget && rounds > 1, "{rounds} rounds, {n} chunks");
+        // A tight budget caps it.
+        let tight = Policy {
+            budget: 40,
+            ..p.clone()
+        };
+        assert!(run(&tight, 10 * hour, |_| None).1 <= 40);
+        // A book that matches everywhere (25 chars/s) only refines its two ends.
+        let (rounds, _) = run(&p, hour, |t| Some((t / 40) as u32));
+        assert!(rounds <= 4, "{rounds}");
     }
 }

@@ -16,7 +16,9 @@ type Story = StoryObj<typeof meta>;
 export const Typical: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("Imported")).toBeInTheDocument();
+    await expect(
+      await canvas.findByText("Readable · sync 41%"),
+    ).toBeInTheDocument();
     await expect(
       canvas.getByText("Waiting for the audiobook"),
     ).toBeInTheDocument();

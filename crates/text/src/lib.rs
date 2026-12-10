@@ -55,6 +55,8 @@ pub struct Block {
 pub struct Book {
     pub spine: Vec<String>,
     pub blocks: Vec<Block>,
+    /// Primary subtag of the OPF's `dc:language`, lowercased (`en-GB` → `en`).
+    pub language: Option<String>,
 }
 
 pub fn read_epub(path: &Path) -> Result<Book> {
@@ -81,6 +83,13 @@ pub fn read_epub(path: &Path) -> Result<Book> {
         .filter_map(|n| href_of(n.attribute("idref")?))
         .map(|href| resolve_href(opf_dir, href))
         .collect();
+    let language = doc
+        .descendants()
+        .find(|n| n.tag_name().name() == "language")
+        .and_then(|n| n.text())
+        .and_then(|t| t.trim().split(['-', '_']).next())
+        .filter(|l| !l.is_empty())
+        .map(str::to_lowercase);
     let mut blocks = Vec::new();
     for (i, href) in spine.iter().enumerate() {
         let html = read_entry(&mut zip, href)?;
@@ -92,7 +101,11 @@ pub fn read_epub(path: &Path) -> Result<Book> {
             b
         }));
     }
-    Ok(Book { spine, blocks })
+    Ok(Book {
+        spine,
+        blocks,
+        language,
+    })
 }
 
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
@@ -506,7 +519,7 @@ mod tests {
             ),
             (
                 "OEBPS/content.opf",
-                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-GB</dc:language></metadata><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
             ),
             (
                 "OEBPS/text/ch 1.xhtml",
@@ -533,6 +546,7 @@ mod tests {
             .map(|b| (b.id.spine, b.text.as_str()))
             .collect();
         assert_eq!(t, [(0, "Two"), (0, "Para."), (0, ""), (1, "One & only.")]);
+        assert_eq!(book.language.as_deref(), Some("en"));
         assert_eq!(
             book.blocks[2].kind,
             Kind::Image {

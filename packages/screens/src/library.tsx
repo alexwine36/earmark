@@ -76,6 +76,7 @@ function BookRow({ book }: { book: LibraryBook }) {
         <div className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
           <span className={cn("size-[7px] rounded-full", status.dot)} />
           {status.text}
+          {book.status === "processing" && ` ${book.sync}%`}
         </div>
       </div>
     </li>

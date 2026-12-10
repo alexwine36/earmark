@@ -8,10 +8,11 @@ pub struct WhisperCpp {
     name: String,
     state: WhisperState,
     english_only: bool,
+    language: String,
 }
 
 impl WhisperCpp {
-    pub fn load(model: &str) -> Result<Self> {
+    pub fn load(model: &str, language: &str) -> Result<Self> {
         let path = hf_hub::api::sync::Api::new()?
             .model("ggerganov/whisper.cpp".into())
             .get(&format!("ggml-{model}.bin"))
@@ -26,6 +27,7 @@ impl WhisperCpp {
             name: format!("whisper-cpp/{model}"),
             state: ctx.create_state()?,
             english_only,
+            language: language.into(),
         })
     }
 }
@@ -38,7 +40,7 @@ impl Engine for WhisperCpp {
     fn transcribe(&mut self, audio: &[f32]) -> Result<Vec<Segment>> {
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         if !self.english_only {
-            p.set_language(Some("en"));
+            p.set_language(Some(&self.language));
         }
         p.set_n_threads(std::thread::available_parallelism().map_or(4, |n| n.get()) as i32);
         p.set_no_context(true);

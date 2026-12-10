@@ -22,7 +22,7 @@ pub struct CandleWhisper {
 }
 
 impl CandleWhisper {
-    pub fn load(model: &str) -> Result<Self> {
+    pub fn load(model: &str, language: &str) -> Result<Self> {
         let repo = hf_hub::api::sync::Api::new()?.model(format!("openai/whisper-{model}"));
         let get = |f: &str| {
             repo.get(f)
@@ -50,7 +50,7 @@ impl CandleWhisper {
         // task token makes base.en and up stop after a few words.
         // Same rule as openai/whisper: multilingual vocabularies have 51865+ tokens.
         if config.vocab_size >= 51865 {
-            prompt.extend([tok("<|en|>")?, tok(m::TRANSCRIBE_TOKEN)?]);
+            prompt.extend([tok(&format!("<|{language}|>"))?, tok(m::TRANSCRIBE_TOKEN)?]);
         }
         // Specials between EOT and the timestamps (sot, languages, tasks) never belong in output.
         let mut always_suppressed: Vec<u32> = (eot + 1..ts_begin).collect();

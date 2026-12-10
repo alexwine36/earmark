@@ -8,6 +8,7 @@
 //! shortcut: built in memory each run (≈1 s for a long book); persist per book once a
 //! server keeps it around.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub struct Index {
@@ -16,7 +17,7 @@ pub struct Index {
     postings: HashMap<u64, Vec<u32>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Hit {
     pub block: usize,
     /// Global char offset where the query starts in the book.
@@ -30,6 +31,11 @@ fn key(c: &[char]) -> u64 {
 }
 
 impl Index {
+    pub fn from_book(book: &text::Book) -> Self {
+        Self::new(book.blocks.iter().map(|b| b.norm.as_str()))
+    }
+
+    /// `blocks` must already be normalized ([`text::normalize`]); see [`Index::from_book`].
     pub fn new<'a>(blocks: impl IntoIterator<Item = &'a str>) -> Self {
         let mut text = Vec::new();
         let mut block_starts = Vec::new();
@@ -60,9 +66,9 @@ impl Index {
             .min(self.block_starts.len().saturating_sub(2))
     }
 
-    /// Best `k` non-overlapping places the (normalized) query matches, best first.
+    /// Best `k` non-overlapping places the query (raw transcript text) matches, best first.
     pub fn search(&self, query: &str, k: usize) -> Vec<Hit> {
-        let q: Vec<char> = query.chars().collect();
+        let q: Vec<char> = text::normalize(query).0.chars().collect();
         if q.len() < 3 {
             return vec![];
         }
@@ -136,6 +142,9 @@ mod tests {
         let h = idx.search("the clocks were striking thirteen", 3)[0];
         assert_eq!(h.block, 1);
         assert!(h.score > 0.9);
+        // Raw transcript text: search normalizes it (case, punctuation, numbers).
+        let raw = idx.search("The clocks were striking 13!", 1)[0];
+        assert_eq!((raw.block, raw.offset), (h.block, h.offset));
         // ASR-ish errors: dropped and substituted words.
         let h = idx.search(
             "winston smith his chin nuzzled in to his chest in an effort to escape",
