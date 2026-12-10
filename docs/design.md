@@ -150,7 +150,11 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 - Replace the per-chunk ffmpeg process (decoding cost above).
 - Docker/NAS builds must set `GGML_NATIVE=ON`. The repo's `.cargo/config.toml` turns it off for the M5 Mac.
 - Pass the book's language to the engines instead of forcing English.
-- The server should send each book's library status (ready / readable with a percentage / waiting / requested / downloading / needs attention, per ux.md) as a type in `crates/types`, instead of `screens` working it out from per-chapter states.
+- `LibraryStatus` (crates/types) covers what sync knows today (wanted / ebook missing / audiobook missing / imported). Add the processing states (ready, readable with a percentage, needs attention) with the job queue, and requested/downloading from Chaptarr's queue.
+- Fetch `/bookfile` concurrently (or in one request, if Chaptarr accepts several `bookId`s like Readarr) once many books have files. It's one request per book today.
+
+- Give books a stable internal id, matched on any known Chaptarr id. Today a book's id is its ebook's (or audiobook's) `foreignBookId`, so it changes when a second format with a different provider id arrives, and the book is deleted and re-added. Fix before anything is stored per book (positions, processing results).
+- The Chaptarr webhook has no authentication. Add a shared secret before exposing the server beyond the LAN.
 
 ### Deferred to the next UI work
 

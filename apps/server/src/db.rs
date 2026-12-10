@@ -27,7 +27,8 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
            book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
            media_type TEXT NOT NULL CHECK (media_type IN ('ebook', 'audiobook')),
            path TEXT NOT NULL
-         );",
+         );
+         CREATE INDEX IF NOT EXISTS files_by_book ON files (book_id, media_type);",
     )?;
     Ok(conn)
 }
@@ -40,23 +41,27 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         .prepare("SELECT id FROM books")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    for id in existing.iter().filter(|id| !keep.contains(id.as_str())) {
-        tx.execute("DELETE FROM books WHERE id = ?1", [id])?;
-    }
     // Files are derived from Chaptarr on every sync, so they're simply rewritten.
     tx.execute("DELETE FROM files", [])?;
-    for b in books {
-        tx.execute(
+    {
+        let mut delete = tx.prepare("DELETE FROM books WHERE id = ?1")?;
+        for id in existing.iter().filter(|id| !keep.contains(id.as_str())) {
+            delete.execute([id])?;
+        }
+        let mut upsert = tx.prepare(
             "INSERT INTO books (id, title, author) VALUES (?1, ?2, ?3)
              ON CONFLICT (id) DO UPDATE SET title = excluded.title, author = excluded.author",
-            params![b.id, b.title, b.author],
         )?;
-        for (media_type, paths) in [("ebook", &b.ebook_files), ("audiobook", &b.audiobook_files)] {
-            for path in paths {
-                tx.execute(
-                    "INSERT INTO files (book_id, media_type, path) VALUES (?1, ?2, ?3)",
-                    params![b.id, media_type, path],
-                )?;
+        let mut file =
+            tx.prepare("INSERT INTO files (book_id, media_type, path) VALUES (?1, ?2, ?3)")?;
+        for b in books {
+            upsert.execute(params![b.id, b.title, b.author])?;
+            for (media_type, paths) in
+                [("ebook", &b.ebook_files), ("audiobook", &b.audiobook_files)]
+            {
+                for path in paths {
+                    file.execute(params![b.id, media_type, path])?;
+                }
             }
         }
     }

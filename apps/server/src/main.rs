@@ -160,7 +160,13 @@ async fn sync(state: &AppState, client: &chaptarr::Client, cfg: &Config) -> Resu
             root.path
         );
     }
-    let books: Vec<db::Book> = chaptarr::pair(client.records().await?)
+    let records = client.records().await?;
+    // Sync deletes what Chaptarr no longer lists, so an empty answer would wipe the library.
+    ensure!(
+        !records.is_empty(),
+        "Chaptarr returned no books; keeping the current library"
+    );
+    let books: Vec<db::Book> = chaptarr::pair(records)
         .into_iter()
         .map(|p| to_book(p, map))
         .collect();
@@ -175,11 +181,7 @@ fn to_book(pair: Pair, map: impl Fn(&str) -> String) -> db::Book {
             .map(|f| map(&f.path))
             .collect()
     };
-    let main = pair
-        .ebook
-        .as_ref()
-        .or(pair.audiobook.as_ref())
-        .expect("a pair has a side");
+    let main = pair.main();
     db::Book {
         id: main.book.foreign_book_id.clone(),
         title: main.book.title.clone(),

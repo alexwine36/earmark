@@ -2,7 +2,7 @@
 //! pairing of its ebook and audiobook records into books.
 //! Typed only with the fields we use; serde ignores the rest.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map::Entry};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -46,14 +46,14 @@ pub struct MatchProvenance {
     pub book_provider_ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Author {
     pub id: i64,
     pub author_name: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct RootFolder {
     pub path: String,
 }
@@ -82,19 +82,17 @@ impl Client {
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        let res = self
-            .http
+        let what = format!("Chaptarr GET /api/v1/{path}");
+        self.http
             .get(format!("{}/api/v1/{path}", self.url))
             .header("X-Api-Key", &self.key)
             .send()
             .await
-            .with_context(|| format!("Chaptarr GET /api/v1/{path}"))?;
-        let res = res
-            .error_for_status()
-            .with_context(|| format!("Chaptarr GET /api/v1/{path}"))?;
-        res.json()
+            .and_then(reqwest::Response::error_for_status)
+            .with_context(|| what.clone())?
+            .json()
             .await
-            .with_context(|| format!("Chaptarr GET /api/v1/{path}: unexpected response"))
+            .with_context(|| format!("{what}: unexpected response"))
     }
 
     pub async fn root_folders(&self) -> Result<Vec<RootFolder>> {
@@ -129,10 +127,20 @@ impl Client {
 }
 
 /// An ebook and its audiobook. At least one side is present.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Pair {
     pub ebook: Option<Record>,
     pub audiobook: Option<Record>,
+}
+
+impl Pair {
+    /// The record a book takes its id, title and author from: the ebook if there is one.
+    pub fn main(&self) -> &Record {
+        self.ebook
+            .as_ref()
+            .or(self.audiobook.as_ref())
+            .expect("a pair has a side")
+    }
 }
 
 /// Pairs ebooks with audiobooks: equal `foreignBookId`, then any overlap in the
@@ -149,15 +157,8 @@ pub fn pair(records: Vec<Record>) -> Vec<Pair> {
                 .push(r);
         }
     }
-    let mut groups: Vec<Vec<Record>> = by_id.into_values().collect();
-    merge_where(&mut groups, |a, b| {
-        !provider_ids(a).is_disjoint(&provider_ids(b))
-    });
-    merge_where(&mut groups, |a, b| {
-        let (fa, fb) = (formats(a), formats(b));
-        fa.len() == 1 && fb.len() == 1 && fa != fb && title_key(&a[0]) == title_key(&b[0])
-    });
-    groups
+    let groups = merge_on_provider_ids(by_id.into_values().collect());
+    merge_on_title(groups)
         .into_iter()
         .map(|g| Pair {
             ebook: best(&g, MediaType::Ebook),
@@ -166,20 +167,75 @@ pub fn pair(records: Vec<Record>) -> Vec<Pair> {
         .collect()
 }
 
-/// Merges groups until no two satisfy `same`.
-fn merge_where(groups: &mut Vec<Vec<Record>>, same: impl Fn(&[Record], &[Record]) -> bool) {
-    'outer: loop {
-        for i in 0..groups.len() {
-            for j in i + 1..groups.len() {
-                if same(&groups[i], &groups[j]) {
-                    let g = groups.remove(j);
-                    groups[i].extend(g);
-                    continue 'outer;
+/// Groups that share any provider id are one book: the connected components, via
+/// union-find, each placed at its lowest index.
+fn merge_on_provider_ids(groups: Vec<Vec<Record>>) -> Vec<Vec<Record>> {
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut parent: Vec<usize> = (0..groups.len()).collect();
+    let mut owner: HashMap<&str, usize> = HashMap::new();
+    for (i, g) in groups.iter().enumerate() {
+        for id in provider_ids(g) {
+            match owner.entry(id) {
+                Entry::Vacant(e) => {
+                    e.insert(i);
+                }
+                Entry::Occupied(e) => {
+                    let (a, b) = (root(&mut parent, *e.get()), root(&mut parent, i));
+                    parent[a.max(b)] = a.min(b);
                 }
             }
         }
-        return;
     }
+    let roots: Vec<usize> = (0..groups.len()).map(|i| root(&mut parent, i)).collect();
+    let mut merged: Vec<Vec<Record>> = vec![Vec::new(); groups.len()];
+    for (g, r) in groups.into_iter().zip(roots) {
+        merged[r].extend(g);
+    }
+    merged.retain(|g| !g.is_empty());
+    merged
+}
+
+/// Joins an ebook-only group with the first later audiobook-only group (or the
+/// reverse) of the same normalized title and author.
+fn merge_on_title(groups: Vec<Vec<Record>>) -> Vec<Vec<Record>> {
+    let keys: Vec<Option<(MediaType, String)>> = groups
+        .iter()
+        .map(|g| {
+            let f = formats(g);
+            let only = f.iter().next().copied().filter(|_| f.len() == 1);
+            only.map(|m| (m, title_key(&g[0])))
+        })
+        .collect();
+    let mut by_title: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, k) in keys.iter().enumerate() {
+        if let Some((_, t)) = k {
+            by_title.entry(t).or_default().push(i);
+        }
+    }
+    let mut groups: Vec<Option<Vec<Record>>> = groups.into_iter().map(Some).collect();
+    let mut taken = vec![false; groups.len()];
+    for i in 0..groups.len() {
+        let Some((fi, t)) = &keys[i] else { continue };
+        if taken[i] {
+            continue;
+        }
+        let partner = by_title[t.as_str()]
+            .iter()
+            .copied()
+            .find(|&j| j > i && !taken[j] && keys[j].as_ref().is_some_and(|(fj, _)| fj != fi));
+        if let Some(j) = partner {
+            taken[j] = true;
+            let other = groups[j].take().expect("not taken yet");
+            groups[i].as_mut().expect("still here").extend(other);
+        }
+    }
+    groups.into_iter().flatten().collect()
 }
 
 fn provider_ids(group: &[Record]) -> HashSet<&str> {
@@ -319,6 +375,30 @@ mod tests {
             rec(7, "ebook", "hc:1", "Unruly", &[&["hc:1"]]),
         ]);
         assert_eq!(ids(&p), [(Some(7), None)]);
+    }
+
+    #[test]
+    fn main_side_is_the_ebook() {
+        let p = pair(vec![
+            rec(1, "audiobook", "hc:1", "Unruly (Unabridged)", &[]),
+            rec(2, "ebook", "hc:1", "Unruly", &[]),
+        ]);
+        assert_eq!(p[0].main().book.id, 2);
+        let p = pair(vec![rec(1, "audiobook", "hc:1", "Unruly", &[])]);
+        assert_eq!(p[0].main().book.id, 1);
+    }
+
+    #[test]
+    fn pairing_scales() {
+        let records: Vec<Record> = (0..6000)
+            .map(|i| {
+                let media = if i % 2 == 0 { "ebook" } else { "audiobook" };
+                rec(i, media, &format!("hc:{}", i / 2), &format!("T{i}"), &[])
+            })
+            .collect();
+        let t = std::time::Instant::now();
+        assert_eq!(pair(records).len(), 3000);
+        assert!(t.elapsed().as_secs() < 2, "{:?}", t.elapsed());
     }
 
     #[test]
