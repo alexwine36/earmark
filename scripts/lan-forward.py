@@ -35,7 +35,13 @@ def main():
         try:
             u = socket.create_connection(upstream, timeout=10)
         except OSError as e:
-            print(f"lan-forward: {e}", file=sys.stderr, flush=True)
+            hint = (
+                " (macOS Local Network privacy: allow Python and the app that ran"
+                " `bun run dev` under System Settings › Privacy & Security › Local Network)"
+                if e.errno == 65
+                else ""
+            )
+            print(f"lan-forward: {e}{hint}", file=sys.stderr, flush=True)
             c.close()
             continue
         u.settimeout(None)
