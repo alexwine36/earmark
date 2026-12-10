@@ -405,18 +405,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chaptarr"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "clang-sys"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1622,6 +1610,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "library"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "serde",
+ "strsim",
+ "types",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2697,18 +2695,17 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audio",
  "axum",
- "base64 0.22.1",
- "chaptarr",
  "dotenvy",
  "engine",
+ "library",
  "mime_guess",
  "pipeline",
  "resolver",
  "rusqlite",
  "serde",
  "serde_json",
- "subtle",
  "text",
  "tokio",
  "tower",

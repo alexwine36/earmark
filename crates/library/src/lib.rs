@@ -1,0 +1,778 @@
+//! The library as found on disk: which files are copies of which book, and the matching of
+//! ebooks with their audiobooks. Pure: the server walks the folders, reads the metadata and
+//! stores the books.
+//!
+//! Matching, in order:
+//! 1. **Copies.** Copies of one format whose titles match surely and whose authors agree
+//!    (or ebooks sharing an identifier) are one book. The copy used is the user's choice,
+//!    else an M4B, then the largest, then the newest, then the first path. Several copies
+//!    make the book need review until the user confirms or chooses.
+//! 2. **Pairs.** The user's pairings first, newest first. Then every ebook with every
+//!    audiobook whose authors don't differ: title similarity (normalized Levenshtein over
+//!    normalized titles, the best of each side's candidate titles) of at least
+//!    [`CONFIDENT`] with agreeing authors pairs them; at least [`CANDIDATE`] pairs them
+//!    needing review; below that they stay apart. In a folder holding just that ebook and
+//!    that audiobook, both thresholds drop by [`SAME_FOLDER`]. Best pairs are taken first.
+//!    The user's splits keep two copies apart forever.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use types::{Format, Match, MatchState, Source};
+
+/// Title similarity (0–1) at which an ebook and an audiobook by the same author are paired,
+/// and two copies of one format are taken for the same book.
+pub const CONFIDENT: f64 = 0.9;
+/// Title similarity at which they're paired but the pairing needs review.
+pub const CANDIDATE: f64 = 0.75;
+/// How much both thresholds drop when the two are alone together in one folder.
+pub const SAME_FOLDER: f64 = 0.15;
+
+/// Audio extensions besides M4B. Files of these in one folder are one book, in parts.
+const AUDIO: [&str; 7] = ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"];
+
+/// A file under a library root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct File {
+    pub path: String,
+    pub size: u64,
+    /// Modification time, unix seconds. With `size`, says whether to read the file again.
+    pub mtime: i64,
+}
+
+impl AsRef<Path> for File {
+    fn as_ref(&self) -> &Path {
+        Path::new(&self.path)
+    }
+}
+
+/// What a copy's own metadata says: the EPUB's OPF, or the audio's tags.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Meta {
+    pub title: Option<String>,
+    pub authors: Vec<String>,
+    /// The EPUB's identifiers (ISBN, UUID): ebooks sharing one are copies of one book.
+    pub identifiers: Vec<String>,
+}
+
+impl Meta {
+    /// From audio tags: the album, else the title; the album artist, else the artist, which
+    /// may list several names split by `;`, `&` or `/`.
+    #[must_use]
+    pub fn from_tags(tags: &HashMap<String, String>) -> Self {
+        let tag = |keys: [&str; 2]| {
+            keys.iter()
+                .find_map(|k| tags.get(*k).filter(|v| !v.is_empty()))
+        };
+        let authors = tag(["album_artist", "artist"]).map_or_else(Vec::new, |a| {
+            a.split([';', '&', '/'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        });
+        Self {
+            title: tag(["album", "title"]).cloned(),
+            authors,
+            identifiers: Vec::new(),
+        }
+    }
+}
+
+/// One copy of a book in one format: an EPUB, an M4B, or a folder's other audio files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// The EPUB's or M4B's path, or the folder's: how decisions and reviews name the copy.
+    pub key: String,
+    pub format: Format,
+    /// In play order; never empty. Metadata is read from the first.
+    pub files: Vec<File>,
+    pub meta: Meta,
+}
+
+impl Item {
+    fn is_folder(&self) -> bool {
+        self.key != self.files[0].path
+    }
+
+    /// The folder the copy sits in; a folder audiobook is its own.
+    fn dir(&self) -> &str {
+        if self.is_folder() {
+            &self.key
+        } else {
+            parent(&self.key)
+        }
+    }
+
+    /// The file's stem; for a book in parts, the folder's name (part names are chapters or
+    /// numbers).
+    fn name_title(&self) -> &str {
+        if self.files.len() > 1 {
+            file_name(&self.key)
+        } else {
+            self.stem()
+        }
+    }
+
+    fn stem(&self) -> &str {
+        Path::new(&self.files[0].path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+    }
+
+    fn size(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+
+    fn mtime(&self) -> i64 {
+        self.files.iter().map(|f| f.mtime).max().unwrap_or_default()
+    }
+
+    fn is_m4b(&self) -> bool {
+        self.key.to_ascii_lowercase().ends_with(".m4b")
+    }
+}
+
+fn parent(path: &str) -> &str {
+    Path::new(path)
+        .parent()
+        .and_then(Path::to_str)
+        .unwrap_or_default()
+}
+
+fn file_name(path: &str) -> &str {
+    Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+}
+
+/// The copies among `files` (any order), without metadata: each EPUB and M4B is one, and
+/// a folder's other audio files are one together (a book in parts, or a lone MP3).
+///
+/// shortcut: two single-file MP3 books loose in one folder become one book in parts;
+/// give each its own folder, or make them M4Bs.
+#[must_use]
+pub fn items(files: Vec<File>) -> Vec<Item> {
+    let single = |f: File, format| Item {
+        key: f.path.clone(),
+        format,
+        files: vec![f],
+        meta: Meta::default(),
+    };
+    let mut items = Vec::new();
+    let mut folders: BTreeMap<String, Vec<File>> = BTreeMap::new();
+    for f in files {
+        let ext = Path::new(&f.path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        match ext.as_deref() {
+            Some("epub") => items.push(single(f, Format::Ebook)),
+            Some("m4b") => items.push(single(f, Format::Audiobook)),
+            Some(e) if AUDIO.contains(&e) => {
+                folders.entry(parent(&f.path).into()).or_default().push(f);
+            }
+            _ => {}
+        }
+    }
+    for (dir, mut files) in folders {
+        audio::sort_numeric(&mut files);
+        items.push(Item {
+            key: dir,
+            format: Format::Audiobook,
+            files,
+            meta: Meta::default(),
+        });
+    }
+    items.sort_by(|a, b| a.key.cmp(&b.key));
+    items
+}
+
+/// Something the user decided about the library; the matcher never overrides it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Decision {
+    /// This ebook and this audiobook are one book.
+    Pair { ebook: String, audiobook: String },
+    /// These two copies are different books.
+    Split { a: String, b: String },
+    /// Of its copies, use `keep`; `over` are the others the user saw.
+    Keep { keep: String, over: Vec<String> },
+}
+
+impl Decision {
+    fn keys(&self) -> Vec<&str> {
+        match self {
+            Self::Pair { ebook, audiobook } => vec![ebook, audiobook],
+            Self::Split { a, b } => vec![a, b],
+            Self::Keep { keep, over } => std::iter::once(keep)
+                .chain(over)
+                .map(String::as_str)
+                .collect(),
+        }
+    }
+
+    /// False once any copy it names is gone from disk: then it's dropped.
+    #[must_use]
+    pub fn is_live(&self, present: &HashSet<&str>) -> bool {
+        self.keys().iter().all(|k| present.contains(k))
+    }
+
+    /// Whether this decision, newer, makes `older` moot: a pairing or split of the same two
+    /// copies, or a choice among some of the same copies.
+    #[must_use]
+    pub fn replaces(&self, older: &Self) -> bool {
+        let (new, old) = (self.keys(), older.keys());
+        match (self, older) {
+            (Self::Keep { .. }, Self::Keep { .. }) => new.iter().any(|k| old.contains(k)),
+            (Self::Keep { .. }, _) | (_, Self::Keep { .. }) => false,
+            _ => new.iter().all(|k| old.contains(k)),
+        }
+    }
+
+    /// Accepts the book as `m` shows it: its pairing and the copies it uses.
+    #[must_use]
+    pub fn confirm(m: &Match) -> Vec<Self> {
+        let mut out = Vec::new();
+        if let (Some(e), Some(a)) = (in_use(m, Format::Ebook), in_use(m, Format::Audiobook)) {
+            out.push(Self::Pair {
+                ebook: e.key.clone(),
+                audiobook: a.key.clone(),
+            });
+        }
+        for f in [Format::Ebook, Format::Audiobook] {
+            if let Some(keep) = in_use(m, f) {
+                let over = others(m, f, &keep.key);
+                if !over.is_empty() {
+                    out.push(Self::Keep {
+                        keep: keep.key.clone(),
+                        over,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Takes copy `key` out of the book: its other format if it's in use, else (an unused
+    /// copy) the copy in use of its format. `None` if there's nothing to split it from.
+    #[must_use]
+    pub fn split(m: &Match, key: &str) -> Option<Self> {
+        let s = m.sources.iter().find(|s| s.key == key)?;
+        let format = if s.in_use { other(s.format) } else { s.format };
+        Some(Self::Split {
+            a: in_use(m, format)?.key.clone(),
+            b: key.into(),
+        })
+    }
+
+    /// Uses copy `key` over the book's other copies of its format.
+    #[must_use]
+    pub fn choose(m: &Match, key: &str) -> Option<Self> {
+        let s = m.sources.iter().find(|s| s.key == key)?;
+        let over = others(m, s.format, key);
+        (!over.is_empty()).then(|| Self::Keep {
+            keep: key.into(),
+            over,
+        })
+    }
+
+    /// Pairs two single-format books of different formats.
+    #[must_use]
+    pub fn pair(a: &Match, b: &Match) -> Option<Self> {
+        let (a, b) = (only_source(a)?, only_source(b)?);
+        let (e, a) = match (a.format, b.format) {
+            (Format::Ebook, Format::Audiobook) => (a, b),
+            (Format::Audiobook, Format::Ebook) => (b, a),
+            _ => return None,
+        };
+        Some(Self::Pair {
+            ebook: e.key.clone(),
+            audiobook: a.key.clone(),
+        })
+    }
+}
+
+/// The source in use of a single-format book.
+fn only_source(m: &Match) -> Option<&Source> {
+    let mut used = m.sources.iter().filter(|s| s.in_use);
+    match (used.next(), used.next()) {
+        (Some(s), None) => Some(s),
+        _ => None,
+    }
+}
+
+fn in_use(m: &Match, format: Format) -> Option<&Source> {
+    m.sources.iter().find(|s| s.in_use && s.format == format)
+}
+
+fn others(m: &Match, format: Format, key: &str) -> Vec<String> {
+    m.sources
+        .iter()
+        .filter(|s| s.format == format && s.key != key)
+        .map(|s| s.key.clone())
+        .collect()
+}
+
+const fn other(f: Format) -> Format {
+    match f {
+        Format::Ebook => Format::Audiobook,
+        Format::Audiobook => Format::Ebook,
+    }
+}
+
+/// A book as the library stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Book {
+    pub title: String,
+    pub author: String,
+    /// The EPUB in use, if any.
+    pub ebook: Vec<File>,
+    /// The audiobook in use, in play order, if any.
+    pub audiobook: Vec<File>,
+    /// Every file of the book, unused copies' included: matching any keeps the book's id.
+    pub keys: Vec<String>,
+    pub matched: Match,
+}
+
+/// A title, normalized: all of it, and the part before a subtitle if it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Forms {
+    full: String,
+    short: Option<String>,
+}
+
+impl Forms {
+    fn of(raw: &str, authors: &[Vec<String>]) -> Self {
+        let s = strip_brackets(&colons(raw));
+        let full = clean(words(&s), authors);
+        let short = s
+            .split_once(':')
+            .map(|(main, _)| clean(words(main), authors))
+            .filter(|m| !m.is_empty() && *m != full);
+        Self { full, short }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.full).chain(&self.short)
+    }
+
+    /// 0–1. Equal main titles alone only make a candidate when both have subtitles, and
+    /// so does one title starting with the other (a subtitle run on without a colon).
+    fn similarity(&self, other: &Self) -> f64 {
+        let full = sim(&self.full, &other.full);
+        let starts = |x: &str, y: &str| {
+            x.contains(' ') && y.strip_prefix(x).is_some_and(|rest| rest.starts_with(' '))
+        };
+        let prefix = if starts(&self.full, &other.full) || starts(&other.full, &self.full) {
+            CANDIDATE
+        } else {
+            0.0
+        };
+        prefix.max(match (&self.short, &other.short) {
+            (Some(x), Some(y)) => full.max(sim(x, y).min(CANDIDATE)),
+            _ => self
+                .all()
+                .flat_map(|x| other.all().map(move |y| sim(x, y)))
+                .fold(0.0, f64::max),
+        })
+    }
+}
+
+fn sim(a: &str, b: &str) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        0.0
+    } else {
+        strsim::normalized_levenshtein(a, b)
+    }
+}
+
+/// Filesystems can't hold `:`, so names carry `_ ` (Shelfmark) or a look-alike instead.
+fn colons(s: &str) -> String {
+    s.replace("_ ", ": ")
+        .replace(['꞉', '∶', '：'], ":")
+        .replace('_', " ")
+}
+
+/// Drops `(…)` and `[…]`: (Unabridged), years, series and numbers of parts.
+fn strip_brackets(s: &str) -> String {
+    let mut depth = 0u32;
+    s.chars()
+        .filter(|c| match c {
+            '(' | '[' => {
+                depth += 1;
+                false
+            }
+            ')' | ']' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect()
+}
+
+/// Lowercase words of letters and digits; apostrophes dropped.
+fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '’'))
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Drops an author's name in front ("Mark Forsyth - The Etymologicon"), (Un)abridged, a
+/// trailing "Book 3" and a leading article.
+fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
+    for a in authors {
+        let reversed: Vec<String> = a.iter().rev().cloned().collect();
+        if !a.is_empty() && w.len() > a.len() && (w.starts_with(a) || w.starts_with(&reversed)) {
+            w.drain(..a.len());
+            break;
+        }
+    }
+    w.retain(|t| t != "unabridged" && t != "abridged");
+    if let [.., marker, n] = w.as_slice()
+        && w.len() > 2
+        && matches!(marker.as_str(), "book" | "volume" | "vol")
+        && n.chars().all(|c| c.is_ascii_digit())
+    {
+        w.truncate(w.len() - 2);
+    }
+    if w.len() > 1 && matches!(w[0].as_str(), "the" | "a" | "an") {
+        w.remove(0);
+    }
+    w.join(" ")
+}
+
+/// Order and initials don't matter: "Isaacson, Walter" is "Walter Isaacson", and
+/// "J.R.R. Tolkien" is "John Ronald Reuel Tolkien". One full word must be shared.
+fn same_author(a: &[String], b: &[String]) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    short.iter().any(|t| t.len() > 1 && long.contains(t))
+        && short.iter().all(|t| {
+            long.iter()
+                .any(|l| l == t || (t.len() == 1 && l.starts_with(t.as_str())))
+        })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Authors {
+    Agree,
+    /// One side has no author, or only a folder name that doesn't agree.
+    Unclear,
+    Differ,
+}
+
+/// An item as the matcher compares it.
+struct Side<'a> {
+    item: &'a Item,
+    title: String,
+    author: String,
+    authors: Vec<Vec<String>>,
+    /// The authors are only the folder's name.
+    weak: bool,
+    titles: Vec<Forms>,
+}
+
+impl<'a> Side<'a> {
+    fn of(item: &'a Item) -> Self {
+        let mut authors = item.meta.authors.clone();
+        let mut weak = false;
+        if authors.is_empty() {
+            // "Walter Isaacson - Leonardo da Vinci (23).mp3"
+            match item.stem().split_once(" - ") {
+                Some((a, _)) => authors.push(a.trim().into()),
+                None => {
+                    authors.push(file_name(parent(&item.key)).into());
+                    weak = true;
+                }
+            }
+            authors.retain(|a| !a.is_empty());
+        }
+        let author_words: Vec<Vec<String>> = authors.iter().map(|a| words(a)).collect();
+        let raw: Vec<&str> = item
+            .meta
+            .title
+            .iter()
+            .map(String::as_str)
+            .chain([item.name_title()])
+            .collect();
+        Self {
+            item,
+            title: display_title(raw[0], &author_words),
+            author: authors.join(", "),
+            titles: raw.iter().map(|t| Forms::of(t, &author_words)).collect(),
+            authors: author_words,
+            weak,
+        }
+    }
+
+    fn authors(&self, other: &Self) -> Authors {
+        if self.authors.is_empty() || other.authors.is_empty() {
+            Authors::Unclear
+        } else if self
+            .authors
+            .iter()
+            .any(|a| other.authors.iter().any(|b| same_author(a, b)))
+        {
+            Authors::Agree
+        } else if self.weak || other.weak {
+            Authors::Unclear
+        } else {
+            Authors::Differ
+        }
+    }
+
+    fn similarity(&self, other: &Self) -> f64 {
+        self.titles
+            .iter()
+            .flat_map(|x| other.titles.iter().map(|y| x.similarity(y)))
+            .fold(0.0, f64::max)
+    }
+
+    /// Copies of one book in one format.
+    fn same_book(&self, other: &Self) -> bool {
+        let ids = &other.item.meta.identifiers;
+        self.item.meta.identifiers.iter().any(|i| ids.contains(i))
+            || (self.authors(other) == Authors::Agree && self.similarity(other) >= CONFIDENT)
+    }
+
+    /// Whether this ebook and that audiobook are one book: `Ok` if surely, `Err(reason)`
+    /// if maybe, with the title similarity to rank candidates.
+    fn pairs_with(&self, a: &Self, same_folder: bool) -> Option<(Result<(), String>, f64)> {
+        let authors = self.authors(a);
+        if authors == Authors::Differ {
+            return None;
+        }
+        let score = self.similarity(a);
+        let slack = if same_folder { SAME_FOLDER } else { 0.0 };
+        if score < CANDIDATE - slack {
+            return None;
+        }
+        let verdict = if score < CONFIDENT - slack {
+            Err(format!("titles differ: “{}” and “{}”", self.title, a.title))
+        } else if authors == Authors::Unclear {
+            let name = |s: &Self| {
+                if s.author.is_empty() {
+                    "unknown".to_string()
+                } else {
+                    format!("“{}”", s.author)
+                }
+            };
+            Err(format!("authors unclear: {} and {}", name(self), name(a)))
+        } else {
+            Ok(())
+        };
+        Some((verdict, score))
+    }
+}
+
+/// The title to show: colons back, and an author's name in front dropped.
+fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
+    let s = colons(raw);
+    match s.split_once(" - ") {
+        Some((a, rest)) if authors.iter().any(|x| same_author(&words(a), x)) => rest.trim().into(),
+        _ => s.trim().into(),
+    }
+}
+
+/// The library's books from the copies on disk and the user's decisions (oldest first).
+/// Decisions naming copies that are gone are ignored. Books with an ebook come first.
+#[must_use]
+pub fn match_books(items: &[Item], decisions: &[Decision]) -> Vec<Book> {
+    let decisions: Vec<&Decision> = decisions
+        .iter()
+        .enumerate()
+        .filter(|(i, d)| !decisions[i + 1..].iter().any(|n| n.replaces(d)))
+        .map(|(_, d)| d)
+        .collect();
+    let sides: Vec<Side> = items.iter().map(Side::of).collect();
+    let splits: HashSet<(&str, &str)> = decisions
+        .iter()
+        .filter_map(|d| match d {
+            Decision::Split { a, b } => Some([(a.as_str(), b.as_str()), (b, a)]),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let apart = |x: usize, y: usize| splits.contains(&(&*items[x].key, &*items[y].key));
+
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, s) in sides.iter().enumerate() {
+        let group = groups.iter_mut().find(|g| {
+            items[g[0]].format == s.item.format
+                && g.iter().any(|&j| sides[j].same_book(s))
+                && g.iter().all(|&j| !apart(i, j))
+        });
+        match group {
+            Some(g) => g.push(i),
+            None => groups.push(vec![i]),
+        }
+    }
+    // The copy in use first; whether the user settled which one to use.
+    let settled: Vec<bool> = groups
+        .iter_mut()
+        .map(|g| {
+            let keep = decisions.iter().rev().find_map(|d| match d {
+                Decision::Keep { keep, over } if g.iter().any(|&i| items[i].key == *keep) => {
+                    Some((keep, over))
+                }
+                _ => None,
+            });
+            g.sort_by(|&x, &y| {
+                let (x, y) = (&items[x], &items[y]);
+                let rank = |i: &Item| {
+                    (
+                        keep.is_some_and(|(k, _)| *k == i.key),
+                        i.is_m4b(),
+                        i.size(),
+                        i.mtime(),
+                    )
+                };
+                rank(y).cmp(&rank(x)).then_with(|| x.key.cmp(&y.key))
+            });
+            g.len() == 1
+                || keep.is_some_and(|(k, over)| {
+                    g.iter()
+                        .all(|&i| items[i].key == *k || over.contains(&items[i].key))
+                })
+        })
+        .collect();
+
+    let group_of = |key: &str| {
+        groups
+            .iter()
+            .position(|g| g.iter().any(|&i| items[i].key == key))
+    };
+    let mut taken = vec![false; groups.len()];
+    // (ebook group, audiobook group, why it needs review)
+    let mut pairs: Vec<(usize, usize, Option<String>)> = Vec::new();
+    for d in decisions.iter().rev() {
+        if let Decision::Pair { ebook, audiobook } = d
+            && let (Some(e), Some(a)) = (group_of(ebook), group_of(audiobook))
+            && !taken[e]
+            && !taken[a]
+            && items[groups[e][0]].format == Format::Ebook
+            && items[groups[a][0]].format == Format::Audiobook
+        {
+            taken[e] = true;
+            taken[a] = true;
+            pairs.push((e, a, None));
+        }
+    }
+    let mut per_folder: HashMap<(&str, Format), usize> = HashMap::new();
+    for i in items {
+        *per_folder.entry((i.dir(), i.format)).or_default() += 1;
+    }
+    let alone_together = |e: &Item, a: &Item| {
+        e.dir() == a.dir()
+            && per_folder[&(e.dir(), Format::Ebook)] == 1
+            && per_folder[&(a.dir(), Format::Audiobook)] == 1
+    };
+    let free = |f: Format| -> Vec<usize> {
+        (0..groups.len())
+            .filter(|&g| !taken[g] && items[groups[g][0]].format == f)
+            .collect()
+    };
+    let mut candidates = Vec::new();
+    for e in free(Format::Ebook) {
+        for a in free(Format::Audiobook) {
+            let (se, sa) = (&sides[groups[e][0]], &sides[groups[a][0]]);
+            let split = groups[e]
+                .iter()
+                .any(|&x| groups[a].iter().any(|&y| apart(x, y)));
+            if !split
+                && let Some((verdict, score)) = se.pairs_with(sa, alone_together(se.item, sa.item))
+            {
+                candidates.push((verdict.err(), score, e, a));
+            }
+        }
+    }
+    candidates.sort_by(|x, y| {
+        (x.0.is_some().cmp(&y.0.is_some()))
+            .then(y.1.total_cmp(&x.1))
+            .then((x.2, x.3).cmp(&(y.2, y.3)))
+    });
+    for (reason, _, e, a) in candidates {
+        if !taken[e] && !taken[a] {
+            taken[e] = true;
+            taken[a] = true;
+            pairs.push((e, a, reason));
+        }
+    }
+
+    let book = |e: Option<usize>, a: Option<usize>, reason: Option<String>| {
+        let mut reasons: Vec<String> = reason.into_iter().collect();
+        let mut sources = Vec::new();
+        let mut keys = Vec::new();
+        for g in [e, a].into_iter().flatten() {
+            let format = items[groups[g][0]].format;
+            if !settled[g] {
+                let name = if format == Format::Ebook {
+                    "ebook"
+                } else {
+                    "audiobook"
+                };
+                reasons.push(format!("{} copies of the {name}", groups[g].len()));
+            }
+            for (n, &i) in groups[g].iter().enumerate() {
+                sources.push(Source {
+                    key: items[i].key.clone(),
+                    format,
+                    title: sides[i].title.clone(),
+                    author: sides[i].author.clone(),
+                    in_use: n == 0,
+                });
+                keys.extend(items[i].files.iter().map(|f| f.path.clone()));
+            }
+        }
+        let files =
+            |g: Option<usize>| g.map_or_else(Vec::new, |g| items[groups[g][0]].files.clone());
+        let main = &sides[groups[e.or(a).expect("a book has a format")][0]];
+        Book {
+            title: main.title.clone(),
+            author: main.author.clone(),
+            ebook: files(e),
+            audiobook: files(a),
+            keys,
+            matched: Match {
+                state: if reasons.is_empty() {
+                    MatchState::Confident
+                } else {
+                    MatchState::NeedsReview
+                },
+                reasons,
+                sources,
+            },
+        }
+    };
+    let mut books: Vec<Book> = pairs
+        .into_iter()
+        .map(|(e, a, reason)| book(Some(e), Some(a), reason))
+        .collect();
+    for (g, group) in groups.iter().enumerate() {
+        if !taken[g] {
+            let ebook = items[group[0]].format == Format::Ebook;
+            books.push(if ebook {
+                book(Some(g), None, None)
+            } else {
+                book(None, Some(g), None)
+            });
+        }
+    }
+    books.sort_by(|x, y| {
+        (x.ebook.is_empty(), &x.title, &x.keys).cmp(&(y.ebook.is_empty(), &y.title, &y.keys))
+    });
+    books
+}
+
+#[cfg(test)]
+mod tests;

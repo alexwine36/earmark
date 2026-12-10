@@ -37,12 +37,9 @@ export interface DataClient {
 /** The one-line status shown on a library row (ux.md), with its dot color. */
 export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
   {
-    wanted: { text: "Wanted", dot: "bg-muted-foreground" },
-    ebookMissing: { text: "Waiting for the ebook", dot: "bg-sync-guessed" },
-    audiobookMissing: {
-      text: "Waiting for the audiobook",
-      dot: "bg-sync-guessed",
-    },
+    // One format is a complete book, not a book missing the other (ux.md).
+    ebookOnly: { text: "Ebook", dot: "bg-success" },
+    audiobookOnly: { text: "Audiobook", dot: "bg-success" },
     imported: { text: "Imported", dot: "bg-success" },
     queued: { text: "Readable · queued for sync", dot: "bg-sync-guessed" },
     // The row appends the sync percentage: "Readable · sync 41%".

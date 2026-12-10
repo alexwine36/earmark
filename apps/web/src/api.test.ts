@@ -11,9 +11,9 @@ function serve(res: Response) {
 }
 
 test("httpClient returns the server's library", async () => {
-  serve(Response.json([{ id: "hc:1", status: "wanted" }]));
+  serve(Response.json([{ id: "1", status: "ebookOnly" }]));
   expect(await httpClient.listBooks()).toEqual([
-    { id: "hc:1", status: "wanted" },
+    { id: "1", status: "ebookOnly" },
   ] as never);
 });
 

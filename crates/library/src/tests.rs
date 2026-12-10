@@ -1,0 +1,545 @@
+use super::*;
+
+/// (path, size) of the files on disk.
+type Files<'a> = &'a [(&'a str, u64)];
+/// (key, title, authors separated by `;`) of the copies that have metadata.
+type Metas<'a> = &'a [(&'a str, &'a str, &'a str)];
+/// (name, files, metadata, decisions, the books it makes as `summary` shows them)
+type Case<'a> = (&'a str, Files<'a>, Metas<'a>, Vec<Decision>, Vec<String>);
+
+fn scan(files: Files, metas: Metas) -> Vec<Item> {
+    let files = files
+        .iter()
+        .map(|&(path, size)| File {
+            path: path.into(),
+            size,
+            mtime: 0,
+        })
+        .collect();
+    let mut items = items(files);
+    for &(key, title, authors) in metas {
+        let item = items
+            .iter_mut()
+            .find(|i| i.key == key)
+            .unwrap_or_else(|| panic!("no copy {key}"));
+        item.meta.title = Some(title.into());
+        item.meta.authors = authors
+            .split(';')
+            .filter(|a| !a.is_empty())
+            .map(String::from)
+            .collect();
+    }
+    items
+}
+
+/// `title | author | e:<ebook in use> | a:<audiobook in use> | reasons | +unused copies`
+fn summary(b: &Book) -> String {
+    let used = |f| {
+        b.matched
+            .sources
+            .iter()
+            .find(|s| s.in_use && s.format == f)
+            .map_or("-", |s| s.key.as_str())
+    };
+    let unused: Vec<&str> = b
+        .matched
+        .sources
+        .iter()
+        .filter(|s| !s.in_use)
+        .map(|s| s.key.as_str())
+        .collect();
+    assert_eq!(
+        b.matched.state == MatchState::NeedsReview,
+        !b.matched.reasons.is_empty()
+    );
+    let mut s = format!(
+        "{} | {} | e:{} | a:{} | {}",
+        b.title,
+        b.author,
+        used(Format::Ebook),
+        used(Format::Audiobook),
+        b.matched.reasons.join("; ")
+    );
+    if !unused.is_empty() {
+        s += &format!(" | +{}", unused.join(" +"));
+    }
+    s
+}
+
+const FORSYTH_AUDIO: &str =
+    "/b/audiobooks/Mark Forsyth/Mark Forsyth/The Etymologicon/Mark Forsyth - The Etymologicon.m4b";
+const FORSYTH_EBOOK: &str = "/b/ebooks/Mark Forsyth/Mark Forsyth/The Elements of Eloquence How to Turn the Perfect English Phrase/Mark Forsyth - The Elements of Eloquence How to Turn the Perfect English Phrase.epub";
+const FRANKLIN_LOOSE: &str =
+    "/b/audiobooks/Walter Isaacson/Benjamin Franklin_ An American Life.m4b";
+const FRANKLIN_NESTED: &str = "/b/audiobooks/Walter Isaacson/Walter Isaacson/Benjamin Franklin An American Life/Walter Isaacson - Benjamin Franklin An American Life.m4b";
+const FRANKLIN_EBOOK: &str = "/b/ebooks/Walter Isaacson/Benjamin Franklin_ An American Life.epub";
+const LEONARDO_AUDIO: &str = "/b/audiobooks/Walter Isaacson/Walter Isaacson/Leonardo da Vinci";
+const LEONARDO_EBOOK: &str = "/b/ebooks/Walter Isaacson/Walter Isaacson/Leonardo da Vinci/Walter Isaacson - Leonardo da Vinci.epub";
+
+/// The user's NAS as Shelfmark lays it out: doubled author folders, loose files beside
+/// folders, `_` for `:`, a duplicate audiobook, and two books by one author.
+const NAS: Files = &[
+    (FORSYTH_AUDIO, 100),
+    (FRANKLIN_LOOSE, 200),
+    (FRANKLIN_NESTED, 300),
+    (
+        "/b/audiobooks/Walter Isaacson/Walter Isaacson/Leonardo da Vinci/Walter Isaacson - Leonardo da Vinci (1).mp3",
+        10,
+    ),
+    (
+        "/b/audiobooks/Walter Isaacson/Walter Isaacson/Leonardo da Vinci/Walter Isaacson - Leonardo da Vinci (2).mp3",
+        10,
+    ),
+    (
+        "/b/audiobooks/Walter Isaacson/Walter Isaacson/Leonardo da Vinci/cover.jpg",
+        1,
+    ),
+    (FORSYTH_EBOOK, 1),
+    (FRANKLIN_EBOOK, 1),
+    (LEONARDO_EBOOK, 1),
+];
+
+const UNRULY: Files = &[
+    ("/s/unruly/David-Mitchell-Unruly.epub", 1),
+    ("/s/unruly/David Mitchell - Unruly.mp3", 1),
+];
+const UNRULY_META: Metas = &[
+    (
+        "/s/unruly/David-Mitchell-Unruly.epub",
+        "Unruly",
+        "David Mitchell",
+    ),
+    (
+        "/s/unruly",
+        "Unruly꞉ The Ridiculous History of England's Kings and Queens",
+        "David Mitchell",
+    ),
+];
+
+const CODE_BREAKER: Files = &[("/e/code.epub", 1), ("/a/codebreakers.m4b", 1)];
+const CODE_BREAKER_META: Metas = &[
+    ("/e/code.epub", "The Code Breaker", "Walter Isaacson"),
+    ("/a/codebreakers.m4b", "The Codebreakers", "Walter Isaacson"),
+];
+
+fn split(a: &str, b: &str) -> Decision {
+    Decision::Split {
+        a: a.into(),
+        b: b.into(),
+    }
+}
+
+fn pair(e: &str, a: &str) -> Decision {
+    Decision::Pair {
+        ebook: e.into(),
+        audiobook: a.into(),
+    }
+}
+
+fn keep(k: &str, over: &[&str]) -> Decision {
+    Decision::Keep {
+        keep: k.into(),
+        over: over.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+#[test]
+fn matches_every_case() {
+    let cases: Vec<Case> = vec![
+        (
+            "the NAS, names only: duplicates grouped, Etymologicon and Eloquence kept apart",
+            NAS,
+            &[],
+            vec![],
+            vec![
+                format!(
+                    "Benjamin Franklin: An American Life | Walter Isaacson | e:{FRANKLIN_EBOOK} | a:{FRANKLIN_NESTED} | 2 copies of the audiobook | +{FRANKLIN_LOOSE}"
+                ),
+                format!(
+                    "Leonardo da Vinci | Walter Isaacson | e:{LEONARDO_EBOOK} | a:{LEONARDO_AUDIO} | "
+                ),
+                format!(
+                    "The Elements of Eloquence How to Turn the Perfect English Phrase | Mark Forsyth | e:{FORSYTH_EBOOK} | a:- | "
+                ),
+                format!("The Etymologicon | Mark Forsyth | e:- | a:{FORSYTH_AUDIO} | "),
+            ],
+        ),
+        (
+            "the NAS with tags: an M4B beats a bigger MP3 copy, then size",
+            &[
+                (FRANKLIN_LOOSE, 200),
+                (FRANKLIN_NESTED, 300),
+                ("/b/audiobooks/Franklin/part 1.mp3", 900),
+                (FRANKLIN_EBOOK, 1),
+            ],
+            &[
+                (FRANKLIN_EBOOK, "Benjamin Franklin: An American Life", "Walter Isaacson"),
+                (FRANKLIN_LOOSE, "Benjamin Franklin (Unabridged)", "Walter Isaacson"),
+                (FRANKLIN_NESTED, "Benjamin Franklin: An American Life", "Isaacson, Walter"),
+                ("/b/audiobooks/Franklin", "Benjamin Franklin: An American Life (2003)", "Walter Isaacson"),
+            ],
+            vec![],
+            vec![format!(
+                "Benjamin Franklin: An American Life | Walter Isaacson | e:{FRANKLIN_EBOOK} | a:{FRANKLIN_NESTED} | 3 copies of the audiobook | +{FRANKLIN_LOOSE} +/b/audiobooks/Franklin"
+            )],
+        ),
+        (
+            "ebook and audio alone in one folder, subtitle only on the audio",
+            UNRULY,
+            UNRULY_META,
+            vec![],
+            vec!["Unruly | David Mitchell | e:/s/unruly/David-Mitchell-Unruly.epub | a:/s/unruly | ".into()],
+        ),
+        (
+            "a subtitle run on in a folder name pairs with the OPF's colon",
+            &[
+                ("/b/e/eloquence.epub", 1),
+                ("/b/a/Mark Forsyth/The Elements of Eloquence How to Turn the Perfect English Phrase/01.mp3", 1),
+                ("/b/a/Mark Forsyth/The Elements of Eloquence How to Turn the Perfect English Phrase/02.mp3", 1),
+            ],
+            &[(
+                "/b/e/eloquence.epub",
+                "The Elements of Eloquence: How to Turn the Perfect English Phrase",
+                "Mark Forsyth",
+            )],
+            vec![],
+            vec![
+                "The Elements of Eloquence: How to Turn the Perfect English Phrase | Mark Forsyth | e:/b/e/eloquence.epub | a:/b/a/Mark Forsyth/The Elements of Eloquence How to Turn the Perfect English Phrase | ".into(),
+            ],
+        ),
+        (
+            "an OPF without the subtitle only makes a candidate",
+            &[("/b/e/1.epub", 1), ("/b/a/2.m4b", 1)],
+            &[
+                ("/b/e/1.epub", "The Elements of Eloquence", "Mark Forsyth"),
+                (
+                    "/b/a/2.m4b",
+                    "The Elements of Eloquence How to Turn the Perfect English Phrase",
+                    "Mark Forsyth",
+                ),
+            ],
+            vec![],
+            vec![
+                "The Elements of Eloquence | Mark Forsyth | e:/b/e/1.epub | a:/b/a/2.m4b | titles differ: “The Elements of Eloquence” and “The Elements of Eloquence How to Turn the Perfect English Phrase”".into(),
+            ],
+        ),
+        (
+            "close titles need review",
+            CODE_BREAKER,
+            CODE_BREAKER_META,
+            vec![],
+            vec![
+                "The Code Breaker | Walter Isaacson | e:/e/code.epub | a:/a/codebreakers.m4b | titles differ: “The Code Breaker” and “The Codebreakers”".into(),
+            ],
+        ),
+        (
+            "close titles alone in one folder pair",
+            &[("/x/code.epub", 1), ("/x/codebreakers.m4b", 1)],
+            &[
+                ("/x/code.epub", "The Code Breaker", "Walter Isaacson"),
+                ("/x/codebreakers.m4b", "The Codebreakers", "Walter Isaacson"),
+            ],
+            vec![],
+            vec!["The Code Breaker | Walter Isaacson | e:/x/code.epub | a:/x/codebreakers.m4b | ".into()],
+        ),
+        (
+            "different subtitles need review",
+            &[("/e/brief.epub", 1), ("/a/graphic.m4b", 1)],
+            &[
+                ("/e/brief.epub", "Sapiens: A Brief History of Humankind", "Yuval Noah Harari"),
+                ("/a/graphic.m4b", "Sapiens: A Graphic History", "Yuval Noah Harari"),
+            ],
+            vec![],
+            vec![
+                "Sapiens: A Brief History of Humankind | Yuval Noah Harari | e:/e/brief.epub | a:/a/graphic.m4b | titles differ: “Sapiens: A Brief History of Humankind” and “Sapiens: A Graphic History”".into(),
+            ],
+        ),
+        (
+            "same title, different authors: two books",
+            &[("/e/3.epub", 1), ("/a/4.m4b", 1)],
+            &[("/e/3.epub", "Mythos", "Stephen Fry"), ("/a/4.m4b", "Mythos", "Someone Else")],
+            vec![],
+            vec![
+                "Mythos | Stephen Fry | e:/e/3.epub | a:- | ".into(),
+                "Mythos | Someone Else | e:- | a:/a/4.m4b | ".into(),
+            ],
+        ),
+        (
+            "an unknown author only makes a candidate",
+            &[("/lib/Mythos.epub", 1), ("/a/4.m4b", 1)],
+            &[("/a/4.m4b", "Mythos (Unabridged)", "Stephen Fry")],
+            vec![],
+            vec![
+                "Mythos | lib | e:/lib/Mythos.epub | a:/a/4.m4b | authors unclear: “lib” and “Stephen Fry”".into(),
+            ],
+        ),
+        (
+            "author order and initials, articles, (Unabridged), years and series",
+            &[("/e/1.epub", 1), ("/a/2.m4b", 1)],
+            &[
+                ("/e/1.epub", "The Hobbit", "Tolkien, J. R. R."),
+                ("/a/2.m4b", "Hobbit (Middle-earth #1) [2012], Book 1", "J.R.R. Tolkien"),
+            ],
+            vec![],
+            vec!["The Hobbit | Tolkien, J. R. R. | e:/e/1.epub | a:/a/2.m4b | ".into()],
+        ),
+        (
+            "a split wins over a sure pairing",
+            UNRULY,
+            UNRULY_META,
+            vec![split("/s/unruly/David-Mitchell-Unruly.epub", "/s/unruly")],
+            vec![
+                "Unruly | David Mitchell | e:/s/unruly/David-Mitchell-Unruly.epub | a:- | ".into(),
+                "Unruly: The Ridiculous History of England's Kings and Queens | David Mitchell | e:- | a:/s/unruly | ".into(),
+            ],
+        ),
+        (
+            "a pairing wins over no match",
+            NAS,
+            &[],
+            vec![pair(FORSYTH_EBOOK, FORSYTH_AUDIO)],
+            vec![
+                format!(
+                    "Benjamin Franklin: An American Life | Walter Isaacson | e:{FRANKLIN_EBOOK} | a:{FRANKLIN_NESTED} | 2 copies of the audiobook | +{FRANKLIN_LOOSE}"
+                ),
+                format!(
+                    "Leonardo da Vinci | Walter Isaacson | e:{LEONARDO_EBOOK} | a:{LEONARDO_AUDIO} | "
+                ),
+                format!(
+                    "The Elements of Eloquence How to Turn the Perfect English Phrase | Mark Forsyth | e:{FORSYTH_EBOOK} | a:{FORSYTH_AUDIO} | "
+                ),
+            ],
+        ),
+        (
+            "a confirmed candidate is sure",
+            CODE_BREAKER,
+            CODE_BREAKER_META,
+            vec![pair("/e/code.epub", "/a/codebreakers.m4b")],
+            vec!["The Code Breaker | Walter Isaacson | e:/e/code.epub | a:/a/codebreakers.m4b | ".into()],
+        ),
+        (
+            "the newest decision about two copies wins",
+            CODE_BREAKER,
+            CODE_BREAKER_META,
+            vec![
+                pair("/e/code.epub", "/a/codebreakers.m4b"),
+                split("/a/codebreakers.m4b", "/e/code.epub"),
+            ],
+            vec![
+                "The Code Breaker | Walter Isaacson | e:/e/code.epub | a:- | ".into(),
+                "The Codebreakers | Walter Isaacson | e:- | a:/a/codebreakers.m4b | ".into(),
+            ],
+        ),
+        (
+            "the chosen copy is used and settles the duplicates",
+            &[(FRANKLIN_LOOSE, 200), (FRANKLIN_NESTED, 300)],
+            &[],
+            vec![keep(FRANKLIN_LOOSE, &[FRANKLIN_NESTED])],
+            vec![format!(
+                "Benjamin Franklin: An American Life | Walter Isaacson | e:- | a:{FRANKLIN_LOOSE} |  | +{FRANKLIN_NESTED}"
+            )],
+        ),
+        (
+            "a copy the user didn't see makes it need review again",
+            &[(FRANKLIN_LOOSE, 200), (FRANKLIN_NESTED, 300), ("/b/Walter Isaacson - Benjamin Franklin An American Life.m4b", 1)],
+            &[],
+            vec![keep(FRANKLIN_LOOSE, &[FRANKLIN_NESTED])],
+            vec![format!(
+                "Benjamin Franklin: An American Life | Walter Isaacson | e:- | a:{FRANKLIN_LOOSE} | 3 copies of the audiobook | +{FRANKLIN_NESTED} +/b/Walter Isaacson - Benjamin Franklin An American Life.m4b"
+            )],
+        ),
+        (
+            "a copy split off is its own book",
+            &[(FRANKLIN_LOOSE, 200), (FRANKLIN_NESTED, 300)],
+            &[],
+            vec![split(FRANKLIN_NESTED, FRANKLIN_LOOSE)],
+            vec![
+                format!("Benjamin Franklin An American Life | Walter Isaacson | e:- | a:{FRANKLIN_NESTED} | "),
+                format!("Benjamin Franklin: An American Life | Walter Isaacson | e:- | a:{FRANKLIN_LOOSE} | "),
+            ],
+        ),
+        (
+            "decisions about copies that are gone change nothing",
+            UNRULY,
+            UNRULY_META,
+            vec![pair("/gone.epub", "/s/unruly"), split("/s/unruly", "/gone.m4b")],
+            vec!["Unruly | David Mitchell | e:/s/unruly/David-Mitchell-Unruly.epub | a:/s/unruly | ".into()],
+        ),
+    ];
+    for (name, files, metas, decisions, want) in cases {
+        let got: Vec<String> = match_books(&scan(files, metas), &decisions)
+            .iter()
+            .map(summary)
+            .collect();
+        assert_eq!(got, want, "{name}");
+    }
+}
+
+#[test]
+fn ebooks_sharing_an_identifier_are_copies() {
+    let mut found = scan(
+        &[("/e/1.epub", 1), ("/e/2.epub", 2)],
+        &[
+            ("/e/1.epub", "Unruly", "David Mitchell"),
+            ("/e/2.epub", "Kings and Queens", "D. Mitchell"),
+        ],
+    );
+    for i in &mut found {
+        i.meta.identifiers = vec!["9781405953207".into()];
+    }
+    let got: Vec<String> = match_books(&found, &[]).iter().map(summary).collect();
+    assert_eq!(
+        got,
+        ["Kings and Queens | D. Mitchell | e:/e/2.epub | a:- | 2 copies of the ebook | +/e/1.epub"]
+    );
+}
+
+#[test]
+fn books_carry_the_files_in_use_and_every_file_as_keys() {
+    let books = match_books(&scan(NAS, &[]), &[]);
+    let franklin = &books[0];
+    assert_eq!(franklin.ebook[0].path, FRANKLIN_EBOOK);
+    assert_eq!(franklin.audiobook[0].path, FRANKLIN_NESTED);
+    assert_eq!(franklin.keys.len(), 3, "the unused copy's file too");
+    let parts: Vec<&str> = books[1].audiobook.iter().map(|f| f.path.as_str()).collect();
+    assert!(parts[0].ends_with("(1).mp3") && parts[1].ends_with("(2).mp3"));
+}
+
+#[test]
+fn items_group_audio_folders_in_play_order() {
+    let found = scan(
+        &[
+            ("/a/b (10).mp3", 1),
+            ("/a/b (2).MP3", 1),
+            ("/a/x.m4b", 1),
+            ("/a/y.m4b", 1),
+            ("/a/c.epub", 1),
+            ("/a/notes.txt", 1),
+        ],
+        &[],
+    );
+    let got: Vec<(&str, Format, usize)> = found
+        .iter()
+        .map(|i| (i.key.as_str(), i.format, i.files.len()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("/a", Format::Audiobook, 2),
+            ("/a/c.epub", Format::Ebook, 1),
+            ("/a/x.m4b", Format::Audiobook, 1),
+            ("/a/y.m4b", Format::Audiobook, 1),
+        ]
+    );
+    assert_eq!(found[0].files[0].path, "/a/b (2).MP3");
+}
+
+#[test]
+fn normalizes_titles() {
+    let authors = vec![words("Mark Forsyth")];
+    let cases = [
+        ("Mark Forsyth - The Etymologicon", "etymologicon", None),
+        ("Forsyth Mark - The Etymologicon", "etymologicon", None),
+        (
+            "Benjamin Franklin_ An American Life",
+            "benjamin franklin an american life",
+            Some("benjamin franklin"),
+        ),
+        ("snake_case_name", "snake case name", None),
+        ("Unruly꞉ A History", "unruly a history", Some("unruly")),
+        ("A Short History (Unabridged) [2017]", "short history", None),
+        ("Dune, Book 1", "dune", None),
+        ("Don't Panic (Series #3)", "dont panic", None),
+    ];
+    for (raw, full, short) in cases {
+        let f = Forms::of(raw, &authors);
+        assert_eq!(
+            (f.full.as_str(), f.short.as_deref()),
+            (full, short),
+            "{raw}"
+        );
+    }
+}
+
+#[test]
+fn authors_agree_across_order_and_initials() {
+    let agree = |a: &str, b: &str| same_author(&words(a), &words(b));
+    assert!(agree("Isaacson, Walter", "Walter Isaacson"));
+    assert!(agree("J.R.R. Tolkien", "John Ronald Reuel Tolkien"));
+    assert!(agree("Tolkien, J. R. R.", "J.R.R. Tolkien"));
+    assert!(!agree("Stephen Fry", "Stephen King"));
+    assert!(!agree("J. Smith", "K. Smith"));
+}
+
+#[test]
+fn reads_tags() {
+    let tags = |kv: &[(&str, &str)]| {
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect::<HashMap<_, _>>()
+    };
+    let m = Meta::from_tags(&tags(&[
+        ("title", "Chapter 1"),
+        ("album", "Good Omens"),
+        ("artist", "Terry Pratchett & Neil Gaiman"),
+    ]));
+    assert_eq!(m.title.as_deref(), Some("Good Omens"));
+    assert_eq!(m.authors, ["Terry Pratchett", "Neil Gaiman"]);
+    let m = Meta::from_tags(&tags(&[("title", "Unruly"), ("album", "")]));
+    assert_eq!((m.title.as_deref(), m.authors.len()), (Some("Unruly"), 0));
+}
+
+fn source(key: &str, format: Format, in_use: bool) -> Source {
+    Source {
+        key: key.into(),
+        format,
+        title: String::new(),
+        author: String::new(),
+        in_use,
+    }
+}
+
+#[test]
+fn review_actions_become_decisions() {
+    let (e, a, dup) = ("/e.epub", "/a.m4b", "/dup.m4b");
+    let m = Match {
+        state: MatchState::NeedsReview,
+        reasons: vec![],
+        sources: vec![
+            source(e, Format::Ebook, true),
+            source(a, Format::Audiobook, true),
+            source(dup, Format::Audiobook, false),
+        ],
+    };
+    assert_eq!(Decision::confirm(&m), [pair(e, a), keep(a, &[dup])]);
+    assert_eq!(Decision::split(&m, a), Some(split(e, a)));
+    assert_eq!(Decision::split(&m, e), Some(split(a, e)));
+    assert_eq!(Decision::split(&m, dup), Some(split(a, dup)));
+    assert_eq!(Decision::split(&m, "/nope"), None);
+    assert_eq!(Decision::choose(&m, dup), Some(keep(dup, &[a])));
+    assert_eq!(Decision::choose(&m, e), None, "no other ebook copy");
+
+    let single = |s| Match {
+        sources: vec![s],
+        ..Match::default()
+    };
+    let (eb, au) = (
+        single(source(e, Format::Ebook, true)),
+        single(source(a, Format::Audiobook, true)),
+    );
+    assert_eq!(Decision::pair(&au, &eb), Some(pair(e, a)));
+    assert_eq!(Decision::pair(&eb, &eb), None);
+    assert_eq!(Decision::pair(&m, &eb), None, "already has both formats");
+    assert_eq!(Decision::split(&eb, e), None);
+}
+
+#[test]
+fn decisions_replace_older_ones_about_the_same_copies() {
+    assert!(split("/a", "/e").replaces(&pair("/e", "/a")));
+    assert!(!split("/a", "/x").replaces(&pair("/e", "/a")));
+    assert!(keep("/a", &["/b"]).replaces(&keep("/b", &["/a"])));
+    assert!(!keep("/a", &["/b"]).replaces(&pair("/e", "/a")));
+    let present: HashSet<&str> = ["/a", "/b"].into();
+    assert!(keep("/a", &["/b"]).is_live(&present));
+    assert!(!pair("/e", "/a").is_live(&present));
+}
