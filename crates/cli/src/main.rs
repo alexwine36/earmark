@@ -1,12 +1,11 @@
 use anyhow::{Result, bail};
 use audio::Timeline;
 use clap::{Args, Parser, Subcommand};
-use engine::{ChunkResult, Engine};
-use index::Index;
-use resolver::{Params, Policy, Resolution, Sample, State};
+use engine::Engine;
+use pipeline::{CachedBook, ChunkResult, Outcome};
+use resolver::{BlockMap, Params, Policy, Resolution, Sample, State};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use text::Book;
 
 #[derive(Parser)]
 #[command(
@@ -63,13 +62,12 @@ struct Common {
 }
 
 struct Ctx {
-    book: Book,
-    index: Index,
+    book: CachedBook,
     tl: Timeline,
     params: Params,
+    /// Its `chunk_ms` is the chunk length for every command.
+    policy: Policy,
     verbose: bool,
-    chunk_ms: u64,
-    language: String,
 }
 
 /// Wall-clock per stage, printed at the end.
@@ -102,17 +100,13 @@ fn main() -> Result<()> {
             out,
         } => {
             let mut clock = Clock::default();
-            let ctx = setup(&common, &mut clock)?;
+            let mut ctx = setup(&common, &mut clock)?;
+            ctx.policy.spacing_ms = spacing_secs * 1000;
+            ctx.policy.budget = budget;
             let mut eng = clock.time("engine load", || {
-                engine::load(&engine, &common.model, &ctx.language)
+                engine::load(&engine, &common.model, ctx.book.book.language())
             })?;
-            let policy = Policy {
-                spacing_ms: spacing_secs * 1000,
-                chunk_ms: ctx.chunk_ms,
-                budget,
-                ..Policy::default()
-            };
-            sync(&ctx, eng.as_mut(), &policy, validate, &out, &mut clock)?;
+            sync(&ctx, eng.as_mut(), validate, &out, &mut clock)?;
             println!("\nwall time per stage:");
             for (s, d) in &clock.0 {
                 println!("  {s:<16} {:>8.1} s", d.as_secs_f64());
@@ -128,16 +122,17 @@ fn main() -> Result<()> {
 }
 
 fn setup(c: &Common, clock: &mut Clock) -> Result<Ctx> {
-    let book = clock.time("read epub", || text::read_epub(&c.epub))?;
-    let index = clock.time("build index", || Index::from_book(&book));
+    let book = clock.time("read epub", || CachedBook::read(&c.epub.to_string_lossy()))?;
+    let (index, book_text) = (&book.index, &book.book);
     let mut files = c.audio.clone();
     audio::sort_numeric(&mut files);
     let tl = clock.time("probe audio", || Timeline::open(files))?;
     println!(
         "book: {} spine items, {} blocks ({} images), {} normalized chars; audio: {} files, {:.2} h",
-        book.spine.len(),
-        book.blocks.len(),
-        book.blocks
+        book_text.spine.len(),
+        book_text.blocks.len(),
+        book_text
+            .blocks
             .iter()
             .filter(|b| b.kind != text::Kind::Text)
             .count(),
@@ -145,15 +140,15 @@ fn setup(c: &Common, clock: &mut Clock) -> Result<Ctx> {
         tl.files.len(),
         tl.total_ms() as f64 / 3.6e6
     );
-    let language = book.language.clone().unwrap_or_else(|| "en".into());
     Ok(Ctx {
         book,
-        index,
         tl,
         params: Params::default(),
+        policy: Policy {
+            chunk_ms: c.chunk_secs * 1000,
+            ..Policy::default()
+        },
         verbose: c.verbose,
-        chunk_ms: c.chunk_secs * 1000,
-        language,
     })
 }
 
@@ -166,7 +161,7 @@ fn sample(
     clock: &mut Clock,
 ) -> Result<Option<ChunkResult>> {
     let t = Instant::now();
-    let r = engine::run_chunk(eng, &ctx.tl, &ctx.index, at_ms, len_ms)?;
+    let r = pipeline::run_chunk(eng, &ctx.tl, &ctx.book.index, at_ms, len_ms)?;
     let Some(r) = r else {
         clock.add("decode", t.elapsed());
         return Ok(None);
@@ -190,7 +185,6 @@ fn sample(
 fn sync(
     ctx: &Ctx,
     eng: &mut dyn Engine,
-    policy: &Policy,
     n_validate: usize,
     out: &PathBuf,
     clock: &mut Clock,
@@ -199,29 +193,33 @@ fn sync(
     let mut samples: Vec<Sample> = Vec::new();
     let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
     let mut transcribed_ms = 0u64;
-    let mut queue = policy.first_pass(total);
+    let mut queue = ctx.policy.first_pass(total);
     let mut rounds = 0;
-    let res = loop {
+    let round = loop {
         for at in queue.drain(..) {
             sampled_at.push(at);
-            if let Some(t) = sample(ctx, eng, at, ctx.chunk_ms, clock)? {
+            if let Some(t) = sample(ctx, eng, at, ctx.policy.chunk_ms, clock)? {
                 transcribed_ms += t.dur_ms;
-                samples.push(Sample {
-                    time_ms: t.start_ms,
-                    offset: t.hit.map(|h| h.offset),
-                    score: t.hit.map_or(0.0, |h| h.score),
-                });
+                samples.push(Sample::from(&t));
             }
         }
-        let res = clock.time("resolve", || {
-            resolver::resolve(&samples, ctx.index.block_starts(), &ctx.params)
+        let mut round = clock.time("resolve", || {
+            pipeline::round(
+                &ctx.book,
+                &ctx.policy,
+                &ctx.params,
+                &samples,
+                &sampled_at,
+                total,
+            )
         });
-        queue = policy.refine(&res, &sampled_at, total);
-        if queue.is_empty() {
-            break res;
+        match &mut round.outcome {
+            Outcome::More(next) => queue = std::mem::take(next),
+            Outcome::Ready | Outcome::NoMatch => break round,
         }
         rounds += 1;
     };
+    let res = &round.resolution;
 
     let count = |s: State| res.states.iter().filter(|&&x| x == s).count();
     let matched = samples
@@ -251,16 +249,15 @@ fn sync(
         "blocks: {} total, {anch} anchored, {gues} guessed, {unres} unresolved",
         res.states.len()
     );
-    report_edges(ctx, &res, total);
+    report_edges(ctx, res, total);
 
     let mut validation = serde_json::Value::Null;
     if n_validate > 0 {
         // Its decode/transcribe time lands in those stages; the clock is shared.
-        validation = validate(ctx, eng, &res, &sampled_at, n_validate, clock)?;
+        validation = validate(ctx, eng, res, &sampled_at, n_validate, clock)?;
     }
     write_map(
-        ctx,
-        &res,
+        &round.map,
         out,
         serde_json::json!({
             "engine": eng.name(),
@@ -280,9 +277,10 @@ fn report_edges(ctx: &Ctx, res: &Resolution, total: u64) {
         println!("no anchors at all: wrong book, or the engine produced nothing usable");
         return;
     };
-    let fb = ctx.index.block_at(first.1);
-    let lb = ctx.index.block_at(last.1);
-    let spine = |b: usize| ctx.book.blocks.get(b).map_or(0, |b| b.id.spine);
+    let (index, blocks) = (&ctx.book.index, &ctx.book.book.blocks);
+    let fb = index.block_at(first.1);
+    let lb = index.block_at(last.1);
+    let spine = |b: usize| blocks.get(b).map_or(0, |b| b.id.spine);
     println!(
         "front: first anchor at {} in block {fb} (spine {}); {fb} blocks before it",
         fmt_ms(first.0),
@@ -292,7 +290,7 @@ fn report_edges(ctx: &Ctx, res: &Resolution, total: u64) {
         "back: last anchor at {} in block {lb} (spine {}); {} blocks and {} of audio after it",
         fmt_ms(last.0),
         spine(lb),
-        ctx.book.blocks.len() - 1 - lb,
+        blocks.len() - 1 - lb,
         fmt_ms(total - last.0)
     );
     let mid_unresolved = (fb..=lb)
@@ -325,7 +323,7 @@ fn validate(
         let t = rng % total.saturating_sub(len_ms).max(1);
         if sampled_at
             .iter()
-            .all(|&s| s.abs_diff(t) > ctx.chunk_ms + 10_000)
+            .all(|&s| s.abs_diff(t) > ctx.policy.chunk_ms + 10_000)
         {
             picks.push(t);
         }
@@ -346,7 +344,7 @@ fn validate(
         let start = tr.start_ms;
         let end = start + tr.dur_ms;
         let hit = tr.hit.filter(|h| h.score >= ctx.params.min_score);
-        let block = |t| res.time_to_char(t).map(|o| ctx.index.block_at(o));
+        let block = |t| res.time_to_char(t).map(|o| ctx.book.index.block_at(o));
         let pred = (block(start), block(end));
         let snippet: String = tr.text.chars().take(60).collect();
         let verdict = match (hit, pred) {
@@ -394,9 +392,7 @@ fn validate(
     }))
 }
 
-fn write_map(ctx: &Ctx, res: &Resolution, out: &PathBuf, summary: serde_json::Value) -> Result<()> {
-    let ids = ctx.book.blocks.iter().map(|b| b.id.to_string());
-    let map = res.block_map(ids, ctx.index.block_starts());
+fn write_map(map: &BlockMap, out: &PathBuf, summary: serde_json::Value) -> Result<()> {
     let doc = serde_json::json!({ "summary": summary, "map": map });
     std::fs::write(out, serde_json::to_string_pretty(&doc)?)?;
     Ok(())
@@ -412,11 +408,11 @@ fn bench(ctx: &Ctx, model: &str, n: usize) -> Result<()> {
         "engine", "audio s", "wall s", "RTF", "matched"
     );
     for name in engine::AVAILABLE {
-        let mut eng = engine::load(name, model, &ctx.language)?;
+        let mut eng = engine::load(name, model, ctx.book.book.language())?;
         let mut clock = Clock::default();
         let (mut audio_ms, mut matched, mut total) = (0, 0, 0);
         for &t in &targets {
-            if let Some(tr) = sample(ctx, eng.as_mut(), t, ctx.chunk_ms, &mut clock)? {
+            if let Some(tr) = sample(ctx, eng.as_mut(), t, ctx.policy.chunk_ms, &mut clock)? {
                 total += 1;
                 audio_ms += tr.dur_ms;
                 matched += tr.hit.is_some_and(|h| h.score >= ctx.params.min_score) as usize;

@@ -1,0 +1,18 @@
+[package]
+name = "pipeline"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+audio.workspace = true
+engine.workspace = true
+index.workspace = true
+resolver.workspace = true
+text.workspace = true
+types.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

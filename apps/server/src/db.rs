@@ -1,27 +1,20 @@
 //! SQLite: books with stable ids, their (mapped) files, processing state, block maps and
-//! the chunk-job queue.
+//! the chunk-job queue. Only leasing and SQL live here; the work is `pipeline`'s.
 
 use std::{collections::HashSet, path::Path};
 
-use engine::ChunkResult;
-use resolver::BlockMap;
+use pipeline::{BookSpec, ChunkJob, ChunkResult, Outcome};
 use rusqlite::{
     Connection, OptionalExtension, Row, ToSql, Transaction, params,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use types::{LibraryBook, LibraryStatus};
-
-use crate::worker::ChunkJob;
+use types::{BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus};
 
 /// A book's stable id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct BookId(pub i64);
-
-/// A chunk job's id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JobId(i64);
 
 impl ToSql for BookId {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
@@ -30,18 +23,6 @@ impl ToSql for BookId {
 }
 
 impl FromSql for BookId {
-    fn column_result(v: ValueRef<'_>) -> FromSqlResult<Self> {
-        i64::column_result(v).map(Self)
-    }
-}
-
-impl ToSql for JobId {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.0.to_sql()
-    }
-}
-
-impl FromSql for JobId {
     fn column_result(v: ValueRef<'_>) -> FromSqlResult<Self> {
         i64::column_result(v).map(Self)
     }
@@ -57,41 +38,58 @@ pub enum Process {
     Failed,
 }
 
+/// How each state is stored; the only place the strings appear outside SQL text.
+const PROCESS: [(Process, &str); 4] = [
+    (Process::Queued, "queued"),
+    (Process::Processing, "processing"),
+    (Process::Ready, "ready"),
+    (Process::Failed, "failed"),
+];
+
 impl ToSql for Process {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(match self {
-            Self::Queued => "queued",
-            Self::Processing => "processing",
-            Self::Ready => "ready",
-            Self::Failed => "failed",
-        }
-        .into())
+        let (_, s) = PROCESS
+            .iter()
+            .find(|(p, _)| p == self)
+            .expect("every state is in PROCESS");
+        Ok((*s).into())
     }
 }
 
 impl FromSql for Process {
     fn column_result(v: ValueRef<'_>) -> FromSqlResult<Self> {
-        match v.as_str()? {
-            "queued" => Ok(Self::Queued),
-            "processing" => Ok(Self::Processing),
-            "ready" => Ok(Self::Ready),
-            "failed" => Ok(Self::Failed),
-            _ => Err(FromSqlError::InvalidType),
-        }
+        let s = v.as_str()?;
+        PROCESS
+            .iter()
+            .find(|(_, name)| *name == s)
+            .map(|(p, _)| *p)
+            .ok_or(FromSqlError::InvalidType)
     }
 }
 
-/// Parses a JSON column; bad JSON is a database error, not a panic.
-fn json<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<T> {
-    let s: String = r.get(idx)?;
-    serde_json::from_str(&s)
+/// Parses stored JSON; bad JSON is a database error, not a panic.
+fn parse<T: DeserializeOwned>(s: &str, idx: usize) -> rusqlite::Result<T> {
+    serde_json::from_str(s)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, Type::Text, Box::new(e)))
 }
 
+fn json<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<T> {
+    parse(&r.get::<_, String>(idx)?, idx)
+}
+
+fn to_json<T: Serialize>(v: &T) -> rusqlite::Result<String> {
+    serde_json::to_string(v).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
 /// A file path (mapped to our mount) and its size in bytes.
-pub type File = (String, u64);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct File {
+    pub path: String,
+    pub size: u64,
+}
 
 /// A paired book as sync stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Book {
     /// Every Chaptarr id the book is known by; matching any of them keeps its stable id.
     pub keys: Vec<String>,
@@ -104,7 +102,7 @@ pub struct Book {
 /// A job that fails this many times (errors or expired leases) is given up on.
 const MAX_ATTEMPTS: i64 = 3;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const SCHEMA: &str = "
 CREATE TABLE books (
   id INTEGER PRIMARY KEY,
@@ -116,11 +114,15 @@ CREATE TABLE books (
   process TEXT CHECK (process IN ('queued', 'processing', 'ready', 'failed')),
   -- A worker is planning or resolving the book until then (unix seconds).
   lease_until INTEGER,
+  -- BookSpec as JSON, from planning: the part every chunk job of the book shares.
+  spec TEXT,
   sync INTEGER NOT NULL DEFAULT 0,
   error TEXT,
   -- The latest BlockMap as JSON, updated after every round.
   map TEXT
 );
+-- claim_book only looks at books with work left.
+CREATE INDEX books_active ON books (id) WHERE process IN ('queued', 'processing');
 CREATE TABLE book_keys (
   key TEXT PRIMARY KEY,
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE
@@ -136,8 +138,8 @@ CREATE TABLE jobs (
   id INTEGER PRIMARY KEY,
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
   round INTEGER NOT NULL,
-  -- ChunkJob as JSON: everything a worker needs.
-  spec TEXT NOT NULL,
+  at_ms INTEGER NOT NULL,
+  len_ms INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'leased', 'done', 'failed')),
   lease_until INTEGER,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -145,12 +147,16 @@ CREATE TABLE jobs (
   result TEXT,
   error TEXT
 );
-CREATE INDEX jobs_by_book ON jobs (book_id, state);
+CREATE INDEX jobs_by_book ON jobs (book_id);
+-- Leasing and \"is the round over?\" are each one seek.
+CREATE INDEX jobs_pending ON jobs (book_id, id) WHERE state IN ('queued', 'leased');
 ";
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    // WAL keeps API reads from waiting on the worker's writes; in-memory databases ignore it.
+    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version != VERSION {
         // shortcut: no user data existed before v1, so any other version is recreated;
@@ -164,13 +170,24 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
              COMMIT;"
         ))?;
     }
+    // shortcut: every lease belongs to this process's workers, so leases left by a previous
+    // run are dead and released now rather than after they expire; keep remote workers'
+    // leases once they exist.
+    conn.execute_batch(
+        "UPDATE jobs SET state = 'queued', lease_until = NULL WHERE state = 'leased';
+         UPDATE books SET lease_until = NULL;",
+    )?;
     Ok(conn)
 }
 
 fn files_sig(b: &Book) -> String {
     let mut lines: Vec<String> = [("e", &b.ebook_files), ("a", &b.audiobook_files)]
         .iter()
-        .flat_map(|(t, files)| files.iter().map(move |(p, s)| format!("{t}\t{s}\t{p}")))
+        .flat_map(|(t, files)| {
+            files
+                .iter()
+                .map(move |f| format!("{t}\t{}\t{}", f.size, f.path))
+        })
         .collect();
     lines.sort();
     lines.join("\n")
@@ -183,84 +200,82 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     let tx = conn.transaction()?;
     let mut claimed = HashSet::new();
     let mut ids: Vec<Option<BookId>> = Vec::with_capacity(books.len());
-    {
-        let mut find = tx.prepare("SELECT book_id FROM book_keys WHERE key = ?1")?;
-        for b in books {
-            let mut id: Option<BookId> = None;
-            for k in &b.keys {
-                let found = find.query_row([k], |r| r.get(0)).optional()?;
-                if let Some(f) = found.filter(|f| !claimed.contains(f)) {
-                    id = Some(id.map_or(f, |i| i.min(f)));
-                }
+    for b in books {
+        let mut find = tx.prepare_cached("SELECT book_id FROM book_keys WHERE key = ?1")?;
+        let mut id: Option<BookId> = None;
+        for k in &b.keys {
+            let found = find.query_row([k], |r| r.get(0)).optional()?;
+            if let Some(f) = found.filter(|f| !claimed.contains(f)) {
+                id = Some(id.map_or(f, |i: BookId| i.min(f)));
             }
-            claimed.extend(id);
-            ids.push(id);
         }
+        claimed.extend(id);
+        ids.push(id);
     }
     let existing: Vec<BookId> = tx
         .prepare("SELECT id FROM books")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     for id in existing.iter().filter(|id| !claimed.contains(id)) {
-        tx.execute("DELETE FROM books WHERE id = ?1", [id])?;
+        tx.prepare_cached("DELETE FROM books WHERE id = ?1")?
+            .execute([id])?;
     }
     // Keys and files are derived from Chaptarr on every sync, so they're simply rewritten.
     tx.execute_batch("DELETE FROM book_keys; DELETE FROM files;")?;
     for (b, id) in books.iter().zip(ids) {
         let sig = files_sig(b);
-        let (id, changed) = match id {
+        let (id, process, changed) = match id {
             Some(id) => {
-                let (old_sig, process): (String, Option<Process>) = tx.query_row(
-                    "SELECT files_sig, process FROM books WHERE id = ?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?;
-                tx.execute(
+                let (old_sig, process): (String, Option<Process>) = tx
+                    .prepare_cached("SELECT files_sig, process FROM books WHERE id = ?1")?
+                    .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                tx.prepare_cached(
                     "UPDATE books SET title = ?2, author = ?3, files_sig = ?4 WHERE id = ?1",
-                    params![id, b.title, b.author, sig],
-                )?;
-                (id, old_sig != sig || process.is_none())
+                )?
+                .execute(params![id, b.title, b.author, sig])?;
+                (id, process, old_sig != sig || process.is_none())
             }
             None => {
-                tx.execute(
+                tx.prepare_cached(
                     "INSERT INTO books (title, author, files_sig) VALUES (?1, ?2, ?3)",
-                    params![b.title, b.author, sig],
-                )?;
-                (BookId(tx.last_insert_rowid()), true)
+                )?
+                .execute(params![b.title, b.author, sig])?;
+                (BookId(tx.last_insert_rowid()), None, true)
             }
         };
+        let mut key =
+            tx.prepare_cached("INSERT OR IGNORE INTO book_keys (key, book_id) VALUES (?1, ?2)")?;
         for k in &b.keys {
-            tx.execute(
-                "INSERT OR IGNORE INTO book_keys (key, book_id) VALUES (?1, ?2)",
-                params![k, id],
-            )?;
+            key.execute(params![k, id])?;
         }
+        let mut file = tx.prepare_cached(
+            "INSERT INTO files (book_id, media_type, path, size) VALUES (?1, ?2, ?3, ?4)",
+        )?;
         for (media_type, files) in [("ebook", &b.ebook_files), ("audiobook", &b.audiobook_files)] {
-            for (path, size) in files {
-                tx.execute(
-                    "INSERT INTO files (book_id, media_type, path, size) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, media_type, path, *size as i64],
-                )?;
+            for f in files {
+                file.execute(params![id, media_type, f.path, f.size])?;
             }
         }
         let imported = !b.ebook_files.is_empty() && !b.audiobook_files.is_empty();
-        if !imported {
+        if !imported && process.is_some() {
             restart(&tx, id, None)?;
-        } else if changed {
+        } else if imported && changed {
             restart(&tx, id, Some(Process::Queued))?;
         }
     }
     tx.commit()
 }
 
-/// Drops a book's jobs and map and sets its processing state.
+/// Drops a book's jobs, plan and map and sets its processing state.
 fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::Result<()> {
-    tx.execute("DELETE FROM jobs WHERE book_id = ?1", [id])?;
-    tx.execute(
-        "UPDATE books SET process = ?2, lease_until = NULL, sync = 0, error = NULL, map = NULL
+    tx.prepare_cached("DELETE FROM jobs WHERE book_id = ?1")?
+        .execute([id])?;
+    tx.prepare_cached(
+        "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
+           map = NULL
          WHERE id = ?1",
-        params![id, process],
-    )?;
+    )?
+    .execute(params![id, process])?;
     Ok(())
 }
 
@@ -296,13 +311,12 @@ const BOOKS: &str = "
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
-  process, sync
+  process, sync, error
 FROM books";
 
-fn library_book(r: &rusqlite::Row) -> rusqlite::Result<LibraryBook> {
+fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     let (e, a): (bool, bool) = (r.get(3)?, r.get(4)?);
-    let process: Option<Process> = r.get(5)?;
-    let status = match (e && a, process) {
+    let status = match (e && a, r.get::<_, Option<Process>>(5)?) {
         (false, _) => LibraryStatus::from_files(e, a),
         (true, None) => LibraryStatus::Imported,
         (true, Some(Process::Queued)) => LibraryStatus::Queued,
@@ -330,52 +344,33 @@ pub fn library(conn: &Connection) -> rusqlite::Result<Vec<LibraryBook>> {
     .collect()
 }
 
-/// A book with its processing detail.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BookDetail {
-    #[serde(flatten)]
-    pub book: LibraryBook,
-    /// The last processing error, if any.
-    pub error: Option<String>,
-    /// Refinement rounds so far (0 is the first pass).
-    pub round: Option<i64>,
-    pub jobs: JobCounts,
-}
-
-#[derive(Serialize, Default)]
-pub struct JobCounts {
-    pub queued: i64,
-    pub leased: i64,
-    pub done: i64,
-    pub failed: i64,
-}
-
 pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
-    let Some(book) = conn
-        .query_row(&format!("{BOOKS} WHERE id = ?1"), [id], library_book)
+    let Some((book, error)) = conn
+        .query_row(&format!("{BOOKS} WHERE id = ?1"), [id], |r| {
+            Ok((library_book(r)?, r.get(7)?))
+        })
         .optional()?
     else {
         return Ok(None);
     };
-    let error = conn.query_row("SELECT error FROM books WHERE id = ?1", [id], |r| r.get(0))?;
-    let round = conn.query_row(
-        "SELECT max(round) FROM jobs WHERE book_id = ?1",
+    let (round, jobs) = conn.query_row(
+        "SELECT max(round),
+           count(*) FILTER (WHERE state = 'queued'),
+           count(*) FILTER (WHERE state = 'leased'),
+           count(*) FILTER (WHERE state = 'done'),
+           count(*) FILTER (WHERE state = 'failed')
+         FROM jobs WHERE book_id = ?1",
         [id],
-        |r| r.get(0),
+        |r| {
+            let jobs = JobCounts {
+                queued: r.get(1)?,
+                leased: r.get(2)?,
+                done: r.get(3)?,
+                failed: r.get(4)?,
+            };
+            Ok((r.get(0)?, jobs))
+        },
     )?;
-    let mut jobs = JobCounts::default();
-    let mut q =
-        conn.prepare("SELECT state, count(*) FROM jobs WHERE book_id = ?1 GROUP BY state")?;
-    for row in q.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))? {
-        let (state, n) = row?;
-        match state.as_str() {
-            "queued" => jobs.queued = n,
-            "leased" => jobs.leased = n,
-            "done" => jobs.done = n,
-            _ => jobs.failed = n,
-        }
-    }
     Ok(Some(BookDetail {
         book,
         error,
@@ -390,47 +385,78 @@ pub fn map(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<Stri
         .optional()
 }
 
-/// Book-level work a worker has leased: plan the first pass, or resolve a finished round.
+/// Book-level work a worker has leased.
 pub struct BookClaim {
     pub id: BookId,
     /// Proves the claim is still ours when writing back; a restart clears it.
-    pub lease: i64,
-    pub plan: bool,
-    pub ebook_files: Vec<String>,
-    pub audiobook_files: Vec<String>,
+    pub lease: u64,
+    pub work: Work,
 }
 
-/// Leases a book that's queued, or processing with no jobs left to run.
-pub fn claim_book(conn: &Connection, now: i64, ttl: i64) -> rusqlite::Result<Option<BookClaim>> {
+pub enum Work {
+    /// Plan the first pass from these files.
+    Plan {
+        ebook_files: Vec<String>,
+        audiobook_files: Vec<String>,
+    },
+    /// A round is over: resolve it.
+    Resolve(BookSpec),
+}
+
+/// Leases a book that's processing with no jobs left to run, or a queued one while fewer
+/// than `max_processing` books are processing, so chunk work starts before every queued
+/// book is planned.
+pub fn claim_book(
+    conn: &Connection,
+    now: u64,
+    ttl: u64,
+    max_processing: u32,
+) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
-    let Some((id, process)) = conn
-        .query_row(
+    let Some((id, process, spec)) = conn
+        .prepare_cached(
             "UPDATE books SET lease_until = ?2 WHERE id = (
                SELECT id FROM books
-               WHERE (lease_until IS NULL OR lease_until < ?1)
-                 AND (process = 'queued' OR (process = 'processing' AND NOT EXISTS (
-                   SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))))
+               WHERE process IN ('queued', 'processing')
+                 AND (lease_until IS NULL OR lease_until < ?1)
+                 AND CASE process
+                   WHEN 'queued' THEN (
+                     SELECT count(*) FROM books
+                     WHERE process IN ('queued', 'processing') AND process = 'processing') < ?3
+                   ELSE NOT EXISTS (
+                     SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
+                 END
                ORDER BY id LIMIT 1)
-             RETURNING id, process",
-            params![now, lease],
-            |r| Ok((r.get::<_, BookId>(0)?, r.get::<_, Process>(1)?)),
-        )
+             RETURNING id, process, spec",
+        )?
+        .query_row(params![now, lease, max_processing], |r| {
+            Ok((
+                r.get::<_, BookId>(0)?,
+                r.get::<_, Process>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })
         .optional()?
     else {
         return Ok(None);
     };
-    let files = |media_type: &str| -> rusqlite::Result<Vec<String>> {
-        conn.prepare("SELECT path FROM files WHERE book_id = ?1 AND media_type = ?2")?
-            .query_map(params![id, media_type], |r| r.get(0))?
-            .collect()
+    let work = match (process, spec) {
+        (Process::Processing, Some(spec)) => Work::Resolve(parse(&spec, 2)?),
+        _ => {
+            let files = |media_type: &str| -> rusqlite::Result<Vec<String>> {
+                conn.prepare_cached(
+                    "SELECT path FROM files WHERE book_id = ?1 AND media_type = ?2",
+                )?
+                .query_map(params![id, media_type], |r| r.get(0))?
+                .collect()
+            };
+            Work::Plan {
+                ebook_files: files("ebook")?,
+                audiobook_files: files("audiobook")?,
+            }
+        }
     };
-    Ok(Some(BookClaim {
-        id,
-        lease,
-        plan: process == Process::Queued,
-        ebook_files: files("ebook")?,
-        audiobook_files: files("audiobook")?,
-    }))
+    Ok(Some(BookClaim { id, lease, work }))
 }
 
 /// Takes the claim back if it's still ours: false if the book was restarted meanwhile.
@@ -441,70 +467,91 @@ fn release(tx: &Transaction, c: &BookClaim) -> rusqlite::Result<bool> {
     )? == 1)
 }
 
-fn insert_jobs(
-    tx: &Transaction,
-    book_id: BookId,
-    round: i64,
-    jobs: &[ChunkJob],
-) -> rusqlite::Result<()> {
-    let mut insert = tx.prepare("INSERT INTO jobs (book_id, round, spec) VALUES (?1, ?2, ?3)")?;
-    for j in jobs {
-        let spec = serde_json::to_string(j).expect("a job serializes");
-        insert.execute(params![book_id, round, spec])?;
+/// Queues the book's next round: chunks at `at`, each about `len_ms` long.
+fn insert_jobs(tx: &Transaction, book_id: BookId, at: &[u64], len_ms: u64) -> rusqlite::Result<()> {
+    let round: i64 = tx.query_row(
+        "SELECT coalesce(max(round), -1) + 1 FROM jobs WHERE book_id = ?1",
+        [book_id],
+        |r| r.get(0),
+    )?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO jobs (book_id, round, at_ms, len_ms) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for at_ms in at {
+        insert.execute(params![book_id, round, at_ms, len_ms])?;
     }
     Ok(())
 }
 
-/// Stores the first pass's jobs and moves the book to processing.
-pub fn save_plan(conn: &mut Connection, c: &BookClaim, jobs: &[ChunkJob]) -> rusqlite::Result<()> {
+/// Stores the book's plan and its first pass, and moves it to processing.
+pub fn save_plan(
+    conn: &mut Connection,
+    c: &BookClaim,
+    spec: &BookSpec,
+    at: &[u64],
+    len_ms: u64,
+) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     if release(&tx, c)? {
-        insert_jobs(&tx, c.id, 0, jobs)?;
         tx.execute(
-            "UPDATE books SET process = ?2 WHERE id = ?1",
-            params![c.id, Process::Processing],
+            "UPDATE books SET process = ?2, spec = ?3 WHERE id = ?1",
+            params![c.id, Process::Processing, to_json(spec)?],
         )?;
+        insert_jobs(&tx, c.id, at, len_ms)?;
     }
     tx.commit()
 }
 
-/// Every job of the book with its round and result (`None` until done, or if it failed).
-pub fn book_jobs(
+/// Every job of the book: where it sampled, and its result (`None` until done, or if it
+/// failed).
+pub fn round_inputs(
     conn: &Connection,
     book_id: BookId,
-) -> rusqlite::Result<Vec<(i64, ChunkJob, Option<ChunkResult>)>> {
-    conn.prepare("SELECT round, spec, result FROM jobs WHERE book_id = ?1 ORDER BY id")?
+) -> rusqlite::Result<Vec<(u64, Option<ChunkResult>)>> {
+    conn.prepare_cached("SELECT at_ms, result FROM jobs WHERE book_id = ?1 ORDER BY id")?
         .query_map([book_id], |r| {
-            let result = match r.get_ref(2)? {
+            let result = match r.get_ref(1)? {
                 ValueRef::Null => None,
-                _ => json(r, 2)?,
+                _ => json(r, 1)?,
             };
-            Ok((r.get(0)?, json(r, 1)?, result))
+            Ok((r.get(0)?, result))
         })?
         .collect()
 }
 
-/// Stores a round's map, then queues the next round, or ends processing in `done`.
+/// Stores a round's map, then queues the next round or ends processing.
 pub fn save_round(
     conn: &mut Connection,
     c: &BookClaim,
     map: &BlockMap,
-    next: (i64, &[ChunkJob]),
-    done: Option<(Process, Option<&str>)>,
+    outcome: &Outcome,
+    len_ms: u64,
 ) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     if release(&tx, c)? {
-        let json = serde_json::to_string(map).expect("a map serializes");
         tx.execute(
             "UPDATE books SET map = ?2, sync = ?3 WHERE id = ?1",
-            params![c.id, json, map.synced_pct()],
+            params![c.id, to_json(map)?, map.synced_pct()],
         )?;
-        insert_jobs(&tx, c.id, next.0, next.1)?;
-        if let Some((process, error)) = done {
-            tx.execute(
-                "UPDATE books SET process = ?2, error = coalesce(?3, error) WHERE id = ?1",
-                params![c.id, process, error],
-            )?;
+        match outcome {
+            Outcome::More(at) => insert_jobs(&tx, c.id, at, len_ms)?,
+            Outcome::Ready => {
+                tx.execute(
+                    "UPDATE books SET process = ?2 WHERE id = ?1",
+                    params![c.id, Process::Ready],
+                )?;
+            }
+            Outcome::NoMatch => {
+                tx.execute(
+                    "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
+                    params![
+                        c.id,
+                        Process::Failed,
+                        "none of the ebook's text was found in the audio, so they may not be \
+                         the same book"
+                    ],
+                )?;
+            }
         }
     }
     tx.commit()
@@ -522,43 +569,73 @@ pub fn fail_book(conn: &mut Connection, c: &BookClaim, error: &str) -> rusqlite:
     tx.commit()
 }
 
+/// A leased chunk job.
+pub struct Lease {
+    pub id: i64,
+    pub book_id: BookId,
+    pub job: ChunkJob,
+}
+
 /// Leases the next runnable job: queued, or leased by a worker whose lease ran out (it
-/// crashed or hung). Books go one at a time, so a book's refinement doesn't wait behind
-/// every other book's first pass. Jobs out of attempts are failed first.
-pub fn lease_job(
-    conn: &Connection,
-    now: i64,
-    ttl: i64,
-) -> rusqlite::Result<Option<(JobId, ChunkJob)>> {
-    conn.execute(
-        "UPDATE jobs SET state = 'failed', error = coalesce(error, 'the worker stopped responding')
-         WHERE state = 'leased' AND lease_until < ?1 AND attempts >= ?2",
-        params![now, MAX_ATTEMPTS],
-    )?;
-    conn.query_row(
-        "UPDATE jobs SET state = 'leased', lease_until = ?2, attempts = attempts + 1 WHERE id = (
-           SELECT id FROM jobs WHERE state = 'queued' OR (state = 'leased' AND lease_until < ?1)
-           ORDER BY book_id, id LIMIT 1)
-         RETURNING id, spec",
-        params![now, now + ttl],
-        |r| Ok((r.get(0)?, json(r, 1)?)),
-    )
-    .optional()
+/// hung). Books go one at a time, so a book's refinement doesn't wait behind every other
+/// book's first pass. An expired job out of attempts is failed instead, and the next one
+/// tried. Select-then-update is safe because the caller holds the only connection.
+pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<Lease>> {
+    loop {
+        let next = conn
+            .prepare_cached(
+                "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
+                   j.state = 'leased' AND j.attempts >= ?2
+                 FROM jobs j JOIN books b ON b.id = j.book_id
+                 WHERE j.state IN ('queued', 'leased') AND (j.state = 'queued' OR j.lease_until < ?1)
+                 ORDER BY j.book_id, j.id LIMIT 1",
+            )?
+            .query_row(params![now, MAX_ATTEMPTS], |r| {
+                let lease = Lease {
+                    id: r.get(0)?,
+                    book_id: r.get(1)?,
+                    job: ChunkJob {
+                        book: json(r, 4)?,
+                        at_ms: r.get(2)?,
+                        len_ms: r.get(3)?,
+                    },
+                };
+                Ok((lease, r.get::<_, bool>(5)?))
+            })
+            .optional()?;
+        let Some((lease, out_of_attempts)) = next else {
+            return Ok(None);
+        };
+        if out_of_attempts {
+            conn.prepare_cached(
+                "UPDATE jobs SET state = 'failed', lease_until = NULL,
+                   error = coalesce(error, 'the worker stopped responding')
+                 WHERE id = ?1",
+            )?
+            .execute([lease.id])?;
+            continue;
+        }
+        conn.prepare_cached(
+            "UPDATE jobs SET state = 'leased', lease_until = ?2, attempts = attempts + 1
+             WHERE id = ?1",
+        )?
+        .execute(params![lease.id, now + ttl])?;
+        return Ok(Some(lease));
+    }
 }
 
 /// Posts a job's outcome. An error queues it again until it's out of attempts.
 pub fn finish_job(
     conn: &Connection,
-    id: JobId,
+    id: i64,
     outcome: Result<Option<ChunkResult>, String>,
 ) -> rusqlite::Result<()> {
     match outcome {
         Ok(result) => {
-            let json = serde_json::to_string(&result).expect("a result serializes");
-            conn.execute(
+            conn.prepare_cached(
                 "UPDATE jobs SET state = 'done', result = ?2, lease_until = NULL WHERE id = ?1",
-                params![id, json],
-            )?;
+            )?
+            .execute(params![id, to_json(&result)?])?;
         }
         Err(e) => {
             conn.execute(
@@ -580,7 +657,14 @@ pub fn finish_job(
 
 #[cfg(test)]
 pub fn test_book(keys: &[&str], ebook: &[&str], audiobook: &[&str]) -> Book {
-    let files = |p: &[&str]| p.iter().map(|s| (s.to_string(), 1)).collect();
+    let files = |p: &[&str]| {
+        p.iter()
+            .map(|s| File {
+                path: s.to_string(),
+                size: 1,
+            })
+            .collect()
+    };
     Book {
         keys: keys.iter().map(|s| s.to_string()).collect(),
         title: keys[0].to_uppercase(),
@@ -593,6 +677,7 @@ pub fn test_book(keys: &[&str], ebook: &[&str], audiobook: &[&str]) -> Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pipeline::AudioFile;
 
     fn summary(conn: &Connection) -> Vec<(String, LibraryStatus)> {
         library(conn)
@@ -609,17 +694,27 @@ mod tests {
         .unwrap()
     }
 
-    fn job(book_id: BookId) -> ChunkJob {
-        ChunkJob {
-            book_id,
-            at_ms: 1000,
-            len_ms: 10_000,
+    fn spec() -> BookSpec {
+        BookSpec {
             engine: "whisper-cpp".into(),
             model: "tiny.en".into(),
             language: "en".into(),
-            epub: "/b.epub".into(),
-            audio: vec![("/b.mp3".into(), 60_000)],
+            epub: "/a.epub".into(),
+            audio: vec![AudioFile {
+                path: "/a.mp3".into(),
+                ms: 60_000,
+            }],
         }
+    }
+
+    /// Claims and plans the only queued book, with one chunk at 1 s.
+    fn plan(conn: &mut Connection, now: u64) -> BookId {
+        let c = claim_book(conn, now, 10, 1)
+            .unwrap()
+            .expect("a queued book");
+        assert!(matches!(c.work, Work::Plan { .. }));
+        save_plan(conn, &c, &spec(), &[1000], 10_000).unwrap();
+        c.id
     }
 
     #[test]
@@ -677,14 +772,10 @@ mod tests {
         assert_eq!(summary(&conn)[0].1, LibraryStatus::Queued);
 
         // Processing finishes; a resync with the same files keeps the result.
+        assert_eq!(plan(&mut conn, 0), id);
         conn.execute(
             "UPDATE books SET process = 'ready', map = '{}', sync = 90",
             [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO jobs (book_id, round, spec, state) VALUES (?1, 0, '{}', 'done')",
-            [id],
         )
         .unwrap();
         replace_library(&mut conn, &[both]).unwrap();
@@ -694,6 +785,7 @@ mod tests {
             (id.0.to_string(), LibraryStatus::Ready, 90)
         );
         assert_eq!(map(&conn, id).unwrap(), Some(Some("{}".into())));
+        assert_eq!(book(&conn, id).unwrap().unwrap().jobs.queued, 1);
 
         // The ebook record is replaced (new ids) and the audiobook re-encoded (new size):
         // same book, processed again.
@@ -702,47 +794,76 @@ mod tests {
             &["/u.epub"],
             &["/u.mp3"],
         );
-        changed.audiobook_files[0].1 = 2;
+        changed.audiobook_files[0].size = 2;
         replace_library(&mut conn, &[changed]).unwrap();
         assert_eq!(id_of(&conn, "chaptarr:7"), id);
         assert_eq!(summary(&conn)[0].1, LibraryStatus::Queued);
         assert_eq!(map(&conn, id).unwrap(), Some(None));
-        let jobs: i64 = conn
-            .query_row("SELECT count(*) FROM jobs", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(jobs, 0);
+        assert_eq!(book(&conn, id).unwrap().unwrap().round, None);
     }
 
     #[test]
     fn expired_leases_are_retried_then_failed() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_library(&mut conn, &[test_book(&["a"], &["/a.epub"], &["/a.mp3"])]).unwrap();
-        let id = id_of(&conn, "a");
-        let tx = conn.transaction().unwrap();
-        insert_jobs(&tx, id, 0, &[job(id)]).unwrap();
-        tx.execute("UPDATE books SET process = 'processing'", [])
-            .unwrap();
-        tx.commit().unwrap();
+        let id = plan(&mut conn, 0);
         assert!(
-            claim_book(&conn, 0, 10).unwrap().is_none(),
+            claim_book(&conn, 0, 10, 1).unwrap().is_none(),
             "round still running"
         );
 
-        let (j, spec) = lease_job(&conn, 0, 10).unwrap().unwrap();
-        assert_eq!(spec.at_ms, 1000);
+        let l = lease_job(&conn, 0, 10).unwrap().unwrap();
+        assert_eq!((l.book_id, l.job.at_ms, l.job.book), (id, 1000, spec()));
         assert!(lease_job(&conn, 5, 10).unwrap().is_none(), "still leased");
-        // The worker died: the lease runs out and another worker gets the job.
-        assert_eq!(lease_job(&conn, 11, 10).unwrap().unwrap().0, j);
-        finish_job(&conn, j, Err("ffmpeg failed".into())).unwrap();
-        assert_eq!(lease_job(&conn, 12, 10).unwrap().unwrap().0, j);
+        // The worker hung: the lease runs out and another worker gets the job.
+        assert_eq!(lease_job(&conn, 11, 10).unwrap().unwrap().id, l.id);
+        finish_job(&conn, l.id, Err("ffmpeg failed".into())).unwrap();
+        assert_eq!(lease_job(&conn, 12, 10).unwrap().unwrap().id, l.id);
         // Third attempt expires too: given up.
         assert!(lease_job(&conn, 100, 10).unwrap().is_none());
         let detail = book(&conn, id).unwrap().unwrap();
-        assert_eq!((detail.jobs.failed, detail.jobs.queued), (1, 0));
+        assert_eq!(
+            (detail.jobs, detail.round, detail.error.as_deref()),
+            (
+                JobCounts {
+                    failed: 1,
+                    ..JobCounts::default()
+                },
+                Some(0),
+                None
+            )
+        );
 
         // The round is over (failed jobs count as done): the book is ready to resolve.
-        let claim = claim_book(&conn, 100, 10).unwrap().unwrap();
-        assert!(!claim.plan);
+        let c = claim_book(&conn, 100, 10, 1).unwrap().unwrap();
+        assert!(matches!(c.work, Work::Resolve(ref s) if *s == spec()));
+        save_round(
+            &mut conn,
+            &c,
+            &BlockMap {
+                blocks: vec![],
+                anchors: vec![],
+            },
+            &Outcome::More(vec![5]),
+            10_000,
+        )
+        .unwrap();
+        assert_eq!(round_inputs(&conn, id).unwrap(), [(1000, None), (5, None)]);
+        assert_eq!(book(&conn, id).unwrap().unwrap().round, Some(1));
+    }
+
+    #[test]
+    fn queued_books_wait_for_a_free_worker() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let books = [
+            test_book(&["a"], &["/a.epub"], &["/a.mp3"]),
+            test_book(&["b"], &["/b.epub"], &["/b.mp3"]),
+        ];
+        replace_library(&mut conn, &books).unwrap();
+        plan(&mut conn, 0);
+        // One worker, one book processing: b isn't planned yet; with two it is.
+        assert!(claim_book(&conn, 0, 10, 1).unwrap().is_none());
+        assert!(claim_book(&conn, 0, 10, 2).unwrap().is_some());
     }
 
     #[test]
@@ -765,10 +886,29 @@ mod tests {
             .unwrap();
         assert_eq!(v, VERSION);
         assert!(library(&conn).unwrap().is_empty());
-        replace_library(&mut conn, &[test_book(&["hc:1"], &["/a.epub"], &[])]).unwrap();
+        replace_library(
+            &mut conn,
+            &[test_book(&["hc:1"], &["/a.epub"], &["/a.mp3"])],
+        )
+        .unwrap();
+        plan(&mut conn, 0);
+        lease_job(&conn, 0, 600).unwrap().unwrap();
+        // A round's resolve is claimed but never finished.
+        conn.execute("UPDATE books SET lease_until = 600", [])
+            .unwrap();
         drop(conn);
-        // Reopening at the current version keeps the data.
-        assert_eq!(library(&open(&path).unwrap()).unwrap().len(), 1);
-        std::fs::remove_file(&path).ok();
+        // Reopening at the current version keeps the data, and the dead run's leases are
+        // released at once, not after they expire.
+        let conn = open(&path).unwrap();
+        assert_eq!(library(&conn).unwrap().len(), 1);
+        assert!(lease_job(&conn, 1, 600).unwrap().is_some());
+        let lease: Option<i64> = conn
+            .query_row("SELECT lease_until FROM books", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lease, None);
+        drop(conn);
+        for suffix in ["", "-wal", "-shm"] {
+            std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
+        }
     }
 }

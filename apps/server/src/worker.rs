@@ -1,85 +1,66 @@
-//! The server's worker: threads that lease work from the database and run it.
+//! The server's worker: threads that lease work from the database and run it with
+//! `pipeline`.
 //!
 //! Book-level work (plan the first pass; resolve a finished round, then queue the next
-//! round or store the final map) and chunk jobs (decode, transcribe, search) are both
-//! leased with an expiry, so a crashed worker's work is picked up again.
+//! round or end processing) and chunk jobs (decode, transcribe, search) are both leased
+//! with an expiry, so work a worker abandons is picked up again.
 
 use std::{
-    path::PathBuf,
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, MutexGuard},
     time::Duration,
 };
 
 use anyhow::{Context, Result};
-use audio::Timeline;
-use engine::{ChunkResult, Engine};
-use index::Index;
+use pipeline::{BookSpec, Outcome, Runner};
 use resolver::{Params, Policy, Sample};
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
-use text::Book;
 
 use crate::{
     AppState,
-    db::{self, BookId, Process},
+    db::{self, BookClaim, Work},
     now,
 };
 
-/// Longer than any single job or round takes; how long crashed work waits to be retried.
-const LEASE_SECS: i64 = 600;
+/// Longer than any single job or round takes; how long abandoned work waits to be retried.
+const LEASE_SECS: u64 = 600;
 const IDLE: Duration = Duration::from_secs(2);
 
-/// One chunk to sample, with everything a worker needs, so any worker (later a phone)
-/// can run it without asking the server anything else.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChunkJob {
-    pub book_id: BookId,
-    pub at_ms: u64,
-    pub len_ms: u64,
-    pub engine: String,
-    pub model: String,
-    pub language: String,
-    pub epub: String,
-    /// Audio files in play order with their durations (ms), so a worker needn't probe them.
-    pub audio: Vec<(String, u64)>,
-}
-
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Config {
     pub engine: String,
     pub model: String,
-    pub workers: usize,
+    /// Worker threads, which is also how many books are processed at once.
+    pub workers: u32,
 }
 
 pub fn spawn(state: Arc<AppState>, cfg: Config) {
     let cfg = Arc::new(cfg);
     for _ in 0..cfg.workers {
         let (state, cfg) = (state.clone(), cfg.clone());
+        // Built on its own thread: engines aren't `Send`.
         std::thread::spawn(move || {
+            let mut w = Worker {
+                state,
+                cfg,
+                policy: Policy::default(),
+                runner: Runner::default(),
+            };
             loop {
-                // A panic (say, in an engine) drops the worker's caches and starts afresh;
-                // its leased job runs again when the lease expires.
-                let mut w = Worker {
-                    state: state.clone(),
-                    cfg: cfg.clone(),
-                    policy: Policy::default(),
-                    engine: None,
-                    book: None,
-                };
-                let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    loop {
-                        match w.step() {
-                            Ok(true) => {}
-                            Ok(false) => std::thread::sleep(IDLE),
-                            Err(e) => {
-                                eprintln!("worker: {e:#}");
-                                std::thread::sleep(IDLE);
-                            }
-                        }
+                let busy = match catch_unwind(AssertUnwindSafe(|| w.step())) {
+                    Ok(Ok(busy)) => busy,
+                    Ok(Err(e)) => {
+                        eprintln!("worker: {e:#}");
+                        false
                     }
-                }));
-                if run.is_err() {
+                    // A panic (say, in an engine) drops the engine and book caches; the
+                    // job it was running is retried when its lease expires.
+                    Err(_) => {
+                        w.runner = Runner::default();
+                        false
+                    }
+                };
+                if !busy {
                     std::thread::sleep(IDLE);
                 }
             }
@@ -91,23 +72,7 @@ struct Worker {
     state: Arc<AppState>,
     cfg: Arc<Config>,
     policy: Policy,
-    /// Loaded once and reused; reloaded only if a job asks for another engine or language.
-    engine: Option<(String, Box<dyn Engine>)>,
-    /// The last book read, by EPUB path: chunk jobs come in book order.
-    book: Option<(String, Book, Index)>,
-}
-
-/// Reads (or reuses) the book and its index.
-fn cached_book<'a>(
-    cache: &'a mut Option<(String, Book, Index)>,
-    epub: &str,
-) -> Result<&'a (String, Book, Index)> {
-    if cache.as_ref().is_none_or(|(p, ..)| p != epub) {
-        let book = text::read_epub(epub.as_ref()).with_context(|| format!("reading {epub}"))?;
-        let index = Index::from_book(&book);
-        *cache = Some((epub.into(), book, index));
-    }
-    Ok(cache.as_ref().expect("just filled"))
+    runner: Runner,
 }
 
 impl Worker {
@@ -117,12 +82,14 @@ impl Worker {
 
     /// Does one piece of work; false when there's none.
     fn step(&mut self) -> Result<bool> {
-        let claim = db::claim_book(&self.db(), now() as i64, LEASE_SECS)?;
+        let claim = db::claim_book(&self.db(), now(), LEASE_SECS, self.cfg.workers)?;
         if let Some(c) = claim {
-            let done = if c.plan {
-                self.plan(&c)
-            } else {
-                self.resolve(&c)
+            let done = match &c.work {
+                Work::Plan {
+                    ebook_files,
+                    audiobook_files,
+                } => self.plan(&c, ebook_files, audiobook_files),
+                Work::Resolve(spec) => self.resolve(&c, spec),
             };
             if let Err(e) = done {
                 eprintln!("{:?}: {e:#}", c.id);
@@ -130,119 +97,71 @@ impl Worker {
             }
             return Ok(true);
         }
-        let job = db::lease_job(&self.db(), now() as i64, LEASE_SECS)?;
-        let Some((id, job)) = job else {
+        let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
             return Ok(false);
         };
-        let outcome = self.run(&job).map_err(|e| format!("{e:#}"));
+        let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
-            eprintln!("{id:?} ({:?}): {e}", job.book_id);
+            eprintln!("job {} ({:?}): {e}", lease.id, lease.book_id);
         }
-        db::finish_job(&self.db(), id, outcome)?;
+        db::finish_job(&self.db(), lease.id, outcome)?;
         Ok(true)
     }
 
-    /// The first pass: probe the audio, read the ebook, queue evenly spread chunks.
-    fn plan(&mut self, c: &db::BookClaim) -> Result<()> {
-        let epub = c
-            .ebook_files
+    /// The first pass: probe the audio, read the EPUB's language, queue evenly spread
+    /// chunks.
+    fn plan(
+        &self,
+        c: &BookClaim,
+        ebook_files: &[String],
+        audiobook_files: &[String],
+    ) -> Result<()> {
+        let epub = ebook_files
             .iter()
             .find(|p| p.to_lowercase().ends_with(".epub"))
-            .with_context(|| format!("no EPUB among the ebook files {:?}", c.ebook_files))?;
-        let mut files: Vec<PathBuf> = c.audiobook_files.iter().map(PathBuf::from).collect();
-        audio::sort_numeric(&mut files);
-        let audio = files
-            .iter()
-            .map(|f| Ok((f.to_string_lossy().into_owned(), audio::probe_ms(f)?)))
-            .collect::<Result<Vec<_>>>()?;
-        let total: u64 = audio.iter().map(|a| a.1).sum();
-        let (_, book, _) = cached_book(&mut self.book, epub)?;
-        let template = ChunkJob {
-            book_id: c.id,
-            at_ms: 0,
-            len_ms: self.policy.chunk_ms,
-            engine: self.cfg.engine.clone(),
-            model: self.cfg.model.clone(),
-            language: book.language.clone().unwrap_or_else(|| "en".into()),
-            epub: epub.clone(),
-            audio,
-        };
-        let jobs = jobs_at(&template, self.policy.first_pass(total));
-        eprintln!("{:?}: first pass, {} chunks", c.id, jobs.len());
-        db::save_plan(&mut self.db(), c, &jobs)?;
+            .with_context(|| format!("no EPUB among the ebook files {ebook_files:?}"))?;
+        let spec = BookSpec::read(&self.cfg.engine, &self.cfg.model, epub, audiobook_files)?;
+        let at = self.policy.first_pass(spec.timeline().total_ms());
+        eprintln!("{:?}: first pass, {} chunks", c.id, at.len());
+        db::save_plan(&mut self.db(), c, &spec, &at, self.policy.chunk_ms)?;
         Ok(())
     }
 
-    /// A round is over: resolve everything sampled so far, store the map, and queue
-    /// refinement while the resolver asks for it and the budget lasts.
-    fn resolve(&mut self, c: &db::BookClaim) -> Result<()> {
-        let jobs = db::book_jobs(&self.db(), c.id)?;
-        // Every job carries the book's audio and EPUB; refinement copies the first one.
-        let (_, template, _) = jobs.first().context("a processing book has jobs")?;
-        let total: u64 = template.audio.iter().map(|a| a.1).sum();
-        let sampled: Vec<u64> = jobs.iter().map(|(_, j, _)| j.at_ms).collect();
+    /// A round is over: resolve everything sampled so far, store the map, and queue the
+    /// next round while the policy asks for one.
+    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec) -> Result<()> {
+        let jobs = db::round_inputs(&self.db(), c.id)?;
+        let sampled: Vec<u64> = jobs.iter().map(|(at, _)| *at).collect();
         let samples: Vec<Sample> = jobs
             .iter()
-            .filter_map(|(_, _, r)| r.as_ref())
-            .map(|r| Sample {
-                time_ms: r.start_ms,
-                offset: r.hit.map(|h| h.offset),
-                score: r.hit.map_or(0.0, |h| h.score),
-            })
+            .filter_map(|(_, r)| r.as_ref().map(Sample::from))
             .collect();
-        let round = jobs.iter().map(|(r, ..)| *r).max().unwrap_or(0) + 1;
-        let (_, book, index) = cached_book(&mut self.book, &template.epub)?;
-        let res = resolver::resolve(&samples, index.block_starts(), &Params::default());
-        let map = res.block_map(
-            book.blocks.iter().map(|b| b.id.to_string()),
-            index.block_starts(),
+        let book = self.runner.book(&spec.epub)?;
+        let round = pipeline::round(
+            book,
+            &self.policy,
+            &Params::default(),
+            &samples,
+            &sampled,
+            spec.timeline().total_ms(),
         );
-        let next = jobs_at(template, self.policy.refine(&res, &sampled, total));
-        let done = match (next.is_empty(), res.anchors.is_empty()) {
-            (false, _) => None,
-            (true, false) => Some((Process::Ready, None)),
-            (true, true) => Some((
-                Process::Failed,
-                Some(
-                    "none of the ebook's text was found in the audio, so they may not be the same book",
-                ),
-            )),
+        let next = match &round.outcome {
+            Outcome::More(at) => format!("{} more chunks", at.len()),
+            done => format!("{done:?}"),
         };
         eprintln!(
-            "{:?}: round {} resolved, {} anchors, {}% synced, {} more chunks",
+            "{:?}: round resolved, {} anchors, {}% synced, {next}",
             c.id,
-            round - 1,
-            res.anchors.len(),
-            map.synced_pct(),
-            next.len()
+            round.resolution.anchors.len(),
+            round.map.synced_pct(),
         );
-        db::save_round(&mut self.db(), c, &map, (round, &next), done)?;
+        db::save_round(
+            &mut self.db(),
+            c,
+            &round.map,
+            &round.outcome,
+            self.policy.chunk_ms,
+        )?;
         Ok(())
     }
-
-    fn run(&mut self, job: &ChunkJob) -> Result<Option<ChunkResult>> {
-        let key = format!("{}/{}/{}", job.engine, job.model, job.language);
-        if self.engine.as_ref().is_none_or(|(k, _)| *k != key) {
-            let eng = engine::load(&job.engine, &job.model, &job.language)?;
-            self.engine = Some((key, eng));
-        }
-        let (_, eng) = self.engine.as_mut().expect("just loaded");
-        let (_, _, index) = cached_book(&mut self.book, &job.epub)?;
-        let (files, durations): (Vec<PathBuf>, Vec<u64>) = job
-            .audio
-            .iter()
-            .map(|(p, d)| (PathBuf::from(p), *d))
-            .unzip();
-        let tl = Timeline::from_durations(files, &durations);
-        engine::run_chunk(eng.as_mut(), &tl, index, job.at_ms, job.len_ms)
-    }
-}
-
-fn jobs_at(template: &ChunkJob, at: Vec<u64>) -> Vec<ChunkJob> {
-    at.into_iter()
-        .map(|at_ms| ChunkJob {
-            at_ms,
-            ..template.clone()
-        })
-        .collect()
 }

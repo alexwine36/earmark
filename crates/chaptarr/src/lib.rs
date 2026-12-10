@@ -148,9 +148,12 @@ impl Pair {
     /// Every id Chaptarr knows this book by: both sides' `foreignBookId`s, their files'
     /// provider ids, and their record ids as `chaptarr:<id>`.
     pub fn keys(&self) -> Vec<String> {
-        let sides: Vec<Record> = self.ebook.iter().chain(&self.audiobook).cloned().collect();
-        let mut keys: Vec<String> = provider_ids(&sides).into_iter().map(String::from).collect();
-        keys.extend(sides.iter().map(|r| format!("chaptarr:{}", r.book.id)));
+        let sides = || self.ebook.iter().chain(&self.audiobook);
+        let mut keys: Vec<String> = provider_ids(sides())
+            .into_iter()
+            .map(String::from)
+            .collect();
+        keys.extend(sides().map(|r| format!("chaptarr:{}", r.book.id)));
         keys.sort();
         keys
     }
@@ -251,9 +254,9 @@ fn merge_on_title(groups: Vec<Vec<Record>>) -> Vec<Vec<Record>> {
     groups.into_iter().flatten().collect()
 }
 
-fn provider_ids(group: &[Record]) -> HashSet<&str> {
+fn provider_ids<'a>(group: impl IntoIterator<Item = &'a Record>) -> HashSet<&'a str> {
     group
-        .iter()
+        .into_iter()
         .flat_map(|r| {
             let files = r
                 .files

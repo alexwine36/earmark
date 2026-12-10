@@ -145,7 +145,7 @@ async fn library(State(s): State<Shared>) -> Result<Json<Vec<LibraryBook>>, ApiE
 async fn book(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
-) -> Result<Json<db::BookDetail>, ApiError> {
+) -> Result<Json<types::BookDetail>, ApiError> {
     db::book(&s.db(), id)
         .map_err(internal)?
         .map(Json)
@@ -217,7 +217,7 @@ async fn sync_loop(state: Shared, cfg: Config) {
     }
 }
 
-async fn sync(state: &AppState, client: &chaptarr::Client, cfg: &Config) -> Result<usize> {
+async fn sync(state: &Shared, client: &chaptarr::Client, cfg: &Config) -> Result<usize> {
     let map = |p: &str| chaptarr::map_path(p, &cfg.chaptarr_path_prefix, &cfg.media_path_prefix);
     // A wrong path mapping fails the sync, instead of storing paths we can't read.
     for root in client.root_folders().await? {
@@ -239,15 +239,21 @@ async fn sync(state: &AppState, client: &chaptarr::Client, cfg: &Config) -> Resu
         .into_iter()
         .map(|p| to_book(p, map))
         .collect();
-    db::replace_library(&mut state.db(), &books)?;
-    Ok(books.len())
+    let n = books.len();
+    let state = state.clone();
+    // SQLite work blocks; keep it, and the database lock, off the runtime's threads.
+    tokio::task::spawn_blocking(move || db::replace_library(&mut state.db(), &books)).await??;
+    Ok(n)
 }
 
 fn to_book(pair: Pair, map: impl Fn(&str) -> String) -> db::Book {
     let files = |r: &Option<Record>| {
         r.iter()
             .flat_map(|r| &r.files)
-            .map(|f| (map(&f.path), f.size))
+            .map(|f| db::File {
+                path: map(&f.path),
+                size: f.size,
+            })
             .collect()
     };
     let main = pair.main();

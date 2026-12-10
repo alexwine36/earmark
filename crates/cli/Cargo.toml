@@ -23,5 +23,5 @@ clap = { version = "4", features = ["derive"] }
 audio.workspace = true
 engine.workspace = true
 text.workspace = true
-index.workspace = true
 resolver.workspace = true
+pipeline.workspace = true

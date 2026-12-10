@@ -13,12 +13,21 @@ pub struct Timeline {
 }
 
 impl Timeline {
-    /// Files must already be in play order; see [`sort_numeric`].
+    /// Files must already be in play order; see [`sort_numeric`]. Probes up to
+    /// eight files at a time.
     pub fn open(files: Vec<PathBuf>) -> Result<Self> {
-        let durations = files
-            .iter()
-            .map(|f| probe_ms(f))
-            .collect::<Result<Vec<_>>>()?;
+        let per_thread = files.len().div_ceil(8).max(1);
+        let durations = std::thread::scope(|s| {
+            let probes: Vec<_> = files
+                .chunks(per_thread)
+                .map(|c| s.spawn(move || c.iter().map(|f| probe_ms(f)).collect::<Result<Vec<_>>>()))
+                .collect();
+            probes
+                .into_iter()
+                .map(|p| p.join().expect("a probe thread only runs ffprobe"))
+                .collect::<Result<Vec<_>>>()
+        })?
+        .concat();
         Ok(Self::from_durations(files, &durations))
     }
 
@@ -28,6 +37,11 @@ impl Timeline {
             starts_ms.push(starts_ms.last().unwrap() + d);
         }
         Self { files, starts_ms }
+    }
+
+    /// Each file's duration, in play order.
+    pub fn durations_ms(&self) -> impl Iterator<Item = u64> + '_ {
+        self.starts_ms.windows(2).map(|w| w[1] - w[0])
     }
 
     pub fn total_ms(&self) -> u64 {
@@ -100,7 +114,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 // shortcut: shells out to ffprobe/ffmpeg; move to symphonia (or ffmpeg bindings) for the server.
-pub fn probe_ms(path: &Path) -> Result<u64> {
+fn probe_ms(path: &Path) -> Result<u64> {
     let out = Command::new("ffprobe")
         .args([
             "-v",
@@ -215,6 +229,7 @@ mod tests {
         assert_eq!(tl.locate(1700), (2, 200));
         assert_eq!(tl.locate(3500), (2, 2000)); // end clamps to last file
         assert_eq!(tl.global(2, 200), 1700);
+        assert_eq!(tl.durations_ms().collect::<Vec<_>>(), [1000, 500, 2000]);
     }
 
     #[test]

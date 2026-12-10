@@ -49,7 +49,7 @@ All crates live in `crates/` in one Cargo workspace.
   }
   pub struct Segment { pub start_ms: u32, pub end_ms: u32, pub text: String, pub confidence: Option<f32> }
   ```
-- `run_chunk` is the per-chunk job every worker runs: decode a chunk near a time, transcribe it, search the index. The engine gets the book's language (EPUB `dc:language`, else English); English-only models ignore it.
+- `load` takes the book's language (EPUB `dc:language`, else English); English-only models ignore it. The crate depends on nothing else in the workspace.
 - Each backend is a cargo feature, so a build includes only what it needs:
 
   | Feature | Runtime | Where it fits |
@@ -78,7 +78,10 @@ All crates live in `crates/` in one Cargo workspace.
 - Rejects hits that break the order of the book (longest increasing run, or RANSAC if needed), fills gaps by time, and gives each block a confidence.
 - Decides which time range needs more chunks next. That's the work queue's input.
 - `Policy` is the sampling policy: first-pass spacing (120 s), refinement at the midpoints of the stretches the resolver distrusts (at most 32 a round), and a budget per book (1,000 chunks).
-- `BlockMap` is the serializable output: each block's id, state and start time, plus the anchors.
+- Builds the `BlockMap` (defined in `types`, so the TS apps get it too): each block's id, state and start time, plus the anchors.
+
+### `pipeline`
+- What the server's worker and the CLI share, on top of the crates above: `ChunkJob` (a book's `BookSpec`, the per-book part with engine, model, language, EPUB and audio files with durations, plus a time and length), `run_chunk` (decode, transcribe, search), `Runner` (keeps the engine and the last book read), and `round` (resolve what's been sampled, build the map, and say what's next: more chunks, ready, or no match).
 - Lookups in both directions: `time → block` (listening, then switching to reading) and `block → time` (reading, then switching to listening).
 
 ## Jobs and workers
@@ -92,11 +95,11 @@ How the server does it today (all in SQLite, `apps/server`):
 
 - **Books have stable integer ids.** Sync matches each paired book on any id Chaptarr knows it by (both records' `foreignBookId`, their files' provider ids, and the record ids), so a book that gains its second format keeps its id, block map and jobs.
 - **Book states:** not processing (a file is missing) → queued → processing → ready, or failed (shown as "needs attention" with the error). A book with both files is queued when it first has both, when a file's path or size changes, or on `POST /api/books/:id/process`. Any of these starts over: jobs and map are dropped.
-- **Two kinds of leased work**, both with a 10-minute lease, so a crashed worker's work is retried: book work (plan the first pass: probe the audio, read the EPUB, queue the chunks; or resolve a finished round) and chunk jobs (`ChunkJob`: book id, time, engine, model, language, EPUB path, audio files with durations, as JSON). A chunk job is tried 3 times, then failed; its error shows on the book, and the round goes on without it.
+- **Two kinds of leased work**, both with a 10-minute lease, so abandoned work is retried: book work (plan the first pass: probe the audio in parallel, read the EPUB's language, store the `BookSpec` on the book and queue the chunks; or resolve a finished round) and chunk jobs (a row with the time and length; leasing joins in the book's spec to hand out a self-contained `ChunkJob`). A chunk job is tried 3 times, then failed; its error shows on the book, and the round goes on without it. All leases are released when the server starts, since today one process owns them all.
 - **A round ends** when the book has no queued or leased jobs. A worker then resolves everything sampled so far, stores the map (so it fills in while refining), and queues the chunks the policy asks for. When it asks for none, the book is ready, or failed if nothing matched.
-- **The worker** is `WORKERS` threads (default 1), each with its own engine (`ENGINE`, `MODEL`; loaded once) and its last book cached. Jobs are leased book by book, so one book finishes, refinement included, before the next starts.
+- **The worker** is `WORKERS` threads (default 1), each with its own engine (`ENGINE`, `MODEL`; loaded once) and its last book cached. Jobs are leased book by book, so one book finishes, refinement included, before the next starts. A queued book is planned only while fewer than `WORKERS` books are processing, so a large first import starts transcribing at once.
 - **API:** `GET /api/books/:id` (status, sync %, job counts, round, error), `GET /api/books/:id/map` (the latest `BlockMap`), `POST /api/books/:id/process`.
-- **Schema versions:** `PRAGMA user_version`. Any version other than the current one is recreated, which is fine while nothing but derived data is stored. Write real migrations before positions or settings are stored.
+- **Schema versions:** `PRAGMA user_version`. Any version other than the current one is recreated, which is fine while nothing but derived data is stored. Write real migrations before positions or settings are stored. The database runs in WAL mode.
 
 ## Library sync
 
@@ -119,7 +122,7 @@ packages/
   screens/     shared screens, built on a data-client interface
   bindings/    TS types generated from Rust (specta), with a drift check
 crates/
-  audio, engine, text, index, resolver, cli
+  audio, engine, text, index, resolver, pipeline, types, chaptarr, cli
 ```
 
 - **One data interface for both apps.** `screens` call a typed client. On web it's HTTP to the server. On mobile it's Tauri commands backed by local SQLite. The Rust types live once in a shared crate, and `specta` (with `tauri-specta` for commands) generates the TS types and command bindings. A CI script fails if the generated bindings drift from the Rust types, as in skein.
@@ -157,7 +160,7 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 
 ### Deferred from the server step
 
-- Run decoding and transcription at the same time (decode workers feed a channel), and probe file durations in parallel.
+- Run decoding and transcription at the same time (decode workers feed a channel).
 - Replace the per-chunk ffmpeg process (decoding cost above).
 - Docker/NAS builds must set `GGML_NATIVE=ON`. The repo's `.cargo/config.toml` turns it off for the M5 Mac.
 - Add requested/downloading from Chaptarr's queue to `LibraryStatus`.
@@ -166,7 +169,7 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 - HTTP lease endpoints for remote (mobile) workers. `ChunkJob` and `ChunkResult` already serialize; the database lease is the only transport today.
 - Each whisper.cpp job uses every CPU thread. With `WORKERS` above 1, cap threads per worker so the NAS stays responsive.
 - Fill `LibraryBook::chapters` from the block map, and flag a low anchor rate (edition mismatch) as needing attention. Today only errors and "nothing matched at all" do.
-- Every chunk job repeats the book's audio file list. Fine for hundreds of jobs per book; move it to a per-book record if it grows.
+- Releasing every lease at startup assumes one process owns them. Keep remote workers' leases once they exist.
 - Text normalization (numbers spelled out) is English-only, even though engines now get the book's language.
 
 ### Deferred to the next UI work

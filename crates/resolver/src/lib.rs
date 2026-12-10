@@ -4,8 +4,7 @@
 //! that increase in both time and book offset at a plausible reading speed. Blocks between
 //! two close anchors get times by linear interpolation; anything else is unresolved.
 
-use serde::{Deserialize, Serialize};
-pub use types::State;
+pub use types::{BlockMap, MappedBlock, State};
 
 /// One transcribed chunk: when it starts and where (if anywhere) it matched the book.
 #[derive(Debug, Clone, Copy)]
@@ -44,33 +43,6 @@ pub struct Resolution {
     /// Start time of each block; `None` when unresolved.
     pub times: Vec<Option<u64>>,
     max_gap_ms: u64,
-}
-
-/// The block ↔ time map a book's processing produces, as stored and served.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BlockMap {
-    pub blocks: Vec<MappedBlock>,
-    /// (time_ms, block index) of every anchor, in order.
-    pub anchors: Vec<(u64, usize)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MappedBlock {
-    /// The block's stable id (`text::BlockId` as a string).
-    pub id: String,
-    pub state: State,
-    pub start_ms: Option<u64>,
-}
-
-impl BlockMap {
-    /// Share of blocks that have a time (anchored or guessed), 0–100.
-    #[must_use]
-    pub fn synced_pct(&self) -> u8 {
-        let synced = self.blocks.iter().filter(|b| b.start_ms.is_some()).count();
-        (100 * synced / self.blocks.len().max(1)) as u8
-    }
 }
 
 /// How a book gets sampled: an even first pass, then refinement rounds at the midpoints
@@ -226,18 +198,17 @@ impl Resolution {
         Some(a.1 + ((t - a.0) as f64 / (b.0 - a.0) as f64 * (b.1 - a.1) as f64) as u32)
     }
 
-    /// The map for blocks with these ids; `block_starts` as given to [`resolve`].
+    /// The map for blocks with these ids, in book order. `block_at` maps a char offset to
+    /// its block, as `Index::block_at` does.
     #[must_use]
     pub fn block_map(
         &self,
         ids: impl IntoIterator<Item = String>,
-        block_starts: &[u32],
+        block_at: impl Fn(u32) -> usize,
     ) -> BlockMap {
-        let block_at = |off: u32| {
-            block_starts
-                .partition_point(|&s| s <= off)
-                .saturating_sub(1)
-        };
+        // Map times fit u32 ms (49 days); saturate rather than wrap if one ever doesn't.
+        let ms = |t: u64| u32::try_from(t).unwrap_or(u32::MAX);
+        let index = |b: usize| u32::try_from(b).unwrap_or(u32::MAX);
         BlockMap {
             blocks: ids
                 .into_iter()
@@ -245,13 +216,13 @@ impl Resolution {
                 .map(|(id, (&state, &start_ms))| MappedBlock {
                     id,
                     state,
-                    start_ms,
+                    start_ms: start_ms.map(ms),
                 })
                 .collect(),
             anchors: self
                 .anchors
                 .iter()
-                .map(|&(t, o)| (t, block_at(o)))
+                .map(|&(t, o)| (ms(t), index(block_at(o))))
                 .collect(),
         }
     }

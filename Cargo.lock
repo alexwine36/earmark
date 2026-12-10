@@ -475,7 +475,7 @@ dependencies = [
  "audio",
  "clap",
  "engine",
- "index",
+ "pipeline",
  "resolver",
  "serde",
  "serde_json",
@@ -816,13 +816,10 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "audio",
  "candle-core",
  "candle-nn",
  "candle-transformers",
  "hf-hub",
- "index",
- "serde",
  "serde_json",
  "tokenizers 0.22.2",
  "whisper-rs",
@@ -2027,6 +2024,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
+name = "pipeline"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "audio",
+ "engine",
+ "index",
+ "resolver",
+ "serde",
+ "serde_json",
+ "text",
+ "types",
+]
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2385,7 +2397,6 @@ dependencies = [
 name = "resolver"
 version = "0.1.0"
 dependencies = [
- "serde",
  "types",
 ]
 
@@ -2664,16 +2675,14 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "audio",
  "axum",
  "chaptarr",
  "engine",
- "index",
+ "pipeline",
  "resolver",
  "rusqlite",
  "serde",
  "serde_json",
- "text",
  "tokio",
  "tower",
  "types",

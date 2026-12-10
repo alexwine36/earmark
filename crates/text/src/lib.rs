@@ -55,11 +55,22 @@ pub struct Block {
 pub struct Book {
     pub spine: Vec<String>,
     pub blocks: Vec<Block>,
-    /// Primary subtag of the OPF's `dc:language`, lowercased (`en-GB` → `en`).
-    pub language: Option<String>,
+    language: String,
 }
 
-pub fn read_epub(path: &Path) -> Result<Book> {
+impl Book {
+    /// ISO 639-1 code of the book's language: the primary subtag of the OPF's
+    /// `dc:language` (`en-GB` → `en`), or `en` when it has none.
+    #[must_use]
+    pub fn language(&self) -> &str {
+        &self.language
+    }
+}
+
+type Zip = zip::ZipArchive<std::fs::File>;
+
+/// Opens the EPUB and reads its package document: (archive, OPF path, OPF text).
+fn open_opf(path: &Path) -> Result<(Zip, String, String)> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
     let container = read_entry(&mut zip, "META-INF/container.xml")?;
     let doc = roxmltree::Document::parse(&container)?;
@@ -70,6 +81,26 @@ pub fn read_epub(path: &Path) -> Result<Book> {
         .context("container.xml has no rootfile")?
         .to_string();
     let opf = read_entry(&mut zip, &opf_path)?;
+    Ok((zip, opf_path, opf))
+}
+
+fn language_of(opf: &roxmltree::Document) -> String {
+    opf.descendants()
+        .find(|n| n.tag_name().name() == "language")
+        .and_then(|n| n.text())
+        .and_then(|t| t.trim().split(['-', '_']).next())
+        .filter(|l| !l.is_empty())
+        .map_or_else(|| "en".into(), str::to_lowercase)
+}
+
+/// The book's language (see [`Book::language`]) without reading its text.
+pub fn read_language(path: &Path) -> Result<String> {
+    let (_, _, opf) = open_opf(path)?;
+    Ok(language_of(&roxmltree::Document::parse(&opf)?))
+}
+
+pub fn read_epub(path: &Path) -> Result<Book> {
+    let (mut zip, opf_path, opf) = open_opf(path)?;
     let doc = roxmltree::Document::parse(&opf)?;
     let opf_dir = opf_path.rsplit_once('/').map_or("", |(d, _)| d);
     let href_of = |id: &str| {
@@ -83,13 +114,7 @@ pub fn read_epub(path: &Path) -> Result<Book> {
         .filter_map(|n| href_of(n.attribute("idref")?))
         .map(|href| resolve_href(opf_dir, href))
         .collect();
-    let language = doc
-        .descendants()
-        .find(|n| n.tag_name().name() == "language")
-        .and_then(|n| n.text())
-        .and_then(|t| t.trim().split(['-', '_']).next())
-        .filter(|l| !l.is_empty())
-        .map(str::to_lowercase);
+    let language = language_of(&doc);
     let mut blocks = Vec::new();
     for (i, href) in spine.iter().enumerate() {
         let html = read_entry(&mut zip, href)?;
@@ -546,7 +571,8 @@ mod tests {
             .map(|b| (b.id.spine, b.text.as_str()))
             .collect();
         assert_eq!(t, [(0, "Two"), (0, "Para."), (0, ""), (1, "One & only.")]);
-        assert_eq!(book.language.as_deref(), Some("en"));
+        assert_eq!(book.language(), "en");
+        assert_eq!(read_language(&path).unwrap(), "en");
         assert_eq!(
             book.blocks[2].kind,
             Kind::Image {
