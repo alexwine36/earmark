@@ -3,19 +3,34 @@ import { Progress } from "@repo/ui/components/progress";
 import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type DataClient, type LibraryBook, syncStatus } from "./client";
+import {
+  type DataClient,
+  isReady,
+  type LibraryBook,
+  syncStatus,
+} from "./client";
 
 export function LibraryScreen({ client }: { client: DataClient }) {
   const [books, setBooks] = useState<LibraryBook[]>();
+  const [error, setError] = useState<string>();
 
   useEffect(() => {
     let live = true;
-    client.listBooks().then((b) => live && setBooks(b));
+    client.listBooks().then(
+      (b) => live && setBooks(b),
+      (e: unknown) => live && setError(String(e)),
+    );
     return () => {
       live = false;
     };
   }, [client]);
 
+  if (error)
+    return (
+      <p role="alert" className="p-5 text-destructive">
+        Couldn't load your library: {error}
+      </p>
+    );
   if (!books) return <p className="p-5 text-muted-foreground">Loading…</p>;
   const [current, ...rest] = books;
   if (!current) return <p className="p-5">Your library is empty.</p>;
@@ -30,7 +45,7 @@ export function LibraryScreen({ client }: { client: DataClient }) {
           {current.title}
         </h2>
         <div className="text-sm text-muted-foreground">{current.author}</div>
-        <Progress className="mt-3 h-1" value={6} />
+        <Progress className="mt-3 h-1" value={current.progress} />
         <div className="mt-4 grid grid-cols-2 gap-2">
           <Button variant="secondary" size="lg">
             <BookOpen />
@@ -67,7 +82,7 @@ function BookRow({ book }: { book: LibraryBook }) {
           <span
             className={cn(
               "size-[7px] rounded-full",
-              status === "Ready" ? "bg-success" : "bg-sync-guessed",
+              isReady(book.chapters) ? "bg-success" : "bg-sync-guessed",
             )}
           />
           {status}

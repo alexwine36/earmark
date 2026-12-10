@@ -150,6 +150,12 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 - Replace the per-chunk ffmpeg process (decoding cost above).
 - Docker/NAS builds must set `GGML_NATIVE=ON`. The repo's `.cargo/config.toml` turns it off for the M5 Mac.
 - Pass the book's language to the engines instead of forcing English.
+- The server should send each book's library status (ready / readable with a percentage / waiting / requested / downloading / needs attention, per ux.md) as a type in `crates/types`, instead of `screens` working it out from per-chapter states.
+
+### Deferred to the next UI work
+
+- Put ux.md's UI type scale (12/13/15/17/20/24/30 px) and the pill shadow into the `@theme` tokens, and replace one-off sizes like `text-[13px]` in components. This changes rendered sizes slightly (14→13, 16→15 px).
+- Move `BookRow` and a `StatusLine` into `ui` once a second screen needs them (ux.md's component list).
 
 ## Build order
 

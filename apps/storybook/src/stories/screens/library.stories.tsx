@@ -23,3 +23,15 @@ export const Typical: Story = {
 };
 
 export const EmptyFirstRun: Story = { args: { client: mockClient([]) } };
+
+export const LoadFailed: Story = {
+  args: {
+    client: { listBooks: () => Promise.reject(new Error("server offline")) },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "server offline",
+    );
+  },
+};

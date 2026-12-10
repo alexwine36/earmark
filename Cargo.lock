@@ -2260,7 +2260,7 @@ dependencies = [
 name = "resolver"
 version = "0.1.0"
 dependencies = [
- "serde",
+ "types",
 ]
 
 [[package]]

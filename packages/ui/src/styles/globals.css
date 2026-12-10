@@ -32,7 +32,7 @@
   --warning-foreground: oklch(0.25 0.05 70);
   --success: var(--primary);
   --sync-anchored: oklch(0.55 0.1 120);
-  --sync-guessed: oklch(0.8 0.13 80);
+  --sync-guessed: var(--warning);
   --sync-unresolved: oklch(0.88 0.005 110);
 }
 
@@ -67,7 +67,8 @@
   --page-ink: oklch(0.21 0.012 110);
   --page-muted: oklch(0.47 0.012 110);
   --page-now: oklch(0.95 0.045 112);
-  --page-mark: var(--primary);
+  /* Literal, not var(--primary): page themes must not follow the app's light/dark mode. */
+  --page-mark: oklch(0.47 0.085 118);
 }
 [data-page="sepia"] {
   --page: oklch(0.92 0.03 80);
@@ -81,7 +82,7 @@
   --page-ink: oklch(0.88 0.008 100);
   --page-muted: oklch(0.68 0.01 105);
   --page-now: oklch(0.27 0.035 112);
-  --page-mark: var(--primary);
+  --page-mark: oklch(0.82 0.12 112);
 }
 [data-page="night"] {
   --page: oklch(0 0 0);

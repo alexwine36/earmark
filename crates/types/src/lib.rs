@@ -13,14 +13,17 @@ pub enum State {
     Unresolved,
 }
 
-/// Where a text block starts in the audio.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+/// A book as the library screen shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct BlockTime {
-    pub block_id: u32,
-    pub state: State,
-    // u32 so it maps to a TS `number` (49 days of audio is plenty).
-    pub start_ms: u32,
+pub struct LibraryBook {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    /// Reading position, 0–100.
+    pub progress: u8,
+    /// Sync state per chapter, in reading order. Empty until processing starts.
+    pub chapters: Vec<State>,
 }
 
 #[cfg(test)]
@@ -29,7 +32,7 @@ mod tests {
 
     #[test]
     fn export_typescript_bindings() {
-        let types = specta::Types::default().register::<BlockTime>();
+        let types = specta::Types::default().register::<LibraryBook>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"
@@ -41,14 +44,16 @@ mod tests {
 
     #[test]
     fn serializes_camel_case() {
-        let t = BlockTime {
-            block_id: 7,
-            state: State::Guessed,
-            start_ms: 1500,
+        let b = LibraryBook {
+            id: "a".into(),
+            title: "T".into(),
+            author: "A".into(),
+            progress: 6,
+            chapters: vec![State::Guessed],
         };
         assert_eq!(
-            serde_json::to_string(&t).unwrap(),
-            r#"{"blockId":7,"state":"guessed","startMs":1500}"#
+            serde_json::to_string(&b).unwrap(),
+            r#"{"id":"a","title":"T","author":"A","progress":6,"chapters":["guessed"]}"#
         );
     }
 }

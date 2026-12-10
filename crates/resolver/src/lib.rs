@@ -4,7 +4,7 @@
 //! that increase in both time and book offset at a plausible reading speed. Blocks between
 //! two close anchors get times by linear interpolation; anything else is unresolved.
 
-use serde::Serialize;
+pub use types::State;
 
 /// One transcribed chunk: when it starts and where (if anywhere) it matched the book.
 #[derive(Debug, Clone, Copy)]
@@ -12,14 +12,6 @@ pub struct Sample {
     pub time_ms: u64,
     pub offset: Option<u32>,
     pub score: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum State {
-    Anchored,
-    Guessed,
-    Unresolved,
 }
 
 #[derive(Debug, Clone)]

@@ -16,3 +16,4 @@ engine = { path = "crates/engine" }
 text = { path = "crates/text" }
 index = { path = "crates/index" }
 resolver = { path = "crates/resolver" }
+types = { path = "crates/types" }

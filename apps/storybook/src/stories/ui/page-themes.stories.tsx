@@ -20,7 +20,7 @@ export const Page: Story = {
           The Mole had been working very hard all the morning, spring-cleaning
           his little home.
         </p>
-        <p className="indent-[1.4em] bg-page-now shadow-[0_0_0_8px_var(--page-now)]">
+        <p className="indent-[1.4em] bg-page-now ring-8 ring-page-now">
           Spring was moving in the air above and in the earth below and around
           him, penetrating even his dark and lowly little house.
         </p>

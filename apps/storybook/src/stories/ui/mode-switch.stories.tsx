@@ -23,19 +23,19 @@ export const Read: Story = { args: { to: "read" } };
 export const Unavailable: Story = {
   args: {
     unavailable: {
-      label: "ch. 12+",
+      label: "processing",
       reason:
-        "Audio sync reaches chapter 11. Listen from the start of chapter 12 anyway?",
+        "Audio is synced up to chapter 11. This chapter is still being processed.",
     },
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: "Listen · ch. 12+" }),
+      canvas.getByRole("button", { name: "Listen · processing" }),
     );
     await expect(args.onSwitch).not.toHaveBeenCalled();
     await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Audio sync reaches chapter 11",
+      "Audio is synced up to chapter 11",
     );
   },
 };
