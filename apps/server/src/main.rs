@@ -2,6 +2,7 @@
 //! and serves both over HTTP.
 
 mod db;
+mod reader;
 mod worker;
 
 use std::{
@@ -93,6 +94,9 @@ struct AppState {
     sync: Mutex<SyncStatus>,
     /// Wakes the sync loop early (webhook).
     trigger: Notify,
+    /// shortcut: only the last book opened is kept parsed (one user reads one book at a
+    /// time); keep a few once several readers share a server.
+    content: Mutex<Option<Arc<reader::Content>>>,
 }
 
 impl AppState {
@@ -101,6 +105,7 @@ impl AppState {
             db: Mutex::new(db),
             sync: Mutex::default(),
             trigger: Notify::new(),
+            content: Mutex::default(),
         })
     }
 
@@ -119,6 +124,13 @@ fn router(state: Shared) -> Router {
         .route("/api/books/{id}", get(book))
         .route("/api/books/{id}/map", get(book_map))
         .route("/api/books/{id}/process", post(process))
+        .route("/api/books/{id}/content", get(reader::content))
+        .route("/api/books/{id}/assets/{*href}", get(reader::asset))
+        .route("/api/books/{id}/audio/{n}", get(reader::audio))
+        .route(
+            "/api/books/{id}/position",
+            get(reader::position).put(reader::save_position),
+        )
         .route("/api/webhooks/chaptarr", post(webhook))
         .with_state(state)
 }
@@ -304,6 +316,155 @@ mod tests {
         assert_eq!(books.len(), 1);
         assert_eq!(books[0].id, "1");
         assert_eq!(books[0].status, LibraryStatus::AudiobookMissing);
+    }
+
+    /// A two-chapter EPUB with a heading, a paragraph and an image.
+    fn tiny_epub(path: &Path) {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let files: [(&str, &[u8]); 5] = [
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/content.opf",
+                br#"<package><manifest><item id="c1" href="c1.xhtml"/><item id="c2" href="c2.xhtml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"#,
+            ),
+            (
+                "OEBPS/c1.xhtml",
+                b"<html><body><h1>One</h1><p>First words.</p></body></html>",
+            ),
+            (
+                "OEBPS/c2.xhtml",
+                br#"<html><body><p><img src="img/a.png" alt="A map"/></p></body></html>"#,
+            ),
+            ("OEBPS/img/a.png", b"PNGDATA"),
+        ];
+        for (name, body) in files {
+            z.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    #[tokio::test]
+    async fn reader_endpoints() {
+        use types::{BlockKind, ContentBlock, Mode, Position};
+        let dir = std::env::temp_dir().join(format!("read-sync-reader-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (epub, mp3) = (dir.join("b.epub"), dir.join("b.mp3"));
+        tiny_epub(&epub);
+        std::fs::write(&mp3, b"ID3audio").unwrap();
+        let (epub, mp3) = (epub.to_str().unwrap(), mp3.to_str().unwrap());
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        db::replace_library(&mut conn, &[db::test_book(&["b"], &[epub], &[mp3])]).unwrap();
+        let spec = pipeline::BookSpec {
+            engine: "e".into(),
+            model: "m".into(),
+            language: "en".into(),
+            epub: epub.into(),
+            audio: vec![pipeline::AudioFile {
+                path: mp3.into(),
+                ms: 60_000,
+            }],
+        };
+        conn.execute(
+            "UPDATE books SET spec = ?1",
+            [serde_json::to_string(&spec).unwrap()],
+        )
+        .unwrap();
+        let app = router(AppState::new(conn));
+        let call = |req: Request<Body>| {
+            let app = app.clone();
+            async move {
+                let res = app.oneshot(req).await.unwrap();
+                let status = res.status();
+                let mime = res.headers().get(header::CONTENT_TYPE).cloned();
+                let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, mime, body)
+            }
+        };
+        let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+
+        let (status, _, body) = call(get("/api/books/1/content")).await;
+        assert_eq!(status, StatusCode::OK);
+        let blocks: Vec<ContentBlock> = serde_json::from_slice(&body).unwrap();
+        let kinds: Vec<_> = blocks.iter().map(|b| (b.spine, b.kind.clone())).collect();
+        assert_eq!(
+            kinds,
+            [
+                (0, BlockKind::Heading),
+                (0, BlockKind::Paragraph),
+                (
+                    1,
+                    BlockKind::Image {
+                        href: "OEBPS/img/a.png".into()
+                    }
+                )
+            ]
+        );
+        let (status, mime, body) = call(get("/api/books/1/assets/OEBPS/img/a.png")).await;
+        assert_eq!((status, &body[..]), (StatusCode::OK, &b"PNGDATA"[..]));
+        assert_eq!(mime.unwrap(), "image/png");
+        // In the EPUB but not an image block, or not in it at all: refused.
+        for uri in [
+            "/api/books/1/assets/OEBPS/c1.xhtml",
+            "/api/books/1/assets/..%2F..%2Fetc%2Fpasswd",
+        ] {
+            assert_eq!(call(get(uri)).await.0, StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        let range = Request::get("/api/books/1/audio/0")
+            .header(header::RANGE, "bytes=3-")
+            .body(Body::empty())
+            .unwrap();
+        let (status, mime, body) = call(range).await;
+        assert_eq!(
+            (status, &body[..]),
+            (StatusCode::PARTIAL_CONTENT, &b"audio"[..])
+        );
+        assert_eq!(mime.unwrap(), "audio/mpeg");
+        assert_eq!(
+            call(get("/api/books/1/audio/1")).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let (_, _, body) = call(get("/api/books/1")).await;
+        let detail: types::BookDetail = serde_json::from_slice(&body).unwrap();
+        assert_eq!(detail.audio_ms, [60_000]);
+
+        assert_eq!(&call(get("/api/books/1/position")).await.2[..], b"null");
+        let p = Position {
+            block_id: blocks[1].id.clone(),
+            ms: 15_000,
+            mode: Mode::Read,
+            updated_at: 1_765_000_000_000,
+        };
+        let put = |uri: &str| {
+            Request::put(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&p).unwrap()))
+                .unwrap()
+        };
+        assert_eq!(
+            call(put("/api/books/1/position")).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            call(put("/api/books/9/position")).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let (_, _, body) = call(get("/api/books/1/position")).await;
+        assert_eq!(serde_json::from_slice::<Position>(&body).unwrap(), p);
+        let (_, _, body) = call(get("/api/library")).await;
+        assert_eq!(
+            serde_json::from_slice::<Vec<LibraryBook>>(&body).unwrap()[0].progress,
+            25
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]

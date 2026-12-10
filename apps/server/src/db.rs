@@ -9,7 +9,7 @@ use rusqlite::{
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use types::{BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus};
+use types::{BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Mode, Position};
 
 /// A book's stable id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -102,8 +102,9 @@ pub struct Book {
 /// A job that fails this many times (errors or expired leases) is given up on.
 const MAX_ATTEMPTS: i64 = 3;
 
-const VERSION: i64 = 2;
-const SCHEMA: &str = "
+/// The v2 schema, frozen. Databases older than v2 held only derived data and are recreated
+/// at v2; from v2 on, `MIGRATIONS` upgrade them step by step, keeping user data.
+const SCHEMA_V2: &str = "
 CREATE TABLE books (
   id INTEGER PRIMARY KEY,
   title TEXT NOT NULL,
@@ -152,24 +153,29 @@ CREATE INDEX jobs_by_book ON jobs (book_id);
 CREATE INDEX jobs_pending ON jobs (book_id, id) WHERE state IN ('queued', 'leased');
 ";
 
-pub fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let conn = Connection::open(path)?;
+/// `MIGRATIONS[i]` takes the schema from version `2 + i` to `3 + i`. Append only; never
+/// edit a step that has shipped.
+const MIGRATIONS: &[&str] = &[
+    // v3: reading positions, the first user data. Not touched by sync or reprocessing;
+    // gone only with the book itself.
+    "CREATE TABLE positions (
+       book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+       block_id TEXT NOT NULL,
+       ms INTEGER NOT NULL,
+       mode TEXT NOT NULL CHECK (mode IN ('read', 'listen')),
+       -- Unix ms, from the client.
+       updated_at INTEGER NOT NULL
+     );",
+];
+
+const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
+
+pub fn open(path: &Path) -> anyhow::Result<Connection> {
+    let mut conn = Connection::open(path)?;
     // WAL keeps API reads from waiting on the worker's writes; in-memory databases ignore it.
     conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version != VERSION {
-        // shortcut: no user data existed before v1, so any other version is recreated;
-        // write real migrations once positions or settings are stored.
-        conn.execute_batch(&format!(
-            "BEGIN;
-             DROP TABLE IF EXISTS jobs; DROP TABLE IF EXISTS files;
-             DROP TABLE IF EXISTS book_keys; DROP TABLE IF EXISTS books;
-             {SCHEMA}
-             PRAGMA user_version = {VERSION};
-             COMMIT;"
-        ))?;
-    }
+    migrate(&mut conn)?;
     // shortcut: every lease belongs to this process's workers, so leases left by a previous
     // run are dead and released now rather than after they expire; keep remote workers'
     // leases once they exist.
@@ -178,6 +184,33 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
          UPDATE books SET lease_until = NULL;",
     )?;
     Ok(conn)
+}
+
+/// Brings the schema to `VERSION` in one transaction.
+fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    anyhow::ensure!(
+        version <= VERSION,
+        "the database is at schema v{version}, newer than this build's v{VERSION}"
+    );
+    if version == VERSION {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    if version < 2 {
+        tx.execute_batch(&format!(
+            "DROP TABLE IF EXISTS jobs; DROP TABLE IF EXISTS files;
+             DROP TABLE IF EXISTS book_keys; DROP TABLE IF EXISTS books;
+             {SCHEMA_V2}"
+        ))?;
+    }
+    let done = usize::try_from(version.max(2) - 2).expect("version is at least 2 here");
+    for step in &MIGRATIONS[done..] {
+        tx.execute_batch(step)?;
+    }
+    tx.pragma_update(None, "user_version", VERSION)?;
+    tx.commit()?;
+    Ok(())
 }
 
 fn files_sig(b: &Book) -> String {
@@ -311,7 +344,11 @@ const BOOKS: &str = "
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
-  process, sync, error
+  process, sync, error,
+  -- Progress: the position's audio time over the audio's total length.
+  coalesce((SELECT min(100, 100 * p.ms / nullif(
+      (SELECT sum(a.value ->> 'ms') FROM json_each(books.spec, '$.audio') a), 0))
+    FROM positions p WHERE p.book_id = books.id), 0) AS progress
 FROM books";
 
 fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
@@ -328,7 +365,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
         author: r.get(2)?,
-        progress: 0,
+        progress: r.get(8)?,
         status,
         sync: r.get(6)?,
         chapters: Vec::new(),
@@ -371,12 +408,94 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
             Ok((r.get(0)?, jobs))
         },
     )?;
+    let audio_ms = spec(conn, id)?
+        .map(|s| {
+            s.audio
+                .iter()
+                .map(|a| u32::try_from(a.ms).unwrap_or(u32::MAX))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Some(BookDetail {
         book,
         error,
         round,
         jobs,
+        audio_ms,
     }))
+}
+
+/// The book's `BookSpec`, once processing has planned it.
+pub fn spec(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookSpec>> {
+    let spec: Option<String> = conn
+        .query_row("SELECT spec FROM books WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .flatten();
+    spec.map(|s| parse(&s, 0)).transpose()
+}
+
+/// The book's EPUB, if it has one.
+pub fn epub(conn: &Connection, id: BookId) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT path FROM files
+         WHERE book_id = ?1 AND media_type = 'ebook' AND lower(path) LIKE '%.epub'
+         ORDER BY path LIMIT 1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+const MODES: [(Mode, &str); 2] = [(Mode::Read, "read"), (Mode::Listen, "listen")];
+
+/// The book's position; outer `None` if there's no such book.
+pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<Position>>> {
+    conn.query_row(
+        "SELECT p.block_id, p.ms, p.mode, p.updated_at
+         FROM books b LEFT JOIN positions p ON p.book_id = b.id WHERE b.id = ?1",
+        [id],
+        |r| {
+            let Some(block_id) = r.get::<_, Option<String>>(0)? else {
+                return Ok(None);
+            };
+            let mode: String = r.get(2)?;
+            let mode = MODES
+                .iter()
+                .find(|(_, s)| *s == mode)
+                .map(|(m, _)| *m)
+                .ok_or(rusqlite::Error::InvalidColumnType(2, mode, Type::Text))?;
+            Ok(Some(Position {
+                block_id,
+                ms: r.get(1)?,
+                mode,
+                updated_at: r.get(3)?,
+            }))
+        },
+    )
+    .optional()
+}
+
+/// Stores the position unless a newer one is stored; false if there's no such book.
+pub fn save_position(conn: &Connection, id: BookId, p: &Position) -> rusqlite::Result<bool> {
+    let exists = conn
+        .query_row("SELECT 1 FROM books WHERE id = ?1", [id], |_| Ok(()))
+        .optional()?
+        .is_some();
+    if exists {
+        let (_, mode) = MODES
+            .iter()
+            .find(|(m, _)| *m == p.mode)
+            .expect("every mode is in MODES");
+        conn.execute(
+            "INSERT INTO positions (book_id, block_id, ms, mode, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
+               ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at
+             WHERE excluded.updated_at >= positions.updated_at",
+            params![id, p.block_id, p.ms, mode, p.updated_at],
+        )?;
+    }
+    Ok(exists)
 }
 
 /// The book's latest block map as stored JSON; outer `None` if there's no such book.
@@ -866,10 +985,87 @@ mod tests {
         assert!(claim_book(&conn, 0, 10, 2).unwrap().is_some());
     }
 
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("read-sync-{name}-{}.db", std::process::id()));
+        remove_db(&path);
+        path
+    }
+
+    fn remove_db(path: &Path) {
+        for suffix in ["", "-wal", "-shm"] {
+            std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
+        }
+    }
+
+    #[test]
+    fn v2_migrates_and_positions_survive_sync_and_reprocessing() {
+        let path = temp_db("v2");
+        {
+            // A database as the v2 server left it: one planned book.
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            old.execute(
+                "INSERT INTO books (id, title, author, files_sig, process, spec)
+                 VALUES (1, 'U', 'A', ?1, 'ready', ?2)",
+                params![
+                    files_sig(&test_book(&["u"], &["/u.epub"], &["/u.mp3"])),
+                    to_json(&spec()).unwrap()
+                ],
+            )
+            .unwrap();
+            old.execute_batch(
+                "INSERT INTO book_keys VALUES ('u', 1);
+                 INSERT INTO files VALUES (1, 'ebook', '/u.epub', 1), (1, 'audiobook', '/u.mp3', 1);
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        }
+        let mut conn = open(&path).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, VERSION);
+        assert_eq!(summary(&conn), [("U".into(), LibraryStatus::Ready)]);
+        let id = BookId(1);
+        assert_eq!(position(&conn, id).unwrap(), Some(None));
+        assert_eq!(position(&conn, BookId(9)).unwrap(), None);
+
+        let at = |ms, updated_at| Position {
+            block_id: "0:/p[1]:0-5".into(),
+            ms,
+            mode: Mode::Listen,
+            updated_at,
+        };
+        assert!(save_position(&conn, id, &at(30_000, 10)).unwrap());
+        assert!(!save_position(&conn, BookId(9), &at(1, 10)).unwrap());
+        // An older position (another device, offline) doesn't replace a newer one.
+        save_position(&conn, id, &at(1_000, 5)).unwrap();
+        assert_eq!(library(&conn).unwrap()[0].progress, 50);
+
+        // Sync with changed files restarts processing; requeue does too. Neither loses it.
+        let mut changed = test_book(&["u"], &["/u.epub"], &["/u.mp3"]);
+        changed.audiobook_files[0].size = 2;
+        replace_library(&mut conn, &[changed]).unwrap();
+        assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
+        drop(conn);
+        let conn = open(&path).unwrap();
+        assert_eq!(position(&conn, id).unwrap(), Some(Some(at(30_000, 10))));
+        // No spec after the restart: no total to measure progress against.
+        assert_eq!(library(&conn).unwrap()[0].progress, 0);
+        drop(conn);
+
+        // A newer schema than this build knows is refused, not clobbered.
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", VERSION + 1)
+            .unwrap();
+        assert!(open(&path).is_err());
+        remove_db(&path);
+    }
+
     #[test]
     fn old_schema_is_recreated() {
-        let path = std::env::temp_dir().join(format!("read-sync-db-{}.db", std::process::id()));
-        std::fs::remove_file(&path).ok();
+        let path = temp_db("old");
         {
             let old = Connection::open(&path).unwrap();
             old.execute_batch(
@@ -907,8 +1103,6 @@ mod tests {
             .unwrap();
         assert_eq!(lease, None);
         drop(conn);
-        for suffix in ["", "-wal", "-shm"] {
-            std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
-        }
+        remove_db(&path);
     }
 }

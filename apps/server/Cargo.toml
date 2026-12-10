@@ -19,10 +19,13 @@ types.workspace = true
 engine = { workspace = true, features = ["whisper-cpp"] }
 pipeline.workspace = true
 resolver.workspace = true
+text.workspace = true
 rusqlite = { version = "0.40", features = ["bundled", "fallible_uint"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 engine = { workspace = true, features = ["whisper-cpp-metal"] }
-
-[dev-dependencies]
-tower = { version = "0.5", features = ["util"] }

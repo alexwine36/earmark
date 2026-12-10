@@ -52,6 +52,16 @@ pub struct Block {
     pub norm_map: Vec<u32>,
 }
 
+impl Block {
+    /// An `h1`–`h6` element, from the last step of its path.
+    #[must_use]
+    pub fn is_heading(&self) -> bool {
+        let tag = self.id.path.rsplit('/').next().unwrap_or_default();
+        let b = tag.as_bytes();
+        b.len() > 2 && b[0] == b'h' && (b'1'..=b'6').contains(&b[1]) && b[2] == b'['
+    }
+}
+
 pub struct Book {
     pub spine: Vec<String>,
     pub blocks: Vec<Block>,
@@ -131,6 +141,21 @@ pub fn read_epub(path: &Path) -> Result<Book> {
         blocks,
         language,
     })
+}
+
+/// The bytes of one file inside the EPUB, e.g. an image block's `href`.
+///
+/// # Errors
+///
+/// When the EPUB can't be opened or has no such file.
+pub fn read_file(path: &Path, name: &str) -> Result<Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let mut f = zip
+        .by_name(name)
+        .with_context(|| format!("missing {name} in EPUB"))?;
+    let mut out = Vec::with_capacity(usize::try_from(f.size()).unwrap_or(0));
+    f.read_to_end(&mut out)?;
+    Ok(out)
 }
 
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
@@ -579,6 +604,12 @@ mod tests {
                 href: "OEBPS/img/a.jpg".into()
             }
         );
+        assert!(book.blocks[0].is_heading() && !book.blocks[1].is_heading());
+        assert_eq!(
+            read_file(&path, "OEBPS/text/ch 1.xhtml").unwrap(),
+            b"<html><body><p>One &amp; only.</p></body></html>"
+        );
+        assert!(read_file(&path, "OEBPS/nope.jpg").is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 

@@ -98,6 +98,55 @@ pub struct BookDetail {
     /// The latest round (0 is the first pass); `None` before processing starts.
     pub round: Option<u32>,
     pub jobs: JobCounts,
+    /// Duration of each audio file in play order, in ms; `/api/books/{id}/audio/{n}`
+    /// serves file `n`. Empty until processing has probed the audio.
+    pub audio_ms: Vec<u32>,
+}
+
+/// One block of the book's text, in reading order, as the reader renders it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentBlock {
+    /// Same id as in the `BlockMap`.
+    pub id: String,
+    /// Spine (chapter file) index.
+    pub spine: u32,
+    #[serde(flatten)]
+    pub kind: BlockKind,
+    /// Display text; alt text for images.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum BlockKind {
+    Paragraph,
+    Heading,
+    /// `href` is the image's path in the EPUB; `/api/books/{id}/assets/{href}` serves it.
+    Image {
+        href: String,
+    },
+}
+
+/// Which view the reader was in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Read,
+    Listen,
+}
+
+/// The one reading position of a book (one user in v1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Position {
+    pub block_id: String,
+    /// Audio time of the position in ms: the playhead, or the block's start when reading.
+    pub ms: u32,
+    pub mode: Mode,
+    /// Unix ms, set by the client; an older position never replaces a newer one.
+    #[specta(type = f64)]
+    pub updated_at: i64,
 }
 
 /// A book's chunk jobs by state.
@@ -118,7 +167,9 @@ mod tests {
         let types = specta::Types::default()
             .register::<LibraryBook>()
             .register::<BookDetail>()
-            .register::<BlockMap>();
+            .register::<BlockMap>()
+            .register::<ContentBlock>()
+            .register::<Position>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"
