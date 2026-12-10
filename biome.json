@@ -9,6 +9,7 @@
     "includes": [
       "**",
       "!docs",
+      "!.agents",
       "!packages/bindings/src/index.ts",
       "!apps/web/src/routeTree.gen.ts"
     ]
