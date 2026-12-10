@@ -3,12 +3,7 @@ import { Progress } from "@repo/ui/components/progress";
 import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  type DataClient,
-  isReady,
-  type LibraryBook,
-  syncStatus,
-} from "./client";
+import { type DataClient, type LibraryBook, statusLine } from "./client";
 
 export function LibraryScreen({ client }: { client: DataClient }) {
   const [books, setBooks] = useState<LibraryBook[]>();
@@ -67,7 +62,7 @@ export function LibraryScreen({ client }: { client: DataClient }) {
 }
 
 function BookRow({ book }: { book: LibraryBook }) {
-  const status = syncStatus(book.chapters);
+  const status = statusLine[book.status];
   return (
     <li className="flex items-center gap-3.5 px-5 py-2.5">
       <div className="flex aspect-[2/3] w-12 items-center rounded-[3px] bg-muted p-1 font-reading text-[7px] leading-tight">
@@ -79,13 +74,8 @@ function BookRow({ book }: { book: LibraryBook }) {
           {book.author}
         </div>
         <div className="mt-1 flex items-center gap-2 text-[13px] text-muted-foreground">
-          <span
-            className={cn(
-              "size-[7px] rounded-full",
-              isReady(book.chapters) ? "bg-success" : "bg-sync-guessed",
-            )}
-          />
-          {status}
+          <span className={cn("size-[7px] rounded-full", status.dot)} />
+          {status.text}
         </div>
       </div>
     </li>

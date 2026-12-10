@@ -8,12 +8,16 @@ Read an ebook and listen to its audiobook from the same position. Design: [docs/
 - `packages/ui`: shadcn/ui on Tailwind CSS v4, with the theme from docs/ux.md
 - `packages/screens`: shared screens, built on the `DataClient` interface
 - `packages/bindings`: TS types generated from `crates/types` (specta)
+- `apps/server`: Rust HTTP API (axum): syncs the library from Chaptarr into SQLite and serves `/api`
 - `apps/web`: TanStack Start in SPA mode
 - `apps/storybook`: stories and interaction tests for `ui` and `screens`
 
 ```sh
 bun install          # also installs the lefthook git hooks
-bun run dev          # web on :3000
+bun run dev          # web on :3000, proxies /api to the server on :8080
+CHAPTARR_URL=http://chaptarr:8789 CHAPTARR_API_KEY=... \
+CHAPTARR_PATH_PREFIX=/data/media/books MEDIA_PATH_PREFIX=/mnt/books \
+  cargo run -p server  # also DATA_DIR (./data), SYNC_INTERVAL_SECS (900), PORT (8080)
 bun run storybook    # storybook on :6006
 ```
 

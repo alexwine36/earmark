@@ -6,9 +6,20 @@ export type LibraryBook = {
 	author: string,
 	/**  Reading position, 0–100. */
 	progress: number,
+	status: LibraryStatus,
 	/**  Sync state per chapter, in reading order. Empty until processing starts. */
 	chapters: State[],
 };
+
+/**
+ *  A book's library status, computed by the server. Today that's only what library
+ *  sync knows: which files exist. Processing states come with the job queue.
+ */
+export type LibraryStatus = 
+/**  Neither the ebook nor the audiobook is downloaded. */
+"wanted" | "ebookMissing" | "audiobookMissing" | 
+/**  Both files exist; not processed yet. */
+"imported";
 
 /**  How sure the resolver is about a block's audio position. */
 export type State = "anchored" | "guessed" | "unresolved";

@@ -1,4 +1,4 @@
-import type { LibraryBook, State } from "@repo/bindings";
+import type { LibraryBook, LibraryStatus } from "@repo/bindings";
 
 export type { LibraryBook };
 
@@ -7,14 +7,23 @@ export interface DataClient {
   listBooks(): Promise<LibraryBook[]>;
 }
 
-export function isReady(chapters: State[]): boolean {
-  return chapters.length > 0 && chapters.every((s) => s !== "unresolved");
-}
+/** The server's API, same origin (in dev, vite proxies `/api` to the server). */
+export const httpClient: DataClient = {
+  async listBooks() {
+    const res = await fetch("/api/library");
+    if (!res.ok) throw new Error(`the server answered ${res.status}`);
+    return res.json();
+  },
+};
 
-/** The one-line status shown on a library row. */
-export function syncStatus(chapters: State[]): string {
-  if (chapters.length === 0) return "Waiting for files";
-  if (isReady(chapters)) return "Ready";
-  const synced = chapters.filter((s) => s !== "unresolved").length;
-  return `Readable · sync ${Math.round((synced / chapters.length) * 100)}%`;
-}
+/** The one-line status shown on a library row (ux.md), with its dot color. */
+export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
+  {
+    wanted: { text: "Wanted", dot: "bg-muted-foreground" },
+    ebookMissing: { text: "Waiting for the ebook", dot: "bg-sync-guessed" },
+    audiobookMissing: {
+      text: "Waiting for the audiobook",
+      dot: "bg-sync-guessed",
+    },
+    imported: { text: "Imported", dot: "bg-success" },
+  };

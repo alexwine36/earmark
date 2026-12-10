@@ -1,0 +1,14 @@
+[
+  {
+    "id": 1,
+    "name": "Media Library - ebooks",
+    "path": "/data/media/books/ebooks",
+    "folderType": 2
+  },
+  {
+    "id": 2,
+    "name": "audiobooks - Media Library",
+    "path": "/data/media/books/audiobooks",
+    "folderType": 1
+  }
+]

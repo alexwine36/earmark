@@ -10,6 +10,7 @@ const mockBooks: LibraryBook[] = [
     title: "The Wind in the Willows",
     author: "Kenneth Grahame",
     progress: 6,
+    status: "imported",
     chapters: [a, a, a, a, a, a, a, a, a, a, a, g],
   },
   {
@@ -17,6 +18,7 @@ const mockBooks: LibraryBook[] = [
     title: "Middlemarch",
     author: "George Eliot",
     progress: 0,
+    status: "imported",
     chapters: [a, a, a, a, g, u, u, u, u, u, u, u],
   },
   {
@@ -24,6 +26,15 @@ const mockBooks: LibraryBook[] = [
     title: "Frankenstein",
     author: "Mary Shelley",
     progress: 0,
+    status: "audiobookMissing",
+    chapters: [],
+  },
+  {
+    id: "dracula",
+    title: "Dracula",
+    author: "Bram Stoker",
+    progress: 0,
+    status: "wanted",
     chapters: [],
   },
 ];
