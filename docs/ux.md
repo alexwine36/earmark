@@ -223,6 +223,17 @@ Our own components (in `ui`, so they have no data dependencies):
 
 The play functions run against a fake data client with one fixture book. Its block map mixes anchored, guessed and unresolved ranges, so stories and interaction tests share one source of truth.
 
+## Direction for the next design push (2026-12-10)
+
+Earmark is **an ebook reader and listener first**. Everything else (Chaptarr, processing, requests) is there to make reading and listening better, and stays out of the way.
+
+- **The library shows books you can read or listen to.** Wanted, missing-file and processing books are hidden by default, behind filters that start switched off. A book appears as soon as either format is usable.
+- **Ebooks and audiobooks are equal.** One book, one entry, one theme, whichever formats it has. Unlike Audiobookshelf, nobody picks "ebook library" or "audiobook library". A book with only one format still looks complete; the missing format is a quiet detail, not a warning.
+- **A proper library display:** covers, a real "Continue" shelf, sorting and filters, and a book page (with the sync map) designed together, not one screen at a time.
+- **A unified theme for books:** the reader, the player and the library share one visual language, so moving between reading, listening and browsing feels like one app.
+
+The current library (all Chaptarr books, with "Wanted" rows) is a placeholder from the server work and gets replaced in this push.
+
 ## Decisions (2026-12-09)
 
 1. **Switching to Read pauses the audio.** Follow-along stays opt-in.
