@@ -21,7 +21,7 @@ Context: [design.md](design.md) (block-level sync, processing on the NAS, Chapta
 
 ## The switch moment
 
-This is the heart of the product. The mode switch is always in the same spot: a pill at the bottom-right of the reader that says **Listen** (or **Read** in the player). It's also on the lock screen and in media notifications as "Open in reader".
+This is the heart of the product. The mode switch is always in the same spot: **Listen from here** at the bottom of the reader's controls (a tap on the middle of the page shows them; see "Design push decisions"), and a **Read** pill at the bottom-right of the player. It's also on the lock screen and in media notifications as "Open in reader".
 
 ### Read → Listen
 
@@ -242,11 +242,81 @@ The current library (all Chaptarr books, with "Wanted" rows) is a placeholder fr
 4. **One user.** Positions are not per user in v1.
 5. **Chaptarr requests follow the user's Chaptarr configuration** (which formats and profiles they've set up), defaulting to both formats.
 
+## Design push decisions (2026-12-11)
+
+Drawn on the "Earmark library directions" design canvas (claude.ai artifact, owner-only). Direction **A/C** won: A's moss-dark "reading lamp" base and layouts, with C's cover tint. This replaces the "list of rows" library above: rows survive as the List size.
+
+**Library**
+- **Continue** sits at the top, inside the cover-tinted header, with equal **Read** and **Listen** buttons.
+- **Filters** are A's chips: Reading · Ebook · Audiobook · Needs review (amber dot). A sort menu sits beside the book count.
+- **Each book** is its cover, then its title (two lines at most), then two format icons, book and headphones. A missing format's icon is faded. The format you used last is drawn in the accent colour.
+- **Progress** is a 4 px bar along the cover's bottom edge, inside the cover, with no extra spacing (5 px at Large size). There's no bar before you start, and a full one once you finish.
+
+**Book page:** A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the "needs review" panel (when there is one), the sync map, then chapters. The cover carries the same progress bar.
+
+**Appearance settings** (Settings › Appearance). Everything else is one fixed design, not a setting.
+
+| Setting | Options | Default |
+|---|---|---|
+| Theme | Dark · Light · System | System |
+| Tint from cover | on / off | on |
+| Library size | Compact (3 per row) · Large (2 per row) · List | Compact |
+
+- **Cover tint** colours the Continue header, the book page header and the whole player, taken from the book's cover. In dark it's a deep shade of the cover's hue with light text. In light it's a pale wash with dark text and a strong cover-hue **Listen** button. The reader page is never tinted. The library chrome and the progress fills stay moss.
+- **Light theme** uses a warm paper background (`oklch(0.975 0.01 85)`, as drawn), not pure white. Its amber is darker so it stays readable on paper. The `--background` token above changes to match when this is built.
+
+**Reader: text first, controls on tap** (closer to Apple Books)
+- **By default** the reader shows only the book's title at the top, the page, and the page number at the bottom. Text is justified and hyphenated.
+- **A tap on the middle of the page** shows the controls, and the page dims behind them:
+  - a top bar: back, chapter, contents, Aa;
+  - a floating bottom panel: page scrubber, "p. 84 of 412 · 9 min left in chapter", search, and **Listen from here**.
+- **Taps near the edges** turn the page.
+- The landing highlight after a switch is unchanged.
+
+**Follow-along mini player** ("Keep playing while I read")
+- **The bar:** a floating bar at the bottom of the page, in the cover tint. Left to right: a small cover with its progress bar, the chapter, time left and speed, then ‹¶, play/pause and ¶›. Tapping the cover or the text opens the full player. The page number is hidden while the bar is up.
+- **Current paragraph:** a very faint moss wash, plus the margin dot.
+- **Paging away** stops following. A **Back to the narrator · p. 87** button appears above the bar.
+- **Tapping a paragraph** outlines it and offers **Play from here**, Highlight and Copy. Highlight and Copy are suggestions from the canvas; neither has been planned.
+
+**Player:** tinted from the cover. From top to bottom:
+- a large cover;
+- the chapter and title;
+- the sentence being read now, in italics (tap it to open the reader there);
+- the chapter scrubber;
+- speed, −15 s, play/pause, +30 s and sleep timer;
+- **Read** at the bottom right.
+
+The 4 px progress bar runs along the bottom edge of both the reader and the player.
+
+**Pictures while listening** (ideas.md, "Figures while listening"; storyboarded with *Leonardo da Vinci*)
+1. When the narration reaches a block with an image, a card slides up under the title: preview, name, **Show**. Playback never pauses, and the card never covers the controls.
+2. After a few seconds (or on **Show**), the picture takes the cover's place. The cover shrinks next to the title.
+3. Tapping the picture opens it full screen (zoom, pan, "Picture 1 of 3 in this chapter", swipe down to close). Audio carries on in the mini player.
+4. Once the narration moves past it, the cover returns. A small **Picture** button stays on the cover's corner until the chapter ends.
+
+**Lock screen and notifications**
+- **iPhone, standard Now Playing (first):** the artwork switches to the picture while it's showing, then back. Tapping it opens Earmark at the full-screen picture. No custom UI.
+- **iPhone, Live Activity (later):** our own card with a large picture, **Open in reader** and pause. Limits to check against Apple's docs before building:
+  - the card is about 160 pt tall at most;
+  - update payloads are small;
+  - images must already be on the device.
+- **Android:** a media notification with the picture as artwork, plus a custom **Picture** action next to the standard controls.
+
+**Covers come from the files** (principle 6)
+- **Source, in order:**
+  1. the EPUB's declared cover (EPUB 3 `properties="cover-image"`, EPUB 2 `<meta name="cover">`);
+  2. the audiobook's embedded artwork;
+  3. a generated cover: the title and author set in Literata on a colour picked from the title.
+- The ebook cover wins when both exist, because it's the 2:3 book shape the grid is built around. Square audiobook art is shown centred on its own tint.
+- **When:** the library scan extracts the cover once per book. It stores resized copies (grid, book page and player sizes) and the tint colour taken from the same image, and serves them from a cover endpoint.
+- The design canvas draws covers as coloured blocks only because the mockups have no real cover images.
+
 ## Still open
 
 - **Sync detail:** show it permanently while tuning, or keep it behind the setting?
 - **Audio downloads:** whole book on Wi-Fi, or only the next few chapters?
-- **Lock-screen "Open in reader":** worth the custom iOS action?
+- **Live Activity:** worth building after the standard Now Playing artwork, given its limits? (Design above.)
 
 ## Wording
 

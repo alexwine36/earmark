@@ -14,6 +14,8 @@ Instead of self-hosting, a user uploads their ebook and audiobook and our server
 
 Narrators say "see figure 4.5", and listeners can't. Show the book's images at the right moment during playback.
 
+Designed on 2026-12-11, for the player, full screen and the lock screen: see ux.md, "Design push decisions". It's still not scheduled.
+
 1. **v1:** when the current audio position is in a block on a page that has an image, show the image in the player.
 2. **v2:** smarter timing: show it when the narrator mentions it ("figure 4.5", "the map", "this photo") or when playback reaches the image's position, and keep it up for a sensible time.
 3. **v3:** mobile Live Activities / lock-screen media artwork show the current figure. Tapping opens a full-screen, zoomable view. Platform limits to check: iOS Live Activities have tight size and update limits, and Android media notifications do it differently.
