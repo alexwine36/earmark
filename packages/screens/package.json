@@ -8,7 +8,9 @@
     "./mock-client": "./src/mock-client.ts",
     "./library": "./src/library.tsx",
     "./book": "./src/book.tsx",
-    "./web-player": "./src/web-player.ts"
+    "./web-player": "./src/web-player.ts",
+    "./appearance": "./src/appearance.ts",
+    "./settings": "./src/settings.tsx"
   },
   "scripts": {
     "check-types": "tsc",

@@ -12,7 +12,7 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
+  --background: oklch(0.975 0.01 85);
   --foreground: oklch(0.21 0.012 110);
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
@@ -31,7 +31,8 @@
   --input: oklch(0.91 0.008 110);
   --ring: oklch(0.6 0.1 115);
 
-  --warning: oklch(0.8 0.13 80);
+  /* Darker than the dark theme's amber, to keep 3:1 on paper. */
+  --warning: oklch(0.65 0.15 70);
   --warning-foreground: oklch(0.25 0.05 70);
   --success: var(--primary);
   --sync-anchored: oklch(0.55 0.1 120);
@@ -61,9 +62,36 @@
   --input: oklch(1 0 0 / 14%);
   --ring: oklch(0.7 0.1 112);
 
+  --warning: oklch(0.8 0.13 80);
   --sync-anchored: oklch(0.72 0.12 115);
   --sync-guessed: oklch(0.75 0.12 80);
   --sync-unresolved: oklch(0.32 0.005 110);
+}
+
+/*
+ * Cover tint, on the Continue header, the book page header and the player (never the reader).
+ * The container gets class "tint" and --tint-h / --tint-c from tintStyle(); without them it
+ * is the neutral fallback. --tint-c scales the chroma: 1 for a cover, 0.2 for neutral.
+ */
+.tint {
+  --tint-h: 110;
+  --tint-c: 0.2;
+  --tint: oklch(0.91 calc(0.035 * var(--tint-c)) var(--tint-h));
+  --tint-foreground: oklch(0.24 calc(0.03 * var(--tint-c)) var(--tint-h));
+  --tint-muted-foreground: oklch(0.44 calc(0.04 * var(--tint-c)) var(--tint-h));
+  --tint-button: oklch(0.47 calc(0.11 * var(--tint-c)) var(--tint-h));
+  --tint-button-foreground: oklch(
+    0.98 calc(0.01 * var(--tint-c)) var(--tint-h)
+  );
+}
+.dark .tint {
+  --tint: oklch(0.26 calc(0.05 * var(--tint-c)) var(--tint-h));
+  --tint-foreground: oklch(0.95 calc(0.015 * var(--tint-c)) var(--tint-h));
+  --tint-muted-foreground: oklch(0.78 calc(0.03 * var(--tint-c)) var(--tint-h));
+  --tint-button: oklch(0.86 calc(0.07 * var(--tint-c)) var(--tint-h));
+  --tint-button-foreground: oklch(
+    0.22 calc(0.04 * var(--tint-c)) var(--tint-h)
+  );
 }
 
 /* Reader page themes, set on the reader root. */
@@ -212,6 +240,11 @@
   --color-sync-anchored: var(--sync-anchored);
   --color-sync-guessed: var(--sync-guessed);
   --color-sync-unresolved: var(--sync-unresolved);
+  --color-tint: var(--tint);
+  --color-tint-foreground: var(--tint-foreground);
+  --color-tint-muted-foreground: var(--tint-muted-foreground);
+  --color-tint-button: var(--tint-button);
+  --color-tint-button-foreground: var(--tint-button-foreground);
   --color-page: var(--page);
   --color-page-ink: var(--page-ink);
   --color-page-muted: var(--page-muted);

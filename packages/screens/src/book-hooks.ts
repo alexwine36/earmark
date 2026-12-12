@@ -1,8 +1,9 @@
 // The book screen's ties to the browser: settings in localStorage, and saving the position
 // on page hide. Mobile swaps these for its own storage and app lifecycle.
 import type { Mode } from "@repo/bindings";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { DataClient, Position } from "./client";
+import { useStored } from "./stored";
 
 export type Settings = {
   page: "day" | "sepia" | "dusk" | "night";
@@ -24,34 +25,14 @@ export const DEFAULT_SETTINGS: Settings = {
   follow: false,
 };
 
-function load(): Settings {
-  const wide = globalThis.matchMedia?.("(min-width: 768px)").matches;
-  const defaults = { ...DEFAULT_SETTINGS, fontSize: wide ? 21 : 19 };
-  try {
-    return {
-      ...defaults,
-      ...JSON.parse(
-        localStorage.getItem(SETTINGS_KEY) ??
-          localStorage.getItem(OLD_SETTINGS_KEY) ??
-          "{}",
-      ),
-    };
-  } catch {
-    return defaults;
-  }
-}
+const defaults = () => ({
+  ...DEFAULT_SETTINGS,
+  fontSize: globalThis.matchMedia?.("(min-width: 768px)").matches ? 21 : 19,
+});
 
 /** The reader's settings, kept across visits. */
 export function useSettings() {
-  const [settings, setSettings] = useState(load);
-  const update = useCallback((s: Partial<Settings>) => {
-    setSettings((old) => {
-      const next = { ...old, ...s };
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
-  return [settings, update] as const;
+  return useStored(SETTINGS_KEY, defaults, OLD_SETTINGS_KEY);
 }
 
 /**

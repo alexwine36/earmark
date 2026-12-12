@@ -1,0 +1,78 @@
+import { Button } from "@repo/ui/components/button";
+import { Switch } from "@repo/ui/components/switch";
+import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
+import { ArrowLeft } from "lucide-react";
+import { type Appearance, useAppearance } from "./appearance";
+
+export function SettingsScreen({ onBack }: { onBack: () => void }) {
+  const [appearance, update] = useAppearance();
+  return (
+    <main className="mx-auto max-w-xl space-y-6 p-5">
+      <div className="flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Back"
+          onClick={onBack}
+        >
+          <ArrowLeft />
+        </Button>
+        <h1 className="text-xl font-semibold">Settings</h1>
+      </div>
+      <section aria-labelledby="appearance" className="space-y-5">
+        <h2 id="appearance" className="text-lg font-semibold">
+          Appearance
+        </h2>
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">Theme</legend>
+          <ToggleGroup
+            type="single"
+            aria-label="Theme"
+            value={appearance.theme}
+            onValueChange={(v) =>
+              v && update({ theme: v as Appearance["theme"] })
+            }
+          >
+            <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
+            <ToggleGroupItem value="light">Light</ToggleGroupItem>
+            <ToggleGroupItem value="system">System</ToggleGroupItem>
+          </ToggleGroup>
+        </fieldset>
+        <div className="flex items-start gap-3">
+          <Switch
+            id="tint-from-cover"
+            checked={appearance.tint}
+            onCheckedChange={(tint) => update({ tint })}
+            aria-describedby="tint-from-cover-detail"
+            className="mt-0.5"
+          />
+          <label htmlFor="tint-from-cover">
+            <span className="block font-medium">Tint from cover</span>
+            <span
+              id="tint-from-cover-detail"
+              className="block text-sm text-muted-foreground"
+            >
+              Colours the Continue header, the book page and the player from the
+              book's cover.
+            </span>
+          </label>
+        </div>
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">Library size</legend>
+          <ToggleGroup
+            type="single"
+            aria-label="Library size"
+            value={appearance.librarySize}
+            onValueChange={(v) =>
+              v && update({ librarySize: v as Appearance["librarySize"] })
+            }
+          >
+            <ToggleGroupItem value="compact">Compact</ToggleGroupItem>
+            <ToggleGroupItem value="large">Large</ToggleGroupItem>
+            <ToggleGroupItem value="list">List</ToggleGroupItem>
+          </ToggleGroup>
+        </fieldset>
+      </section>
+    </main>
+  );
+}
