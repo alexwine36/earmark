@@ -6,6 +6,7 @@ import type {
   LibraryBook,
   LibraryStatus,
   Position,
+  Review,
 } from "@repo/bindings";
 
 export type {
@@ -15,6 +16,7 @@ export type {
   Health,
   LibraryBook,
   Position,
+  Review,
 };
 
 /**
@@ -31,6 +33,15 @@ export interface DataClient {
   /** `null` before the book is first opened. */
   getPosition(id: string): Promise<Position | null>;
   savePosition(id: string, position: Position): Promise<void>;
+  /**
+   * Settles a book's match (`review.seen`: the keys of `match.sources` as shown). Rejects
+   * with the server's 409 when the book changed since it was shown.
+   */
+  review(
+    id: string,
+    action: "confirm" | "split" | "choose" | "pair",
+    review: Review,
+  ): Promise<void>;
   assetUrl(id: string, href: string): string;
 }
 

@@ -8,6 +8,22 @@ async function get<T>(url: string, missing?: T): Promise<T> {
   return res.json();
 }
 
+/** Sends `body` as JSON; rejects unless the server answers 2xx. */
+async function send(
+  method: string,
+  url: string,
+  body: unknown,
+  init?: RequestInit,
+) {
+  const res = await fetch(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    ...init,
+  });
+  if (!res.ok) throw new Error(`the server answered ${res.status}`);
+}
+
 const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
 
 /** The server's API, same origin (in dev, vite proxies `/api` to the server). */
@@ -18,16 +34,10 @@ export const httpClient: DataClient = {
   getContent: (id) => get(`${book(id)}/content`),
   getMap: (id) => get(`${book(id)}/map`, null),
   getPosition: (id) => get(`${book(id)}/position`),
-  async savePosition(id, position) {
-    // keepalive: the save on page hide must outlive the page.
-    const res = await fetch(`${book(id)}/position`, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(position),
-      keepalive: true,
-    });
-    if (!res.ok) throw new Error(`the server answered ${res.status}`);
-  },
+  // keepalive: the save on page hide must outlive the page.
+  savePosition: (id, position) =>
+    send("PUT", `${book(id)}/position`, position, { keepalive: true }),
+  review: (id, action, review) => send("POST", `${book(id)}/${action}`, review),
   assetUrl: (id, href) =>
     `${book(id)}/assets/${href.split("/").map(encodeURIComponent).join("/")}`,
 };

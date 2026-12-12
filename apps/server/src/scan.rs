@@ -15,8 +15,7 @@ use axum::{
     http::StatusCode,
 };
 use library::{Decision, File, Item, Meta};
-use serde::Deserialize;
-use types::{Format, Match};
+use types::{Format, Match, Review};
 
 use crate::{ApiError, Shared, db, internal, not_found, now};
 
@@ -210,78 +209,98 @@ fn conflict(why: &str) -> ApiError {
     (StatusCode::CONFLICT, why.into())
 }
 
-/// Stores `new` in place of older decisions about the same copies and matches again.
-async fn record(s: Shared, new: Vec<Decision>) -> Result<StatusCode, ApiError> {
+/// Takes a review action on book `id`: `decide` turns its current match into decisions,
+/// which replace older ones about the same copies, and the library is matched again. All
+/// under the `items` lock, after checking that the match is still the one the client
+/// showed (`Review::seen`), so a scan in between can't turn the user's answer into one
+/// about copies they never saw.
+async fn review(
+    s: Shared,
+    id: db::BookId,
+    r: Review,
+    decide: impl FnOnce(&Shared, &Match, &Review) -> Result<Vec<Decision>, ApiError> + Send + 'static,
+) -> Result<StatusCode, ApiError> {
     tokio::task::spawn_blocking(move || {
         let items = s.items();
-        let mut decisions = db::decisions(&s.db())?;
+        let m = match_of(&s, id)?;
+        if !m.sources.iter().map(|x| &x.key).eq(&r.seen) {
+            return Err(conflict(
+                "the book changed since it was shown; load it again",
+            ));
+        }
+        let new = decide(&s, &m, &r)?;
+        let mut decisions = db::decisions(&s.db()).map_err(internal)?;
         decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
         decisions.extend(new);
-        db::save_decisions(&mut s.db(), &decisions)?;
-        rematch(&s, items.as_deref())
+        db::save_decisions(&mut s.db(), &decisions).map_err(internal)?;
+        rematch(&s, items.as_deref()).map_err(internal)?;
+        Ok(StatusCode::NO_CONTENT)
     })
     .await
     .map_err(internal)?
-    .map_err(internal)?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
-pub struct SourceKey {
-    key: String,
-}
-
-#[derive(Deserialize)]
-pub struct OtherBook {
-    /// The other book's id, as `LibraryBook::id`.
-    with: String,
+fn key(r: &Review) -> Result<&str, ApiError> {
+    r.key
+        .as_deref()
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "`key` names no copy".into()))
 }
 
 /// Accepts the book as shown: its pairing and the copies it uses.
 pub async fn confirm(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
+    Json(r): Json<Review>,
 ) -> Result<StatusCode, ApiError> {
-    let new = Decision::confirm(&match_of(&s, id)?);
-    record(s, new).await
+    review(s, id, r, |_, m, _| Ok(Decision::confirm(m))).await
 }
 
-/// Takes a copy out of the book: `{"key": <a source's key>}`.
+/// Takes copy `key` out of the book.
 pub async fn split(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
-    Json(c): Json<SourceKey>,
+    Json(r): Json<Review>,
 ) -> Result<StatusCode, ApiError> {
-    let d = Decision::split(&match_of(&s, id)?, &c.key)
-        .ok_or_else(|| conflict("that copy isn't part of this book, or is all of it"))?;
-    record(s, vec![d]).await
+    review(s, id, r, |_, m, r| {
+        let d = Decision::split(m, key(r)?)
+            .ok_or_else(|| conflict("that copy isn't part of this book, or is all of it"))?;
+        Ok(vec![d])
+    })
+    .await
 }
 
-/// Uses one of the book's copies over its others: `{"key": <a source's key>}`.
+/// Uses copy `key` over the book's other copies of its format.
 pub async fn choose(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
-    Json(c): Json<SourceKey>,
+    Json(r): Json<Review>,
 ) -> Result<StatusCode, ApiError> {
-    let d = Decision::choose(&match_of(&s, id)?, &c.key)
-        .ok_or_else(|| conflict("that copy isn't one of several of this book"))?;
-    record(s, vec![d]).await
+    review(s, id, r, |_, m, r| {
+        let d = Decision::choose(m, key(r)?)
+            .ok_or_else(|| conflict("that copy isn't one of several of this book"))?;
+        Ok(vec![d])
+    })
+    .await
 }
 
-/// Pairs a single-format book with one of the other format: `{"with": <its id>}`.
+/// Pairs a single-format book with book `with`, of the other format.
 pub async fn pair(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
-    Json(o): Json<OtherBook>,
+    Json(r): Json<Review>,
 ) -> Result<StatusCode, ApiError> {
-    let with = o
-        .with
-        .parse()
-        .map(db::BookId)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "`with` must be a book id".into()))?;
-    let d = Decision::pair(&match_of(&s, id)?, &match_of(&s, with)?)
-        .ok_or_else(|| conflict("pairing needs an ebook-only and an audiobook-only book"))?;
-    record(s, vec![d]).await
+    review(s, id, r, |s, m, r| {
+        let with = r
+            .with
+            .as_deref()
+            .and_then(|w| w.parse().ok())
+            .map(db::BookId)
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, "`with` must be a book id".into()))?;
+        let d = Decision::pair(m, &match_of(s, with)?)
+            .ok_or_else(|| conflict("pairing needs an ebook-only and an audiobook-only book"))?;
+        Ok(vec![d])
+    })
+    .await
 }
 
 #[cfg(test)]

@@ -682,23 +682,40 @@ mod tests {
 
         let id = book.id.clone();
         let url = |id: &str, action: &str| format!("/api/books/{id}/{action}");
+        // The match's keys as a client shows them.
+        let seen = |title: &str| -> Vec<String> {
+            find(title)
+                .matched
+                .sources
+                .into_iter()
+                .map(|x| x.key)
+                .collect()
+        };
+        // A client that saw the book before a scan changed it is refused.
+        let stale = serde_json::json!({ "seen": [s(&franklin_e), s(&franklin_nested)] });
         assert_eq!(
-            call("POST", url(&id, "confirm"), None).await,
+            call("POST", url(&id, "confirm"), Some(stale)).await,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(find(franklin).matched.state, MatchState::NeedsReview);
+        let shown = serde_json::json!({ "seen": seen(franklin) });
+        assert_eq!(
+            call("POST", url(&id, "confirm"), Some(shown)).await,
             StatusCode::NO_CONTENT
         );
         assert_eq!(find(franklin).status, LibraryStatus::Queued);
 
         // Split the pairing: the ebook keeps the id.
-        let key = serde_json::json!({ "key": s(&franklin_e) });
+        let key = || serde_json::json!({ "key": s(&franklin_e), "seen": seen(franklin) });
         assert_eq!(
-            call("POST", url(&id, "split"), Some(key.clone())).await,
+            call("POST", url(&id, "split"), Some(key())).await,
             StatusCode::NO_CONTENT
         );
         assert_eq!(library().len(), 4);
         assert_eq!(find(franklin).id, id);
         assert_eq!(find(franklin).status, LibraryStatus::EbookOnly);
         assert_eq!(
-            call("POST", url(&id, "split"), Some(key)).await,
+            call("POST", url(&id, "split"), Some(key())).await,
             StatusCode::CONFLICT
         );
         // Decisions outlive rescans.
@@ -709,12 +726,12 @@ mod tests {
             .into_iter()
             .find(|b| b.status == LibraryStatus::AudiobookOnly && b.title != "The Etymologicon")
             .unwrap();
-        let with = serde_json::json!({ "with": audio.id });
+        let with = serde_json::json!({ "with": audio.id, "seen": seen(franklin) });
         assert_eq!(
             call("POST", url(&id, "pair"), Some(with)).await,
             StatusCode::NO_CONTENT
         );
-        let pick = serde_json::json!({ "key": s(&franklin_loose) });
+        let pick = serde_json::json!({ "key": s(&franklin_loose), "seen": seen(franklin) });
         assert_eq!(
             call("POST", url(&id, "choose"), Some(pick)).await,
             StatusCode::NO_CONTENT
@@ -731,7 +748,12 @@ mod tests {
                 .any(|x| x.in_use && x.key == s(&franklin_loose))
         );
         assert_eq!(
-            call("POST", url("99", "confirm"), None).await,
+            call(
+                "POST",
+                url("99", "confirm"),
+                Some(serde_json::json!({ "seen": [] }))
+            )
+            .await,
             StatusCode::NOT_FOUND
         );
         assert_eq!(

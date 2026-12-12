@@ -129,6 +129,23 @@ export type Position = {
 	updatedAt: number | null,
 };
 
+/**
+ *  The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose` or
+ *  `/pair`.
+ */
+export type Review = {
+	/**
+	 *  The keys of the book's `match.sources`, in order, as the client showed them. If the
+	 *  match changed since (a scan in between), the server answers 409 instead of deciding
+	 *  about copies the user didn't see.
+	 */
+	seen: string[],
+	/**  For split and choose: the copy's key. */
+	key?: string | null,
+	/**  For pair: the other book's id. */
+	with?: string | null,
+};
+
 /**  The outcome of the library scan, so failures are visible outside the logs. */
 export type ScanStatus = {
 	/**  Unix seconds. */

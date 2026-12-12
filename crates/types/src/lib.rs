@@ -78,6 +78,23 @@ pub struct Source {
     pub in_use: bool,
 }
 
+/// The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose` or
+/// `/pair`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    /// The keys of the book's `match.sources`, in order, as the client showed them. If the
+    /// match changed since (a scan in between), the server answers 409 instead of deciding
+    /// about copies the user didn't see.
+    pub seen: Vec<String>,
+    /// For split and choose: the copy's key.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// For pair: the other book's id.
+    #[serde(default)]
+    pub with: Option<String>,
+}
+
 /// A book as the library screen shows it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -232,6 +249,7 @@ mod tests {
             .register::<BlockMap>()
             .register::<ContentBlock>()
             .register::<Position>()
+            .register::<Review>()
             .register::<Health>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
