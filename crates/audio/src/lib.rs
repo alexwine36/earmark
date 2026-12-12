@@ -144,25 +144,40 @@ fn ffprobe(path: &Path, entries: &str, format: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
-    let out = Command::new("ffmpeg")
-        .args(["-v", "error", "-nostdin", "-ss"])
-        .arg(format!("{:.3}", offset_ms as f64 / 1000.0))
-        .arg("-t")
-        .arg(format!("{:.3}", dur_ms as f64 / 1000.0))
-        .arg("-i")
-        .arg(path)
-        .args(["-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+/// Whether the file carries embedded artwork: an attached picture, as M4B and MP3 can.
+pub fn has_art(path: &Path) -> Result<bool> {
+    Ok(ffprobe(path, "stream=codec_type", "csv=p=0")?
+        .lines()
+        .any(|l| l.trim() == "video"))
+}
+
+/// Runs ffmpeg quietly (`-v error -nostdin`) with the arguments `args` adds; its output.
+pub fn ffmpeg(args: impl FnOnce(&mut Command) -> &mut Command) -> Result<Vec<u8>> {
+    let out = args(Command::new("ffmpeg").args(["-v", "error", "-nostdin"]))
         .output()
         .context("running ffmpeg")?;
     if !out.status.success() {
         bail!(
-            "ffmpeg failed on {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&out.stderr)
+            "ffmpeg failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    let (samples, _) = out.stdout.as_chunks::<4>();
+    Ok(out.stdout)
+}
+
+fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
+    let secs = |ms: u64| format!("{:.3}", ms as f64 / 1000.0);
+    let out = ffmpeg(|c| {
+        c.arg("-ss")
+            .arg(secs(offset_ms))
+            .arg("-t")
+            .arg(secs(dur_ms))
+            .arg("-i")
+            .arg(path)
+            .args(["-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+    })
+    .with_context(|| format!("decoding {}", path.display()))?;
+    let (samples, _) = out.as_chunks::<4>();
     Ok(samples.iter().copied().map(f32::from_le_bytes).collect())
 }
 
@@ -292,6 +307,35 @@ mod tests {
             Some("David Mitchell")
         );
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn finds_embedded_art() {
+        let dir = std::env::temp_dir().join(format!("earmark-art-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (bare, art) = (dir.join("bare.m4a"), dir.join("art.m4a"));
+        let silence = ["-f", "lavfi", "-t", "0.2", "-i", "anullsrc=r=8000:cl=mono"];
+        ffmpeg(|c| c.args(silence).arg("-y").arg(&bare)).unwrap();
+        ffmpeg(|c| {
+            c.args(silence)
+                .args(["-f", "lavfi", "-i", "color=c=blue:s=8x8", "-frames:v", "1"])
+                .args([
+                    "-map",
+                    "0",
+                    "-map",
+                    "1",
+                    "-c:v",
+                    "png",
+                    "-disposition:v",
+                    "attached_pic",
+                ])
+                .arg("-y")
+                .arg(&art)
+        })
+        .unwrap();
+        assert!(!has_art(&bare).unwrap());
+        assert!(has_art(&art).unwrap());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
