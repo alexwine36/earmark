@@ -25,14 +25,14 @@ export const DEFAULT_SETTINGS: Settings = {
   follow: false,
 };
 
+const defaults = () => ({
+  ...DEFAULT_SETTINGS,
+  fontSize: globalThis.matchMedia?.("(min-width: 768px)").matches ? 21 : 19,
+});
+
 /** The reader's settings, kept across visits. */
 export function useSettings() {
-  const wide = globalThis.matchMedia?.("(min-width: 768px)").matches;
-  return useStored(
-    SETTINGS_KEY,
-    { ...DEFAULT_SETTINGS, fontSize: wide ? 21 : 19 },
-    OLD_SETTINGS_KEY,
-  );
+  return useStored(SETTINGS_KEY, defaults, OLD_SETTINGS_KEY);
 }
 
 /**

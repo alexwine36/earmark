@@ -1,6 +1,5 @@
 // Settings › Appearance (docs/ux.md, "Design push decisions"): kept on this device.
 import type { CSSProperties } from "react";
-import { useEffect } from "react";
 import { useStored } from "./stored";
 
 export type Appearance = {
@@ -13,11 +12,11 @@ export type Appearance = {
 
 export const APPEARANCE_KEY = "earmark:appearance";
 
-export const DEFAULT_APPEARANCE: Appearance = {
+const defaults = (): Appearance => ({
   theme: "system",
   tint: true,
   librarySize: "compact",
-};
+});
 
 /**
  * Sets `.dark` on <html> from the stored theme now, when the system theme changes and on a
@@ -47,15 +46,9 @@ export function watchTheme(key: string) {
 /** For a <script> in the page head, so the theme is right before the first paint. */
 export const themeScript = `(${watchTheme})(${JSON.stringify(APPEARANCE_KEY)})`;
 
-/** The appearance settings; a theme change applies at once. */
+/** The appearance settings; a theme change applies at once (a save fires watchTheme's event). */
 export function useAppearance() {
-  const [appearance, update] = useStored(APPEARANCE_KEY, DEFAULT_APPEARANCE);
-  // After the commit, so the new theme is already stored when watchTheme reads it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the stored theme changes
-  useEffect(() => {
-    dispatchEvent(new Event(APPEARANCE_KEY));
-  }, [appearance.theme]);
-  return [appearance, update] as const;
+  return useStored(APPEARANCE_KEY, defaults);
 }
 
 // shortcut: typed here from the tint contract until B adds `tint` to LibraryBook / BookDetail
