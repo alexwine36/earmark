@@ -17,11 +17,11 @@ pub enum State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum LibraryStatus {
-    /// Neither the ebook nor the audiobook is downloaded.
-    Wanted,
-    EbookMissing,
-    AudiobookMissing,
-    /// Both files exist; not queued for processing.
+    /// Only the ebook is on disk: a complete book to read.
+    EbookOnly,
+    /// Only the audiobook is on disk: a complete book to listen to.
+    AudiobookOnly,
+    /// Both formats exist; not queued for processing (or awaiting review, see `Match`).
     Imported,
     /// Waiting for a worker; readable and listenable already.
     Queued,
@@ -33,15 +33,49 @@ pub enum LibraryStatus {
     NeedsAttention,
 }
 
-impl LibraryStatus {
-    pub fn from_files(has_ebook: bool, has_audiobook: bool) -> Self {
-        match (has_ebook, has_audiobook) {
-            (true, true) => Self::Imported,
-            (true, false) => Self::AudiobookMissing,
-            (false, true) => Self::EbookMissing,
-            (false, false) => Self::Wanted,
-        }
-    }
+/// A book's format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Format {
+    Ebook,
+    Audiobook,
+}
+
+/// Whether the library scan is sure a book's files belong together.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchState {
+    /// A sure pairing, a single format, or what the user decided.
+    #[default]
+    Confident,
+    /// An unsure pairing or duplicate copies: the book isn't processed until the user
+    /// confirms, splits, re-pairs or chooses (`/api/books/{id}/confirm` and siblings).
+    NeedsReview,
+}
+
+/// How the library scan put a book together from the files on disk.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Match {
+    pub state: MatchState,
+    /// Why it needs review, e.g. `titles differ: “The Code Breaker” and “Codebreakers”`.
+    pub reasons: Vec<String>,
+    /// The book's copies: the ebook and audiobook in use, then unused duplicates.
+    pub sources: Vec<Source>,
+}
+
+/// One copy of a book on disk, with what its metadata says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    /// The EPUB's path, the single audio file's, or the folder of an audiobook in parts.
+    /// The review endpoints take it to name a copy.
+    pub key: String,
+    pub format: Format,
+    pub title: String,
+    pub author: String,
+    /// False for a duplicate the book doesn't use.
+    pub in_use: bool,
 }
 
 /// A book as the library screen shows it.
@@ -58,6 +92,8 @@ pub struct LibraryBook {
     pub sync: u8,
     /// Sync state per chapter, in reading order. Empty until processing starts.
     pub chapters: Vec<State>,
+    #[serde(rename = "match")]
+    pub matched: Match,
 }
 
 /// The block ↔ time map a book's processing produces, as stored and served.
@@ -139,16 +175,16 @@ pub enum BlockKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Health {
     pub ok: bool,
-    pub sync: SyncStatus,
+    pub scan: ScanStatus,
 }
 
-/// The outcome of library sync, so failures are visible outside the logs.
+/// The outcome of the library scan, so failures are visible outside the logs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct SyncStatus {
+pub struct ScanStatus {
     /// Unix seconds.
     #[specta(type = Option<f64>)]
-    pub last_sync_at: Option<u64>,
+    pub last_scan_at: Option<u64>,
     #[specta(type = Option<f64>)]
     pub last_success_at: Option<u64>,
     pub last_error: Option<String>,
@@ -207,28 +243,30 @@ mod tests {
     }
 
     #[test]
-    fn status_from_files() {
-        use LibraryStatus::*;
-        assert_eq!(LibraryStatus::from_files(true, true), Imported);
-        assert_eq!(LibraryStatus::from_files(true, false), AudiobookMissing);
-        assert_eq!(LibraryStatus::from_files(false, true), EbookMissing);
-        assert_eq!(LibraryStatus::from_files(false, false), Wanted);
-    }
-
-    #[test]
     fn serializes_camel_case() {
         let b = LibraryBook {
             id: "a".into(),
             title: "T".into(),
             author: "A".into(),
             progress: 6,
-            status: LibraryStatus::AudiobookMissing,
+            status: LibraryStatus::EbookOnly,
             sync: 0,
             chapters: vec![State::Guessed],
+            matched: Match {
+                state: MatchState::NeedsReview,
+                reasons: vec!["r".into()],
+                sources: vec![Source {
+                    key: "/b/a.epub".into(),
+                    format: Format::Ebook,
+                    title: "T".into(),
+                    author: "A".into(),
+                    in_use: true,
+                }],
+            },
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"audiobookMissing","sync":0,"chapters":["guessed"]}"#
+            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]}}"#
         );
     }
 }

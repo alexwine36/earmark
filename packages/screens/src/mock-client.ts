@@ -1,4 +1,4 @@
-import type { State, SyncStatus } from "@repo/bindings";
+import type { Match, ScanStatus, State } from "@repo/bindings";
 import type {
   BlockMap,
   BookDetail,
@@ -11,6 +11,7 @@ import type {
 const a = "anchored" as const;
 const g = "guessed" as const;
 const u = "unresolved" as const;
+const sure: Match = { state: "confident", reasons: [], sources: [] };
 
 const mockBooks: LibraryBook[] = [
   {
@@ -21,6 +22,7 @@ const mockBooks: LibraryBook[] = [
     status: "ready",
     sync: 98,
     chapters: [a, a, a, a, a, a, a, a, a, a, a, g],
+    match: sure,
   },
   {
     id: "middlemarch",
@@ -30,24 +32,46 @@ const mockBooks: LibraryBook[] = [
     status: "processing",
     sync: 41,
     chapters: [a, a, a, a, g, u, u, u, u, u, u, u],
+    match: sure,
   },
   {
     id: "frankenstein",
     title: "Frankenstein",
     author: "Mary Shelley",
     progress: 0,
-    status: "audiobookMissing",
+    status: "ebookOnly",
     sync: 0,
     chapters: [],
+    match: sure,
   },
   {
     id: "dracula",
     title: "Dracula",
     author: "Bram Stoker",
     progress: 0,
-    status: "wanted",
+    status: "imported",
     sync: 0,
     chapters: [],
+    match: {
+      state: "needsReview",
+      reasons: ["titles differ: “Dracula” and “Dracula's Guest”"],
+      sources: [
+        {
+          key: "/books/ebooks/Bram Stoker/Dracula.epub",
+          format: "ebook",
+          title: "Dracula",
+          author: "Bram Stoker",
+          inUse: true,
+        },
+        {
+          key: "/books/audiobooks/Bram Stoker/Dracula's Guest.m4b",
+          format: "audiobook",
+          title: "Dracula's Guest",
+          author: "Bram Stoker",
+          inUse: true,
+        },
+      ],
+    },
   },
 ];
 
@@ -179,11 +203,11 @@ export const mockAudio = (audioMs: number[]) => (n: number) => {
 export function mockClient(
   books: LibraryBook[] = mockBooks,
   book: MockBook = mockBook,
-  sync: SyncStatus = { lastSyncAt: 1, lastSuccessAt: 1, lastError: null },
+  scan: ScanStatus = { lastScanAt: 1, lastSuccessAt: 1, lastError: null },
 ): DataClient {
   return {
     listBooks: async () => books,
-    health: async () => ({ ok: true, sync }),
+    health: async () => ({ ok: true, scan }),
     getBook: async () => book.detail,
     getContent: async () => book.content,
     getMap: async () => book.map,

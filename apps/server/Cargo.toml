@@ -20,7 +20,8 @@ serde_json.workspace = true
 axum.workspace = true
 tokio.workspace = true
 mime_guess = "2"
-chaptarr.workspace = true
+audio.workspace = true
+library.workspace = true
 types.workspace = true
 engine = { workspace = true, features = ["whisper-cpp"] }
 pipeline.workspace = true
@@ -30,8 +31,6 @@ rusqlite = { version = "0.40", features = ["bundled", "fallible_uint"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 dotenvy = "0.15"
-base64 = "0.22"
-subtle = "2"
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }

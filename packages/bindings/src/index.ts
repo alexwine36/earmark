@@ -34,10 +34,13 @@ export type ContentBlock = {
 	text: string,
 } & BlockKind;
 
+/**  A book's format. */
+export type Format = "ebook" | "audiobook";
+
 /**  The server's health, as `/api/health` serves it. */
 export type Health = {
 	ok: boolean,
-	sync: SyncStatus,
+	scan: ScanStatus,
 };
 
 /**  A book's chunk jobs by state. */
@@ -60,13 +63,16 @@ export type LibraryBook = {
 	sync: number,
 	/**  Sync state per chapter, in reading order. Empty until processing starts. */
 	chapters: State[],
+	match: Match,
 };
 
 /**  A book's library status, computed by the server from its files and its processing. */
 export type LibraryStatus = 
-/**  Neither the ebook nor the audiobook is downloaded. */
-"wanted" | "ebookMissing" | "audiobookMissing" | 
-/**  Both files exist; not queued for processing. */
+/**  Only the ebook is on disk: a complete book to read. */
+"ebookOnly" | 
+/**  Only the audiobook is on disk: a complete book to listen to. */
+"audiobookOnly" | 
+/**  Both formats exist; not queued for processing (or awaiting review, see `Match`). */
 "imported" | 
 /**  Waiting for a worker; readable and listenable already. */
 "queued" | 
@@ -91,6 +97,25 @@ export type MappedBlock = {
 	between?: [number, number] | null,
 };
 
+/**  How the library scan put a book together from the files on disk. */
+export type Match = {
+	state: MatchState,
+	/**  Why it needs review, e.g. `titles differ: “The Code Breaker” and “Codebreakers”`. */
+	reasons: string[],
+	/**  The book's copies: the ebook and audiobook in use, then unused duplicates. */
+	sources: Source[],
+};
+
+/**  Whether the library scan is sure a book's files belong together. */
+export type MatchState = 
+/**  A sure pairing, a single format, or what the user decided. */
+"confident" | 
+/**
+ *  An unsure pairing or duplicate copies: the book isn't processed until the user
+ *  confirms, splits, re-pairs or chooses (`/api/books/{id}/confirm` and siblings).
+ */
+"needsReview";
+
 /**  Which view the reader was in. */
 export type Mode = "read" | "listen";
 
@@ -104,13 +129,27 @@ export type Position = {
 	updatedAt: number | null,
 };
 
-/**  How sure the resolver is about a block's audio position. */
-export type State = "anchored" | "guessed" | "unresolved";
-
-/**  The outcome of library sync, so failures are visible outside the logs. */
-export type SyncStatus = {
+/**  The outcome of the library scan, so failures are visible outside the logs. */
+export type ScanStatus = {
 	/**  Unix seconds. */
-	lastSyncAt?: number | null,
+	lastScanAt?: number | null,
 	lastSuccessAt?: number | null,
 	lastError?: string | null,
 };
+
+/**  One copy of a book on disk, with what its metadata says. */
+export type Source = {
+	/**
+	 *  The EPUB's path, the single audio file's, or the folder of an audiobook in parts.
+	 *  The review endpoints take it to name a copy.
+	 */
+	key: string,
+	format: Format,
+	title: string,
+	author: string,
+	/**  False for a duplicate the book doesn't use. */
+	inUse: boolean,
+};
+
+/**  How sure the resolver is about a block's audio position. */
+export type State = "anchored" | "guessed" | "unresolved";

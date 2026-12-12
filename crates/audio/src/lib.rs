@@ -1,6 +1,7 @@
 //! Many audio files as one timeline; decoding, voiced regions and chunk picking.
 
 use anyhow::{Context, Result, bail};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -77,8 +78,17 @@ impl Timeline {
 }
 
 /// Sort paths so "Book (2).mp3" comes before "Book (10).mp3".
-pub fn sort_numeric(paths: &mut [PathBuf]) {
-    paths.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
+pub fn sort_numeric<P: AsRef<Path>>(paths: &mut [P]) {
+    paths.sort_by(|a, b| natural_cmp(&a.as_ref().to_string_lossy(), &b.as_ref().to_string_lossy()));
+}
+
+/// The file's container-level tags (`album`, `artist`, ...), keys lowercased.
+pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
+    Ok(ffprobe(path, "format_tags", "default=noprint_wrappers=1")?
+        .lines()
+        .filter_map(|l| l.strip_prefix("TAG:")?.split_once('='))
+        .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
+        .collect())
 }
 
 fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
@@ -115,23 +125,23 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 // shortcut: shells out to ffprobe/ffmpeg; move to symphonia (or ffmpeg bindings) for the server.
 fn probe_ms(path: &Path) -> Result<u64> {
+    let secs: f64 = ffprobe(path, "format=duration", "csv=p=0")?
+        .trim()
+        .parse()?;
+    Ok((secs * 1000.0) as u64)
+}
+
+/// ffprobe's output for `-show_entries <entries> -of <format>`.
+fn ffprobe(path: &Path, entries: &str, format: &str) -> Result<String> {
     let out = Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "csv=p=0",
-        ])
+        .args(["-v", "error", "-show_entries", entries, "-of", format])
         .arg(path)
         .output()
         .context("running ffprobe")?;
     if !out.status.success() {
         bail!("ffprobe failed on {}", path.display());
     }
-    let secs: f64 = String::from_utf8_lossy(&out.stdout).trim().parse()?;
-    Ok((secs * 1000.0) as u64)
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
@@ -253,6 +263,35 @@ mod tests {
                 "L (36).mp3"
             ]
         );
+    }
+
+    #[test]
+    fn probes_tags_of_tagged_silence() {
+        let path = std::env::temp_dir().join(format!("earmark-tags-{}.m4a", std::process::id()));
+        let ok = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=8000:cl=mono",
+            ])
+            .args(["-t", "0.2", "-metadata", "album=Unruly", "-metadata"])
+            .arg("album_artist=David Mitchell")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let tags = probe_tags(&path).unwrap();
+        assert_eq!(tags.get("album").map(String::as_str), Some("Unruly"));
+        assert_eq!(
+            tags.get("album_artist").map(String::as_str),
+            Some("David Mitchell")
+        );
+        std::fs::remove_file(path).ok();
     }
 
     #[test]

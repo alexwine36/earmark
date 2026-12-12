@@ -13,7 +13,7 @@ export function unavailable(
     return {
       label: "no audio",
       reason:
-        book.status === "audiobookMissing"
+        book.status === "ebookOnly"
           ? "This book has no audiobook yet."
           : "The server couldn't read this book's audio.",
     };
