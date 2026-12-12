@@ -29,21 +29,17 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
-      # The Storybook stories run in headless Chromium. The browser is cached per installed
-      # Playwright version; its OS packages aren't, so a hit still installs those.
+      # The Storybook stories run in headless Chromium, cached per installed Playwright version.
+      # No --with-deps: the runner image already has Chromium's system libraries (it ships
+      # Chrome), and installing them took 21 s of apt either way.
       - id: playwright
         run: echo "version=$(bunx playwright --version | cut -d" " -f2)" >> "$GITHUB_OUTPUT"
         working-directory: apps/storybook
-      - id: browsers
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: bunx playwright install --with-deps chromium
-        working-directory: apps/storybook
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: bunx playwright install-deps chromium
+      - run: bunx playwright install chromium
         working-directory: apps/storybook
       # Every check runs even after one fails, so one push shows every red area.
       - name: biome
