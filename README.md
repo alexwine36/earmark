@@ -29,7 +29,18 @@ Open http://localhost:3000; it proxies `/api` to the server on `PORT` (8080). `s
 
 ## Run on a NAS (Docker)
 
-One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs it. There's no registry: build on the NAS, or build on a Mac and copy the image over.
+One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs it. GitHub publishes the CPU image (amd64, AVX2) to `ghcr.io/alexwine36/earmark`:
+
+| Tag      | What it is                                                                  |
+| -------- | --------------------------------------------------------------------------- |
+| `0.1`    | the latest 0.1.x release: pin a minor version like this, it gets fixes only |
+| `0.1.0`  | exactly that release                                                        |
+| `latest` | the latest release, including the next minor version's changes              |
+| `main`   | every merge to `main`: the bleeding edge, untested by a release             |
+
+**Releases.** One version covers the whole repo (`package.json`, `Cargo.toml`). [release-please](https://github.com/googleapis/release-please) keeps a release PR open on `main`, updated with each merge; merging it writes `CHANGELOG.md`, bumps the version, tags `vX.Y.Z`, creates the GitHub release and publishes its image. While on 0.x, a `feat` bumps the minor version and a `fix` the patch; the changelog lists Features and Fixes, not chores, CI or docs. `/api/health` reports the server's version, and Settings shows it.
+
+To build the image yourself (AVX-512 or Vulkan), build on the NAS, or build on a Mac and copy the image over.
 
 Build args: `AVX512=ON` adds AVX-512 kernels (Zen 4/5, the NAS's Ryzen 7 255); without it the image needs only AVX2 and runs on any recent x86 CPU. `GPU=vulkan` builds whisper.cpp with Vulkan and Mesa RADV for the Radeon iGPU.
 

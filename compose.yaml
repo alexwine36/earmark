@@ -1,8 +1,10 @@
-# Earmark on a NAS. Build or load the image first (README: "Run on a NAS (Docker)"),
-# copy .env.example to .env and fill it in, then `docker compose up -d`.
+# Earmark on a NAS. Copy .env.example to .env and fill it in, then `docker compose up -d`.
+# Image tags: README, "Run on a NAS (Docker)".
 services:
   earmark:
-    image: earmark:latest # earmark:vulkan for the Vulkan build
+    # A minor version gets its fixes, not the next version's changes; `main` is the bleeding
+    # edge. Built yourself: earmark:latest, or earmark:vulkan for the Vulkan build.
+    image: ghcr.io/alexwine36/earmark:0.1
     container_name: earmark
     restart: unless-stopped
     env_file: .env
