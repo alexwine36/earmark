@@ -82,7 +82,14 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<usize> {
             "{} (in LIBRARY_DIRS) isn't a readable folder",
             root.display()
         );
+        let found = files.len();
         walk(root, &mut files)?;
+        // Books under a missing root are deleted, with their positions and decisions.
+        ensure!(
+            files.len() > found || !db::has_files_under(&state.db(), root)?,
+            "{} (in LIBRARY_DIRS) is empty; keeping its books. Is the share mounted?",
+            root.display()
+        );
     }
     let prev: HashMap<String, Item> = state
         .items()
@@ -99,10 +106,6 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<usize> {
     }
     // An unmounted share looks like an empty folder; dropping every book would drop every
     // reading position with it.
-    ensure!(
-        !items.is_empty() || db::library(&state.db())?.is_empty(),
-        "found no books in LIBRARY_DIRS; keeping the current library"
-    );
     *state.items() = Some(items);
     rematch(state)
 }

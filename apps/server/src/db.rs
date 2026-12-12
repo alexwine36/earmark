@@ -466,6 +466,16 @@ pub fn matched(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Match>>
     .optional()
 }
 
+/// Whether any book has a file under `dir`.
+pub fn has_files_under(conn: &Connection, dir: &Path) -> rusqlite::Result<bool> {
+    // `join("")` ends the prefix with a separator, so `/books` doesn't match `/books2`.
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM book_keys WHERE substr(key, 1, length(?1)) = ?1)",
+        [dir.join("").to_string_lossy()],
+        |r| r.get(0),
+    )
+}
+
 /// The user's review decisions, oldest first.
 pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Decision>> {
     conn.prepare("SELECT decision FROM decisions ORDER BY id")?

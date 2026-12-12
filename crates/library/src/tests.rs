@@ -184,6 +184,19 @@ fn matches_every_case() {
             )],
         ),
         (
+            "Shelfmark without the doubled author folder, parts named by number",
+            &[
+                ("/b/ebooks/Neil Gaiman/Norse Mythology/Neil Gaiman - Norse Mythology.epub", 1),
+                ("/b/audiobooks/Neil Gaiman/Norse Mythology/01.mp3", 1),
+                ("/b/audiobooks/Neil Gaiman/Norse Mythology/02.mp3", 1),
+            ],
+            &[],
+            vec![],
+            vec![
+                "Norse Mythology | Neil Gaiman | e:/b/ebooks/Neil Gaiman/Norse Mythology/Neil Gaiman - Norse Mythology.epub | a:/b/audiobooks/Neil Gaiman/Norse Mythology | ".into(),
+            ],
+        ),
+        (
             "ebook and audio alone in one folder, subtitle only on the audio",
             UNRULY,
             UNRULY_META,

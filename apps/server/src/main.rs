@@ -748,10 +748,11 @@ mod tests {
                 .all(|d| !format!("{d:?}").contains("_ An American Life.m4b"))
         );
 
-        // An empty tree (an unmounted share) keeps the library.
-        std::fs::remove_dir_all(&root).unwrap();
-        std::fs::create_dir_all(&root).unwrap();
-        assert!(scan::scan(&state, &roots).is_err());
+        // An empty share (unmounted) keeps its books, even beside one that isn't.
+        let audiobooks = root.join("audiobooks");
+        std::fs::remove_dir_all(&audiobooks).unwrap();
+        std::fs::create_dir_all(&audiobooks).unwrap();
+        assert!(scan::scan(&state, &[root.join("ebooks"), audiobooks]).is_err());
         assert_eq!(library().len(), 3);
         std::fs::remove_dir_all(&root).ok();
     }
