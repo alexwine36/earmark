@@ -106,15 +106,16 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<usize> {
     }
     // An unmounted share looks like an empty folder; dropping every book would drop every
     // reading position with it.
-    *state.items() = Some(items);
-    rematch(state)
+    let mut guard = state.items();
+    *guard = Some(items);
+    rematch(state, guard.as_deref())
 }
 
 /// Matches the scanned copies into books with the user's decisions and stores them,
 /// dropping decisions about copies that are gone. Before the first scan, does nothing.
-pub fn rematch(state: &Shared) -> Result<usize> {
-    let items = state.items();
-    let Some(items) = items.as_ref() else {
+/// Callers hold the `items` lock, which serializes every write of the decisions.
+fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
+    let Some(items) = items else {
         return Ok(0);
     };
     let present: HashSet<&str> = items.iter().map(|i| i.key.as_str()).collect();
@@ -192,11 +193,12 @@ fn conflict(why: &str) -> ApiError {
 /// Stores `new` in place of older decisions about the same copies and matches again.
 async fn record(s: Shared, new: Vec<Decision>) -> Result<StatusCode, ApiError> {
     tokio::task::spawn_blocking(move || {
+        let items = s.items();
         let mut decisions = db::decisions(&s.db())?;
         decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
         decisions.extend(new);
         db::save_decisions(&mut s.db(), &decisions)?;
-        rematch(&s)
+        rematch(&s, items.as_deref())
     })
     .await
     .map_err(internal)?
