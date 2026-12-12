@@ -7,9 +7,7 @@ on:
     branches: [main]
 
 # Not `${{ github.workflow }}-${{ github.ref }}`: docker.yml, called below, uses that group.
-concurrency:
-  group: release-please
-  cancel-in-progress: false
+concurrency: release-please
 
 permissions:
   contents: write

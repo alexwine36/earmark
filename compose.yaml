@@ -2,9 +2,7 @@
 # Image tags: README, "Run on a NAS (Docker)".
 services:
   earmark:
-    # A minor version gets its fixes, not the next version's changes; `main` is the bleeding
-    # edge (and the only tag until the first release). Built yourself: earmark:latest, or
-    # earmark:vulkan for the Vulkan build.
+    # `main` until the first release. Built yourself: earmark:latest, or earmark:vulkan.
     image: ghcr.io/alexwine36/earmark:0.1
     container_name: earmark
     restart: unless-stopped

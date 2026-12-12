@@ -222,7 +222,6 @@ pub enum BlockKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Health {
     pub ok: bool,
-    /// The server's version, e.g. `0.2.0`.
     pub version: String,
     pub scan: ScanStatus,
 }
