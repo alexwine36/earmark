@@ -1,0 +1,80 @@
+# The same gate as `bun run check`, split by area so a red job names what broke.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    name: JS (biome, typecheck, tests, fallow)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # The Storybook stories run in headless Chromium.
+      - run: bunx playwright install --with-deps chromium
+        working-directory: apps/storybook
+      # Every check runs even after one fails, so one push shows every red area.
+      - name: biome
+        run: bun run lint
+      - name: typecheck
+        if: ${{ !cancelled() }}
+        run: bun run check-types
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: bun run test
+      - name: fallow
+        if: ${{ !cancelled() }}
+        run: bun run fallow
+
+  rust:
+    name: Rust (fmt, clippy, nextest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # whisper.cpp builds with cmake and bindgen (libclang); see the Dockerfile.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake g++ libclang-dev
+      # rustup installs the toolchain pinned in rust-toolchain.toml on first use.
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: fmt + clippy
+        run: bun run lint:rust
+      - name: nextest
+        if: ${{ !cancelled() }}
+        run: bun run test:rust
+
+  bindings:
+    name: Bindings drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun run test:bindings-drift

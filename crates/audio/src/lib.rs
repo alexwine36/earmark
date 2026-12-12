@@ -152,11 +152,8 @@ fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    Ok(out
-        .stdout
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect())
+    let (samples, _) = out.stdout.as_chunks::<4>();
+    Ok(samples.iter().copied().map(f32::from_le_bytes).collect())
 }
 
 const FRAME: usize = SAMPLE_RATE as usize / 50; // 20 ms

@@ -1,0 +1,4 @@
+# One toolchain for `bun run check` and CI, so a newer clippy can't pass one and fail the other.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
