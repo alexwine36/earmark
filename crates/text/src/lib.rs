@@ -144,19 +144,22 @@ pub fn read_metadata(path: &Path) -> Result<Metadata> {
 pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
     let (mut zip, opf_path, opf) = open_opf(path)?;
     let doc = roxmltree::Document::parse(&opf)?;
-    let items = || doc.descendants().filter(|n| n.tag_name().name() == "item");
-    let epub3 = items().find(|n| {
-        n.attribute("properties")
-            .is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image"))
-    });
+    let epub3 = doc
+        .descendants()
+        .find(|n| {
+            n.tag_name().name() == "item"
+                && n.attribute("properties")
+                    .is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image"))
+        })
+        .and_then(|n| n.attribute("href"));
     let epub2 = || {
         let id = doc
             .descendants()
             .find(|n| n.tag_name().name() == "meta" && n.attribute("name") == Some("cover"))?
             .attribute("content")?;
-        items().find(|n| n.attribute("id") == Some(id))
+        manifest_href(&doc, id)
     };
-    let Some(href) = epub3.or_else(epub2).and_then(|n| n.attribute("href")) else {
+    let Some(href) = epub3.or_else(epub2) else {
         return Ok(None);
     };
     read_bytes(&mut zip, &resolve_href(dir_of(&opf_path), href)).map(Some)
@@ -166,15 +169,10 @@ pub fn read_epub(path: &Path) -> Result<Book> {
     let (mut zip, opf_path, opf) = open_opf(path)?;
     let doc = roxmltree::Document::parse(&opf)?;
     let opf_dir = dir_of(&opf_path);
-    let href_of = |id: &str| {
-        doc.descendants()
-            .find(|n| n.tag_name().name() == "item" && n.attribute("id") == Some(id))
-            .and_then(|n| n.attribute("href"))
-    };
     let spine: Vec<String> = doc
         .descendants()
         .filter(|n| n.tag_name().name() == "itemref")
-        .filter_map(|n| href_of(n.attribute("idref")?))
+        .filter_map(|n| manifest_href(&doc, n.attribute("idref")?))
         .map(|href| resolve_href(opf_dir, href))
         .collect();
     let language = language_of(&doc);
@@ -235,6 +233,13 @@ fn read_bytes<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Resul
 
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
     Ok(String::from_utf8(read_bytes(zip, name)?)?)
+}
+
+/// The href of the OPF manifest's item `id`.
+fn manifest_href<'a>(opf: &'a roxmltree::Document<'a>, id: &str) -> Option<&'a str> {
+    opf.descendants()
+        .find(|n| n.tag_name().name() == "item" && n.attribute("id") == Some(id))
+        .and_then(|n| n.attribute("href"))
 }
 
 /// The folder part of a path inside the EPUB (`OEBPS/text/a.xhtml` → `OEBPS/text`).

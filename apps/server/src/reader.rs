@@ -22,7 +22,7 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use types::{BlockKind, BlockMap, Position};
 
-use crate::{ApiError, Shared, db, internal, not_found};
+use crate::{ApiError, Shared, db, hash_hex, internal, not_found, tagged};
 
 /// A book's text as the reader gets it, parsed once.
 pub struct Content {
@@ -63,13 +63,6 @@ impl Content {
     }
 }
 
-/// A short hex hash of `v`. Not stable across Rust releases: only for cache validators.
-pub fn hash_hex(v: impl Hash) -> String {
-    let mut h = DefaultHasher::new();
-    v.hash(&mut h);
-    format!("{:016x}", h.finish())
-}
-
 fn etag_of(v: impl Hash) -> String {
     format!("\"{}\"", hash_hex(v))
 }
@@ -78,30 +71,6 @@ fn ids_hash<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
     let mut h = DefaultHasher::new();
     ids.for_each(|id| id.hash(&mut h));
     h.finish()
-}
-
-/// The response for a body tagged `etag`: 304 if the client has it already.
-pub fn tagged(
-    headers: &HeaderMap,
-    etag: &str,
-    cache: &'static str,
-    content_type: &str,
-    body: impl IntoResponse,
-) -> Result<Response, ApiError> {
-    let etag = HeaderValue::from_str(etag).map_err(internal)?;
-    let fresh = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"));
-    let tags = [
-        (header::ETAG, etag),
-        (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
-    ];
-    if fresh {
-        return Ok((StatusCode::NOT_MODIFIED, tags).into_response());
-    }
-    let content_type = HeaderValue::from_str(content_type).map_err(internal)?;
-    Ok((tags, [(header::CONTENT_TYPE, content_type)], body).into_response())
 }
 
 /// The book's parsed text, from the cache unless the EPUB changed.

@@ -8,6 +8,7 @@ mod scan;
 mod worker;
 
 use std::{
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     str::FromStr,
     sync::{Arc, Mutex, MutexGuard},
@@ -18,9 +19,9 @@ use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     extract::{Path as UrlPath, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{any, get, post},
 };
 use library::Item;
@@ -195,6 +196,37 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 
 fn not_found() -> ApiError {
     (StatusCode::NOT_FOUND, "no such book".into())
+}
+
+/// A short hex hash of `v`. Not stable across Rust releases: only for cache validators.
+pub fn hash_hex(v: impl Hash) -> String {
+    let mut h = DefaultHasher::new();
+    v.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// The response for a body tagged `etag`: 304 if the client has it already.
+pub fn tagged(
+    headers: &HeaderMap,
+    etag: &str,
+    cache: &'static str,
+    content_type: &str,
+    body: impl IntoResponse,
+) -> Result<Response, ApiError> {
+    let etag = HeaderValue::from_str(etag).map_err(internal)?;
+    let fresh = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"));
+    let tags = [
+        (header::ETAG, etag),
+        (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+    ];
+    if fresh {
+        return Ok((StatusCode::NOT_MODIFIED, tags).into_response());
+    }
+    let content_type = HeaderValue::from_str(content_type).map_err(internal)?;
+    Ok((tags, [(header::CONTENT_TYPE, content_type)], body).into_response())
 }
 
 async fn library(State(s): State<Shared>) -> Result<Json<Vec<LibraryBook>>, ApiError> {

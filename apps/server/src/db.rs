@@ -1,7 +1,10 @@
 //! SQLite: books with stable ids, their (mapped) files, processing state, block maps and
 //! the chunk-job queue. Only leasing and SQL live here; the work is `pipeline`'s.
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use library::{Book, Decision};
 use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
@@ -181,11 +184,10 @@ const MIGRATIONS: &[&str] = &[
        DEFAULT '{\"state\":\"confident\",\"reasons\":[],\"sources\":[]}';
      CREATE TABLE decisions (id INTEGER PRIMARY KEY, decision TEXT NOT NULL);",
     // v7: covers from the files. `cover_sig` names the files last looked in (paths, sizes,
-    // mtimes), so a cover is looked for again only when they change; `cover` is the found
-    // cover's version (its images are under DATA_DIR/covers/<id>/) and `tint` its `Tint` as
-    // JSON, both NULL when the files have none.
+    // mtimes), so a cover is looked for again only when they change; `tint` is the found
+    // cover's `Tint` as JSON, NULL when the files have none. The images are under
+    // DATA_DIR/covers/<id>/.
     "ALTER TABLE books ADD COLUMN cover_sig TEXT;
-     ALTER TABLE books ADD COLUMN cover TEXT;
      ALTER TABLE books ADD COLUMN tint TEXT;",
 ];
 
@@ -397,7 +399,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover, tint
+  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover_sig, tint
 FROM books";
 
 /// Nullable stored JSON.
@@ -430,6 +432,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         (_, _, Some(Process::Ready)) => LibraryStatus::Ready,
         (_, _, Some(Process::Failed)) => LibraryStatus::NeedsAttention,
     };
+    let tint: Option<Tint> = json_opt(r, 12)?;
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
@@ -439,8 +442,10 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         sync: r.get(6)?,
         chapters: Vec::new(),
         matched: json(r, 10)?,
-        cover: r.get(11)?,
-        tint: json_opt(r, 12)?,
+        cover: tint
+            .and(r.get::<_, Option<String>>(11)?)
+            .map(|sig| crate::covers::version(&sig)),
+        tint,
     })
 }
 
@@ -498,34 +503,37 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
     }))
 }
 
-/// The files the book's cover was last looked for in; `None` before it first was.
-pub fn cover_sig(conn: &Connection, id: BookId) -> rusqlite::Result<Option<String>> {
-    conn.query_row("SELECT cover_sig FROM books WHERE id = ?1", [id], |r| {
-        r.get(0)
-    })
-    .optional()
-    .map(Option::flatten)
+/// The files each book's cover was last looked for in, for books whose cover was.
+pub fn cover_sigs(conn: &Connection) -> rusqlite::Result<HashMap<BookId, String>> {
+    conn.prepare("SELECT id, cover_sig FROM books WHERE cover_sig IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
 }
 
-/// Stores what looking in the files `sig` found: the cover's version and tint, or none.
+/// Stores what looking in the files `sig` found: the cover's tint, or no cover.
 pub fn save_cover(
     conn: &Connection,
     id: BookId,
     sig: &str,
-    cover: Option<(&str, Tint)>,
+    tint: Option<Tint>,
 ) -> rusqlite::Result<()> {
-    let tint = cover.map(|(_, t)| to_json(&t)).transpose()?;
+    let tint = tint.map(|t| to_json(&t)).transpose()?;
     conn.execute(
-        "UPDATE books SET cover_sig = ?2, cover = ?3, tint = ?4 WHERE id = ?1",
-        params![id, sig, cover.map(|(v, _)| v), tint],
+        "UPDATE books SET cover_sig = ?2, tint = ?3 WHERE id = ?1",
+        params![id, sig, tint],
     )?;
     Ok(())
 }
 
-/// The book's cover version; outer `None` if there's no such book.
+/// The files the book's cover came from; inner `None` when it has none, outer `None` if
+/// there's no such book.
 pub fn cover(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<String>>> {
-    conn.query_row("SELECT cover FROM books WHERE id = ?1", [id], |r| r.get(0))
-        .optional()
+    conn.query_row(
+        "SELECT iif(tint IS NULL, NULL, cover_sig) FROM books WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /// How the scan put the book together; `None` if there's no such book.

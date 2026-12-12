@@ -152,6 +152,7 @@ pub fn has_art(path: &Path) -> Result<bool> {
 }
 
 /// Runs ffmpeg quietly (`-v error -nostdin`) with the arguments `args` adds; its output.
+/// The workspace's one ffmpeg runner: the server's cover images use it too.
 pub fn ffmpeg(args: impl FnOnce(&mut Command) -> &mut Command) -> Result<Vec<u8>> {
     let out = args(Command::new("ffmpeg").args(["-v", "error", "-nostdin"]))
         .output()

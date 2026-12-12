@@ -3,11 +3,7 @@
 //! same image. Looked for after the scan matches books, once per book and again only when
 //! its files change; the images live under `DATA_DIR/covers/<book id>/`.
 
-use std::{
-    collections::HashSet,
-    f32::consts::PI,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, f32::consts::PI, path::Path};
 
 use anyhow::{Result, ensure};
 use axum::{
@@ -18,17 +14,31 @@ use axum::{
 use library::Book;
 use types::{CoverSize, Tint};
 
-use crate::{
-    ApiError, Shared, db,
-    reader::{hash_hex, tagged},
-};
+use crate::{ApiError, Shared, db, hash_hex, tagged};
 
-/// Each size, its file and its largest width (smaller covers aren't enlarged).
-const SIZES: [(CoverSize, &str, u32); 3] = [
-    (CoverSize::Grid, "grid.jpg", 320),
-    (CoverSize::Page, "page.jpg", 600),
-    (CoverSize::Player, "player.jpg", 1000),
+/// Each size and its largest width (smaller covers aren't enlarged).
+const SIZES: [(CoverSize, u32); 3] = [
+    (CoverSize::Grid, 320),
+    (CoverSize::Page, 600),
+    (CoverSize::Player, 1000),
 ];
+
+/// The image file of a size, in the book's folder.
+const fn file_of(size: CoverSize) -> &'static str {
+    match size {
+        CoverSize::Grid => "grid.jpg",
+        CoverSize::Page => "page.jpg",
+        CoverSize::Player => "player.jpg",
+    }
+}
+
+/// The version clients put in a cover's URL: changes with the files it came from.
+pub fn version(sig: &str) -> String {
+    hash_hex(sig)
+}
+
+/// Renders a file's cover into a folder; `None` when it has none.
+type Render = fn(&Path, &Path) -> Result<Option<Tint>>;
 
 /// The tint is taken from the cover scaled down to this many pixels square.
 const TINT_PX: u32 = 32;
@@ -37,26 +47,25 @@ const TINT_PX: u32 = 32;
 /// was last looked for, then deletes the covers of books that are gone. A cover that can't
 /// be read is logged and the book left without one; nothing here fails the scan.
 pub fn update(state: &Shared, books: &[Book], ids: &[db::BookId]) {
+    let seen = match db::cover_sigs(&state.db()) {
+        Ok(s) => s,
+        Err(e) => return eprintln!("cover: {e:#}"),
+    };
     for (b, &id) in books.iter().zip(ids) {
         let sig = sig(b);
-        match db::cover_sig(&state.db(), id) {
-            Ok(old) if old.as_deref() == Some(sig.as_str()) => continue,
-            Ok(_) => {}
-            Err(e) => {
-                eprintln!("cover: {:?}: {e:#}", b.title);
-                continue;
-            }
+        if seen.get(&id) == Some(&sig) {
+            continue;
         }
         let tint = extract(b, &state.covers.join(id.to_string()));
-        let version = hash_hex(&sig);
-        if let Err(e) = db::save_cover(&state.db(), id, &sig, tint.map(|t| (&*version, t))) {
+        if let Err(e) = db::save_cover(&state.db(), id, &sig, tint) {
             eprintln!("cover: {:?}: {e:#}", b.title);
         }
     }
     sweep(&state.covers, ids);
 }
 
-/// The files a book's cover is looked for in, with their sizes and mtimes.
+/// The files a book's cover is looked for in, with their sizes and mtimes. Not
+/// `db::files_sig`: that one is every file in use, without mtimes.
 fn sig(b: &Book) -> String {
     [b.ebook.first(), b.audiobook.first()]
         .into_iter()
@@ -70,13 +79,17 @@ fn sig(b: &Book) -> String {
 /// returns its tint; with none, empties `dir`. A file that fails is logged and skipped.
 fn extract(b: &Book, dir: &Path) -> Option<Tint> {
     let new = dir.with_extension("new");
-    let files = b.ebook.first().map(|f| (f, true));
-    let files = files
-        .into_iter()
-        .chain(b.audiobook.first().map(|f| (f, false)));
+    let sources: [(_, Render); 2] = [
+        (b.ebook.first(), epub_cover),
+        (b.audiobook.first(), audio_art),
+    ];
     let mut tint = None;
-    for (f, ebook) in files {
-        match render_from(Path::new(&f.path), ebook, &new) {
+    for (f, render_from) in sources {
+        let Some(f) = f else { continue };
+        let tried = remove(&new)
+            .and_then(|()| Ok(std::fs::create_dir_all(&new)?))
+            .and_then(|()| render_from(Path::new(&f.path), &new));
+        match tried {
             Ok(Some(t)) => {
                 tint = Some(t);
                 break;
@@ -107,18 +120,16 @@ fn remove(dir: &Path) -> Result<()> {
     }
 }
 
-/// Renders the cover `file` has into `dir`: the EPUB's declared one (`ebook`) or the
-/// audio's embedded art. `None` when it has none.
-fn render_from(file: &Path, ebook: bool, dir: &Path) -> Result<Option<Tint>> {
-    remove(dir)?;
-    std::fs::create_dir_all(dir)?;
-    if !ebook {
-        return Ok(if audio::has_art(file)? {
-            Some(render(file, dir)?)
-        } else {
-            None
-        });
+/// Renders the audio file's embedded art into `dir`; `None` when it has none.
+fn audio_art(file: &Path, dir: &Path) -> Result<Option<Tint>> {
+    if !audio::has_art(file)? {
+        return Ok(None);
     }
+    render(file, dir).map(Some)
+}
+
+/// Renders the EPUB's declared cover into `dir`; `None` when it declares none.
+fn epub_cover(file: &Path, dir: &Path) -> Result<Option<Tint>> {
     let Some(bytes) = text::read_cover(file)? else {
         return Ok(None);
     };
@@ -137,13 +148,13 @@ fn render(input: &Path, dir: &Path) -> Result<Tint> {
     for i in 0..=n {
         graph += &format!("[s{i}]");
     }
-    for (i, (_, _, w)) in SIZES.iter().enumerate() {
+    for (i, (_, w)) in SIZES.iter().enumerate() {
         graph += &format!(";[s{i}]scale='min({w},iw)':-2[o{i}]");
     }
     graph += &format!(";[s{n}]scale={TINT_PX}:{TINT_PX}[o{n}]");
     let rgb = audio::ffmpeg(|c| {
         c.arg("-i").arg(input).args(["-filter_complex", &graph]);
-        for (i, (_, file, _)) in SIZES.iter().enumerate() {
+        for (i, (size, _)) in SIZES.iter().enumerate() {
             c.args([
                 "-map",
                 &format!("[o{i}]"),
@@ -153,7 +164,7 @@ fn render(input: &Path, dir: &Path) -> Result<Tint> {
                 "3",
                 "-y",
             ])
-            .arg(dir.join(file));
+            .arg(dir.join(file_of(*size)));
         }
         c.args(["-map", &format!("[o{n}]"), "-frames:v", "1"])
             .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
@@ -236,19 +247,15 @@ pub async fn cover(
     UrlPath((id, size)): UrlPath<(db::BookId, CoverSize)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let version = db::cover(&s.db(), id)
+    let sig = db::cover(&s.db(), id)
         .map_err(crate::internal)?
         .ok_or_else(crate::not_found)?
         .ok_or((StatusCode::NOT_FOUND, "the book has no cover".into()))?;
-    let (_, file, _) = SIZES
-        .iter()
-        .find(|(s, _, _)| *s == size)
-        .expect("every size is in SIZES");
-    let path: PathBuf = s.covers.join(id.to_string()).join(file);
+    let path = s.covers.join(id.to_string()).join(file_of(size));
     let bytes = tokio::fs::read(path).await.map_err(crate::internal)?;
     tagged(
         &headers,
-        &format!("\"{version}\""),
+        &format!("\"{}\"", version(&sig)),
         "private, max-age=31536000, immutable",
         "image/jpeg",
         bytes,
