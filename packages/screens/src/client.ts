@@ -6,6 +6,7 @@ import type {
   LibraryBook,
   LibraryStatus,
   Position,
+  Review,
 } from "@repo/bindings";
 
 export type {
@@ -15,6 +16,7 @@ export type {
   Health,
   LibraryBook,
   Position,
+  Review,
 };
 
 /**
@@ -31,18 +33,24 @@ export interface DataClient {
   /** `null` before the book is first opened. */
   getPosition(id: string): Promise<Position | null>;
   savePosition(id: string, position: Position): Promise<void>;
+  /**
+   * Settles a book's match (`review.seen`: the keys of `match.sources` as shown). Rejects
+   * with the server's 409 when the book changed since it was shown.
+   */
+  review(
+    id: string,
+    action: "confirm" | "split" | "choose" | "pair",
+    review: Review,
+  ): Promise<void>;
   assetUrl(id: string, href: string): string;
 }
 
 /** The one-line status shown on a library row (ux.md), with its dot color. */
 export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
   {
-    wanted: { text: "Wanted", dot: "bg-muted-foreground" },
-    ebookMissing: { text: "Waiting for the ebook", dot: "bg-sync-guessed" },
-    audiobookMissing: {
-      text: "Waiting for the audiobook",
-      dot: "bg-sync-guessed",
-    },
+    // One format is a complete book, not a book missing the other (ux.md).
+    ebookOnly: { text: "Ebook", dot: "bg-success" },
+    audiobookOnly: { text: "Audiobook", dot: "bg-success" },
     imported: { text: "Imported", dot: "bg-success" },
     queued: { text: "Readable · queued for sync", dot: "bg-sync-guessed" },
     // The row appends the sync percentage: "Readable · sync 41%".

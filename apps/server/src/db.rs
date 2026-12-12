@@ -3,13 +3,16 @@
 
 use std::{collections::HashSet, path::Path};
 
+use library::{Book, Decision};
 use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
 use rusqlite::{
     Connection, OptionalExtension, Row, ToSql, Transaction, params,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use types::{BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Mode, Position};
+use types::{
+    BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState, Mode, Position,
+};
 
 /// A book's stable id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -85,24 +88,6 @@ fn json<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<T> {
 
 fn to_json<T: Serialize>(v: &T) -> rusqlite::Result<String> {
     serde_json::to_string(v).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-}
-
-/// A file path (mapped to our mount) and its size in bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct File {
-    pub path: String,
-    pub size: u64,
-}
-
-/// A paired book as sync stores it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Book {
-    /// Every Chaptarr id the book is known by; matching any of them keeps its stable id.
-    pub keys: Vec<String>,
-    pub title: String,
-    pub author: String,
-    pub ebook_files: Vec<File>,
-    pub audiobook_files: Vec<File>,
 }
 
 /// A job that fails this many times (errors or expired leases) is given up on.
@@ -184,6 +169,16 @@ const MIGRATIONS: &[&str] = &[
      UPDATE books SET process = 'queued', lease_until = NULL, spec = NULL, sync = 0,
        error = NULL, map = NULL
      WHERE map IS NOT NULL AND instr(map, '\"earlyMs\"') = 0 AND process IS NOT NULL;",
+    // v6: the library is scanned from folders instead of synced from Chaptarr. Books are
+    // known by their files' paths, so a book whose files haven't moved keeps its id, map and
+    // position; the rest are replaced on the first scan. `matched` is the scan's `Match` as
+    // JSON; `decisions` the user's review decisions (`library::Decision` as JSON), oldest
+    // first.
+    "DELETE FROM book_keys;
+     INSERT OR IGNORE INTO book_keys (key, book_id) SELECT path, book_id FROM files;
+     ALTER TABLE books ADD COLUMN matched TEXT NOT NULL
+       DEFAULT '{\"state\":\"confident\",\"reasons\":[],\"sources\":[]}';
+     CREATE TABLE decisions (id INTEGER PRIMARY KEY, decision TEXT NOT NULL);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -232,7 +227,7 @@ fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
 }
 
 fn files_sig(b: &Book) -> String {
-    let mut lines: Vec<String> = [("e", &b.ebook_files), ("a", &b.audiobook_files)]
+    let mut lines: Vec<String> = [("e", &b.ebook), ("a", &b.audiobook)]
         .iter()
         .flat_map(|(t, files)| {
             files
@@ -244,21 +239,27 @@ fn files_sig(b: &Book) -> String {
     lines.join("\n")
 }
 
-/// Makes the library match `books`: a book keeps its id when any of its keys is already
-/// known, books that are gone are deleted, and books that have both files and new or
-/// changed ones are queued for processing.
+/// Makes the library match `books`: a book keeps its id when any of its keys (file paths)
+/// is already known (a book that merges into another hands it its position), books that
+/// are gone are deleted, and books whose files in use changed start processing over. Only
+/// books with both formats that need no review are queued; one that comes to need review
+/// keeps the processing it has.
 pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     let mut claimed = HashSet::new();
     let mut ids: Vec<Option<BookId>> = Vec::with_capacity(books.len());
+    // (a stored book, the book it merges into): two books that became one, as by pairing.
+    let mut merged: Vec<(BookId, BookId)> = Vec::new();
     for b in books {
         let mut find = tx.prepare_cached("SELECT book_id FROM book_keys WHERE key = ?1")?;
-        let mut id: Option<BookId> = None;
+        let mut found: Vec<BookId> = Vec::new();
         for k in &b.keys {
-            let found = find.query_row([k], |r| r.get(0)).optional()?;
-            if let Some(f) = found.filter(|f| !claimed.contains(f)) {
-                id = Some(id.map_or(f, |i: BookId| i.min(f)));
-            }
+            let f = find.query_row([k], |r| r.get(0)).optional()?;
+            found.extend(f.filter(|f| !claimed.contains(f)));
+        }
+        let id = found.iter().min().copied();
+        if let Some(id) = id {
+            merged.extend(found.iter().filter(|&&f| f != id).map(|&f| (f, id)));
         }
         claimed.extend(id);
         ids.push(id);
@@ -268,29 +269,42 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     for id in existing.iter().filter(|id| !claimed.contains(id)) {
+        if let Some((_, into)) = merged.iter().find(|(from, _)| from == id) {
+            // Its position moves to the book it became part of, unless that one's is newer.
+            tx.prepare_cached(
+                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at)
+                 SELECT ?2, block_id, ms, mode, updated_at FROM positions WHERE book_id = ?1
+                 ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
+                   ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at
+                 WHERE excluded.updated_at > positions.updated_at",
+            )?
+            .execute([id, into])?;
+        }
         tx.prepare_cached("DELETE FROM books WHERE id = ?1")?
             .execute([id])?;
     }
-    // Keys and files are derived from Chaptarr on every sync, so they're simply rewritten.
+    // Keys and files come from the scan, so they're simply rewritten.
     tx.execute_batch("DELETE FROM book_keys; DELETE FROM files;")?;
     for (b, id) in books.iter().zip(ids) {
         let sig = files_sig(b);
+        let matched = to_json(&b.matched)?;
         let (id, process, changed) = match id {
             Some(id) => {
                 let (old_sig, process): (String, Option<Process>) = tx
                     .prepare_cached("SELECT files_sig, process FROM books WHERE id = ?1")?
                     .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 tx.prepare_cached(
-                    "UPDATE books SET title = ?2, author = ?3, files_sig = ?4 WHERE id = ?1",
+                    "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5
+                     WHERE id = ?1",
                 )?
-                .execute(params![id, b.title, b.author, sig])?;
-                (id, process, old_sig != sig || process.is_none())
+                .execute(params![id, b.title, b.author, sig, matched])?;
+                (id, process, old_sig != sig)
             }
             None => {
                 tx.prepare_cached(
-                    "INSERT INTO books (title, author, files_sig) VALUES (?1, ?2, ?3)",
+                    "INSERT INTO books (title, author, files_sig, matched) VALUES (?1, ?2, ?3, ?4)",
                 )?
-                .execute(params![b.title, b.author, sig])?;
+                .execute(params![b.title, b.author, sig, matched])?;
                 (BookId(tx.last_insert_rowid()), None, true)
             }
         };
@@ -302,15 +316,16 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         let mut file = tx.prepare_cached(
             "INSERT INTO files (book_id, media_type, path, size) VALUES (?1, ?2, ?3, ?4)",
         )?;
-        for (media_type, files) in [("ebook", &b.ebook_files), ("audiobook", &b.audiobook_files)] {
+        for (media_type, files) in [("ebook", &b.ebook), ("audiobook", &b.audiobook)] {
             for f in files {
                 file.execute(params![id, media_type, f.path, f.size])?;
             }
         }
-        let imported = !b.ebook_files.is_empty() && !b.audiobook_files.is_empty();
-        if !imported && process.is_some() {
-            restart(&tx, id, None)?;
-        } else if imported && changed {
+        let processable = processable(!b.ebook.is_empty(), !b.audiobook.is_empty(), &b.matched);
+        if changed && process.is_some() {
+            // The results no longer fit the files in use.
+            restart(&tx, id, processable.then_some(Process::Queued))?;
+        } else if processable && process.is_none() {
             restart(&tx, id, Some(Process::Queued))?;
         }
     }
@@ -333,25 +348,33 @@ fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::
 pub enum Requeue {
     Queued,
     NotFound,
-    MissingFiles,
+    /// It lacks a format, or awaits review.
+    NotPaired,
+}
+
+/// Whether a book is processed: it has both formats and needs no review.
+fn processable(has_ebook: bool, has_audiobook: bool, matched: &Match) -> bool {
+    has_ebook && has_audiobook && matched.state == MatchState::Confident
 }
 
 /// Processes a book again from scratch.
 pub fn requeue(conn: &mut Connection, id: BookId) -> rusqlite::Result<Requeue> {
     let tx = conn.transaction()?;
-    let Some(imported) = tx
+    let Some((e, a, matched)) = tx
         .query_row(
-            "SELECT (SELECT count(DISTINCT media_type) FROM files WHERE book_id = ?1) = 2
+            "SELECT EXISTS(SELECT 1 FROM files WHERE book_id = ?1 AND media_type = 'ebook'),
+               EXISTS(SELECT 1 FROM files WHERE book_id = ?1 AND media_type = 'audiobook'),
+               matched
              FROM books WHERE id = ?1",
             [id],
-            |r| r.get::<_, bool>(0),
+            |r| Ok((r.get(0)?, r.get(1)?, json::<Match>(r, 2)?)),
         )
         .optional()?
     else {
         return Ok(Requeue::NotFound);
     };
-    if !imported {
-        return Ok(Requeue::MissingFiles);
+    if !processable(e, a, &matched) {
+        return Ok(Requeue::NotPaired);
     }
     restart(&tx, id, Some(Process::Queued))?;
     tx.commit()?;
@@ -363,7 +386,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms
+  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched
 FROM books";
 
 fn audio_of(r: &Row, idx: usize) -> rusqlite::Result<Option<Vec<AudioFile>>> {
@@ -386,13 +409,14 @@ fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>) -> u8 {
 
 fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     let (e, a): (bool, bool) = (r.get(3)?, r.get(4)?);
-    let status = match (e && a, r.get::<_, Option<Process>>(5)?) {
-        (false, _) => LibraryStatus::from_files(e, a),
-        (true, None) => LibraryStatus::Imported,
-        (true, Some(Process::Queued)) => LibraryStatus::Queued,
-        (true, Some(Process::Processing)) => LibraryStatus::Processing,
-        (true, Some(Process::Ready)) => LibraryStatus::Ready,
-        (true, Some(Process::Failed)) => LibraryStatus::NeedsAttention,
+    let status = match (e, a, r.get::<_, Option<Process>>(5)?) {
+        (true, false, _) => LibraryStatus::EbookOnly,
+        (false, true, _) => LibraryStatus::AudiobookOnly,
+        (_, _, None) => LibraryStatus::Imported,
+        (_, _, Some(Process::Queued)) => LibraryStatus::Queued,
+        (_, _, Some(Process::Processing)) => LibraryStatus::Processing,
+        (_, _, Some(Process::Ready)) => LibraryStatus::Ready,
+        (_, _, Some(Process::Failed)) => LibraryStatus::NeedsAttention,
     };
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
@@ -402,6 +426,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         status,
         sync: r.get(6)?,
         chapters: Vec::new(),
+        matched: json(r, 10)?,
     })
 }
 
@@ -453,6 +478,51 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
         jobs,
         audio_ms,
     }))
+}
+
+/// How the scan put the book together; `None` if there's no such book.
+pub fn matched(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Match>> {
+    conn.query_row("SELECT matched FROM books WHERE id = ?1", [id], |r| {
+        json(r, 0)
+    })
+    .optional()
+}
+
+/// Whether any book has a file under `dir`.
+pub fn has_files_under(conn: &Connection, dir: &Path) -> rusqlite::Result<bool> {
+    // `join("")` ends the prefix with a separator, so `/books` doesn't match `/books2`.
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM book_keys WHERE substr(key, 1, length(?1)) = ?1)",
+        [dir.join("").to_string_lossy()],
+        |r| r.get(0),
+    )
+}
+
+/// The paths of the files the books use.
+pub fn files_in_use(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare("SELECT path FROM files")?
+        .query_map([], |r| r.get(0))?
+        .collect()
+}
+
+/// The user's review decisions, oldest first.
+pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Decision>> {
+    conn.prepare("SELECT decision FROM decisions ORDER BY id")?
+        .query_map([], |r| json(r, 0))?
+        .collect()
+}
+
+/// Replaces the stored decisions with `decisions`, oldest first.
+pub fn save_decisions(conn: &mut Connection, decisions: &[Decision]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM decisions", [])?;
+    for d in decisions {
+        tx.execute(
+            "INSERT INTO decisions (decision) VALUES (?1)",
+            [to_json(d)?],
+        )?;
+    }
+    tx.commit()
 }
 
 /// The book's `BookSpec`, once processing has planned it.
@@ -863,22 +933,29 @@ pub fn finish_job(
     Ok(())
 }
 
+/// A sure book titled `title` in uppercase, known by its files.
 #[cfg(test)]
-pub fn test_book(keys: &[&str], ebook: &[&str], audiobook: &[&str]) -> Book {
-    let files = |p: &[&str]| {
+pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
+    let files = |p: &[&str]| -> Vec<library::File> {
         p.iter()
-            .map(|s| File {
+            .map(|s| library::File {
                 path: s.to_string(),
                 size: 1,
+                mtime: 0,
             })
             .collect()
     };
     Book {
-        keys: keys.iter().map(|s| s.to_string()).collect(),
-        title: keys[0].to_uppercase(),
+        keys: ebook
+            .iter()
+            .chain(audiobook)
+            .map(|s| s.to_string())
+            .collect(),
+        title: title.to_uppercase(),
         author: "Author".into(),
-        ebook_files: files(ebook),
-        audiobook_files: files(audiobook),
+        ebook: files(ebook),
+        audiobook: files(audiobook),
+        matched: Match::default(),
     }
 }
 
@@ -927,29 +1004,40 @@ mod tests {
     #[test]
     fn upserts_deletes_and_queues() {
         let mut conn = open(Path::new(":memory:")).unwrap();
+        let mut unsure = test_book("u", &["/u.epub"], &["/u.m4b"]);
+        unsure.matched.state = MatchState::NeedsReview;
         replace_library(
             &mut conn,
             &[
-                test_book(&["a"], &["/a.epub"], &["/a1.mp3", "/a2.mp3"]),
-                test_book(&["b"], &[], &[]),
+                test_book("a", &["/a.epub"], &["/a1.mp3", "/a2.mp3"]),
+                test_book("b", &["/b.epub"], &[]),
+                unsure,
             ],
         )
         .unwrap();
+        // Awaiting review: both formats, but not processed.
         assert_eq!(
             summary(&conn),
             [
                 ("A".into(), LibraryStatus::Queued),
-                ("B".into(), LibraryStatus::Wanted)
+                ("U".into(), LibraryStatus::Imported),
+                ("B".into(), LibraryStatus::EbookOnly),
             ]
         );
-        let mut a = test_book(&["a"], &["/a.epub"], &[]);
+        let u = id_of(&conn, "/u.epub");
+        assert!(matches!(requeue(&mut conn, u).unwrap(), Requeue::NotPaired));
+        assert_eq!(
+            matched(&conn, u).unwrap().unwrap().state,
+            MatchState::NeedsReview
+        );
+        let mut a = test_book("a", &["/a.epub"], &[]);
         a.title = "A renamed".into();
-        replace_library(&mut conn, &[a, test_book(&["c"], &[], &["/c.m4b"])]).unwrap();
+        replace_library(&mut conn, &[a, test_book("c", &[], &["/c.m4b"])]).unwrap();
         assert_eq!(
             summary(&conn),
             [
-                ("A renamed".into(), LibraryStatus::AudiobookMissing),
-                ("C".into(), LibraryStatus::EbookMissing),
+                ("A renamed".into(), LibraryStatus::EbookOnly),
+                ("C".into(), LibraryStatus::AudiobookOnly),
             ]
         );
         let files: i64 = conn
@@ -959,33 +1047,25 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_stable_and_results_survive_sync() {
+    fn ids_are_stable_and_results_survive_rescans() {
         let mut conn = open(Path::new(":memory:")).unwrap();
-        // The ebook arrives first, under its own provider id.
-        replace_library(
-            &mut conn,
-            &[test_book(&["hc:1", "chaptarr:2"], &["/u.epub"], &[])],
-        )
-        .unwrap();
-        let id = id_of(&conn, "hc:1");
-        // The audiobook arrives with a different foreignBookId, paired via provider ids.
-        let both = test_book(
-            &["chaptarr:2", "chaptarr:5", "gr:9", "hc:1"],
-            &["/u.epub"],
-            &["/u.mp3"],
-        );
+        // The ebook arrives first.
+        replace_library(&mut conn, &[test_book("u", &["/u.epub"], &[])]).unwrap();
+        let id = id_of(&conn, "/u.epub");
+        // Its audiobook arrives and pairs with it: same book.
+        let both = test_book("u", &["/u.epub"], &["/u.mp3"]);
         replace_library(&mut conn, std::slice::from_ref(&both)).unwrap();
-        assert_eq!(id_of(&conn, "gr:9"), id);
+        assert_eq!(id_of(&conn, "/u.mp3"), id);
         assert_eq!(summary(&conn)[0].1, LibraryStatus::Queued);
 
-        // Processing finishes; a resync with the same files keeps the result.
+        // Processing finishes; a rescan with the same files keeps the result.
         assert_eq!(plan(&mut conn, 0), id);
         conn.execute(
             "UPDATE books SET process = 'ready', map = '{}', sync = 90",
             [],
         )
         .unwrap();
-        replace_library(&mut conn, &[both]).unwrap();
+        replace_library(&mut conn, std::slice::from_ref(&both)).unwrap();
         let b = library(&conn).unwrap().remove(0);
         assert_eq!(
             (b.id, b.status, b.sync),
@@ -994,25 +1074,88 @@ mod tests {
         assert_eq!(map(&conn, id).unwrap(), Some(Some("{}".into())));
         assert_eq!(book(&conn, id).unwrap().unwrap().jobs.queued, 1);
 
-        // The ebook record is replaced (new ids) and the audiobook re-encoded (new size):
-        // same book, processed again.
-        let mut changed = test_book(
-            &["chaptarr:7", "chaptarr:5", "gr:9"],
-            &["/u.epub"],
-            &["/u.mp3"],
-        );
-        changed.audiobook_files[0].size = 2;
+        // A second copy appears and the book needs review, but the files in use are the
+        // same: it stays ready with its map, and stays so once the review is settled.
+        let mut dup = both.clone();
+        dup.keys.push("/copy.mp3".into());
+        dup.matched.state = MatchState::NeedsReview;
+        for b in [&dup, &both] {
+            replace_library(&mut conn, std::slice::from_ref(b)).unwrap();
+            assert_eq!(summary(&conn)[0].1, LibraryStatus::Ready);
+            assert_eq!(map(&conn, id).unwrap(), Some(Some("{}".into())));
+        }
+
+        // The audiobook is re-encoded (new size): same book, processed again.
+        let mut changed = test_book("u", &["/u.epub"], &["/u.mp3"]);
+        changed.audiobook[0].size = 2;
         replace_library(&mut conn, &[changed]).unwrap();
-        assert_eq!(id_of(&conn, "chaptarr:7"), id);
         assert_eq!(summary(&conn)[0].1, LibraryStatus::Queued);
         assert_eq!(map(&conn, id).unwrap(), Some(None));
         assert_eq!(book(&conn, id).unwrap().unwrap().round, None);
+
+        // Split: the ebook (first) keeps the id; the audiobook becomes a new book.
+        let (e, a) = (
+            test_book("u", &["/u.epub"], &[]),
+            test_book("v", &[], &["/u.mp3"]),
+        );
+        replace_library(&mut conn, &[e, a]).unwrap();
+        assert_eq!(id_of(&conn, "/u.epub"), id);
+        assert_ne!(id_of(&conn, "/u.mp3"), id);
+    }
+
+    #[test]
+    fn pairing_two_books_keeps_the_newer_position() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("e", &["/p.epub"], &[]),
+                test_book("a", &[], &["/p.m4b"]),
+            ],
+        )
+        .unwrap();
+        let (e, a) = (id_of(&conn, "/p.epub"), id_of(&conn, "/p.m4b"));
+        let at = |block: &str, mode, updated_at| Position {
+            block_id: block.into(),
+            ms: 5,
+            mode,
+            updated_at,
+        };
+        save_position(&conn, e, &at("b1", Mode::Read, 1)).unwrap();
+        // Listened to later: the audiobook's position is the one to keep.
+        save_position(&conn, a, &at("b9", Mode::Listen, 2)).unwrap();
+        replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
+        let id = id_of(&conn, "/p.m4b");
+        assert_eq!(library(&conn).unwrap().len(), 1);
+        assert_eq!(
+            position(&conn, id).unwrap(),
+            Some(Some(at("b9", Mode::Listen, 2)))
+        );
+    }
+
+    #[test]
+    fn decisions_round_trip_in_order() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let ds = [
+            Decision::Split {
+                a: "/a".into(),
+                b: "/b".into(),
+            },
+            Decision::Keep {
+                keep: "/c".into(),
+                over: vec!["/d".into()],
+            },
+        ];
+        save_decisions(&mut conn, &ds).unwrap();
+        assert_eq!(decisions(&conn).unwrap(), ds);
+        save_decisions(&mut conn, &ds[1..]).unwrap();
+        assert_eq!(decisions(&conn).unwrap(), ds[1..]);
     }
 
     #[test]
     fn expired_leases_are_retried_then_failed() {
         let mut conn = open(Path::new(":memory:")).unwrap();
-        replace_library(&mut conn, &[test_book(&["a"], &["/a.epub"], &["/a.mp3"])]).unwrap();
+        replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
         let id = plan(&mut conn, 0);
         assert!(
             claim_book(&conn, 0, 10, 1).unwrap().is_none(),
@@ -1063,8 +1206,8 @@ mod tests {
     fn queued_books_wait_for_a_free_worker() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         let books = [
-            test_book(&["a"], &["/a.epub"], &["/a.mp3"]),
-            test_book(&["b"], &["/b.epub"], &["/b.mp3"]),
+            test_book("a", &["/a.epub"], &["/a.mp3"]),
+            test_book("b", &["/b.epub"], &["/b.mp3"]),
         ];
         replace_library(&mut conn, &books).unwrap();
         plan(&mut conn, 0);
@@ -1086,7 +1229,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_migrates_and_positions_survive_sync_and_reprocessing() {
+    fn v2_migrates_and_positions_survive_rescans_and_reprocessing() {
         let path = temp_db("v2");
         {
             // A database as the v2 server left it: one planned book.
@@ -1096,7 +1239,7 @@ mod tests {
                 "INSERT INTO books (id, title, author, files_sig, process, spec)
                  VALUES (1, 'U', 'A', ?1, 'ready', ?2)",
                 params![
-                    files_sig(&test_book(&["u"], &["/u.epub"], &["/u.mp3"])),
+                    files_sig(&test_book("u", &["/u.epub"], &["/u.mp3"])),
                     to_json(&spec()).unwrap()
                 ],
             )
@@ -1131,9 +1274,10 @@ mod tests {
         // 50%: v4 took the durations from the planned spec.
         assert_eq!(library(&conn).unwrap()[0].progress, 50);
 
-        // Sync with changed files restarts processing; requeue does too. Neither loses it.
-        let mut changed = test_book(&["u"], &["/u.epub"], &["/u.mp3"]);
-        changed.audiobook_files[0].size = 2;
+        // A rescan with changed files restarts processing; requeue does too. Neither loses
+        // it, and v6 kept the book's id by its files' paths.
+        let mut changed = test_book("u", &["/u.epub"], &["/u.mp3"]);
+        changed.audiobook[0].size = 2;
         replace_library(&mut conn, &[changed]).unwrap();
         assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
         drop(conn);
@@ -1220,11 +1364,7 @@ mod tests {
             .unwrap();
         assert_eq!(v, VERSION);
         assert!(library(&conn).unwrap().is_empty());
-        replace_library(
-            &mut conn,
-            &[test_book(&["hc:1"], &["/a.epub"], &["/a.mp3"])],
-        )
-        .unwrap();
+        replace_library(&mut conn, &[test_book("hc", &["/a.epub"], &["/a.mp3"])]).unwrap();
         plan(&mut conn, 0);
         lease_job(&conn, 0, 600).unwrap().unwrap();
         // A round's resolve is claimed but never finished.

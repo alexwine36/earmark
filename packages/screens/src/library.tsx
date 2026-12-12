@@ -1,4 +1,4 @@
-import type { Mode, SyncStatus } from "@repo/bindings";
+import type { Mode, ScanStatus } from "@repo/bindings";
 import { BookRow } from "@repo/ui/components/book-row";
 import { Button } from "@repo/ui/components/button";
 import { Progress } from "@repo/ui/components/progress";
@@ -15,7 +15,7 @@ export function LibraryScreen({
   onOpen: (id: string, mode: Mode) => void;
 }) {
   const [books, setBooks] = useState<LibraryBook[]>();
-  const [sync, setSync] = useState<SyncStatus>();
+  const [scan, setScan] = useState<ScanStatus>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export function LibraryScreen({
     );
     // Health only explains an empty or stale library; failing to get it changes nothing.
     client.health().then(
-      (h) => live && setSync(h.sync),
+      (h) => live && setScan(h.scan),
       () => {},
     );
     return () => {
@@ -41,12 +41,12 @@ export function LibraryScreen({
       </p>
     );
   if (!books) return <p className="p-5 text-muted-foreground">Loading…</p>;
-  const notice = <SyncNotice sync={sync} />;
+  const notice = <ScanNotice scan={scan} />;
   const [current, ...rest] = books;
   if (!current)
     return (
       <main className="mx-auto max-w-xl p-5">
-        {sync?.lastError || !sync?.lastSuccessAt ? (
+        {scan?.lastError || !scan?.lastSuccessAt ? (
           notice
         ) : (
           <p>Your library is empty.</p>
@@ -56,7 +56,7 @@ export function LibraryScreen({
 
   return (
     <main className="mx-auto max-w-xl py-5">
-      {sync?.lastError && <div className="px-5 pb-5">{notice}</div>}
+      {scan?.lastError && <div className="px-5 pb-5">{notice}</div>}
       <section className="px-5 pb-6" aria-label="Continue">
         <div className="text-xs font-medium text-muted-foreground">
           Continue
@@ -89,15 +89,12 @@ export function LibraryScreen({
               key={book.id}
               title={book.title}
               author={book.author}
-              onOpen={
-                book.status === "wanted"
-                  ? undefined
-                  : () => onOpen(book.id, "read")
-              }
+              onOpen={() => onOpen(book.id, "read")}
               status={
                 <StatusLine dot={status.dot}>
                   {status.text}
                   {book.status === "processing" && ` ${book.sync}%`}
+                  {book.match.state === "needsReview" && " · Needs review"}
                 </StatusLine>
               }
             />
@@ -108,26 +105,26 @@ export function LibraryScreen({
   );
 }
 
-/** Why the library is empty or may be out of date: sync failed, or hasn't finished yet. */
-function SyncNotice({ sync }: { sync?: SyncStatus }) {
-  if (sync?.lastError)
+/** Why the library is empty or may be out of date: the scan failed, or hasn't finished yet. */
+function ScanNotice({ scan }: { scan?: ScanStatus }) {
+  if (scan?.lastError)
     return (
       <div role="alert" className="rounded-lg border bg-muted p-3.5">
         <StatusLine
           dot="bg-destructive"
           className="font-medium text-foreground"
         >
-          The server couldn't sync the library from Chaptarr
+          The server couldn't read the library folders
         </StatusLine>
         <p className="mt-1 text-sm text-muted-foreground">
-          {sync.lastSuccessAt ? "Showing the library from the last sync. " : ""}
-          It tries again on its own. Details: {sync.lastError}
+          {scan.lastSuccessAt ? "Showing the library from the last scan. " : ""}
+          It tries again on its own. Details: {scan.lastError}
         </p>
       </div>
     );
   return (
     <p role="status" className="text-muted-foreground">
-      Syncing your library…
+      Scanning your library…
     </p>
   );
 }

@@ -49,8 +49,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      # whisper.cpp builds with cmake and bindgen (libclang); see the Dockerfile.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake g++ libclang-dev
+      # whisper.cpp builds with cmake and bindgen (libclang); the audio tests run ffmpeg and
+      # ffprobe, as the server does. See the Dockerfile.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake g++ libclang-dev ffmpeg
       # rustup installs the toolchain pinned in rust-toolchain.toml on first use.
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2

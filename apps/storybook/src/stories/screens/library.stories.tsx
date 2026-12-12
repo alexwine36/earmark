@@ -19,10 +19,10 @@ export const Typical: Story = {
     await expect(
       await canvas.findByText("Readable · sync 41%"),
     ).toBeInTheDocument();
+    await expect(canvas.getByText("Ebook")).toBeInTheDocument();
     await expect(
-      canvas.getByText("Waiting for the audiobook"),
+      canvas.getByText("Imported · Needs review"),
     ).toBeInTheDocument();
-    await expect(canvas.getByText("Wanted")).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("willows", "listen");
     await userEvent.click(canvas.getByRole("button", { name: /Middlemarch/ }));
@@ -32,11 +32,11 @@ export const Typical: Story = {
 
 export const EmptyFirstRun: Story = { args: { client: mockClient([]) } };
 
-/** Before the first sync finishes, an empty library isn't "empty" yet. */
-export const SyncingFirstTime: Story = {
+/** Before the first scan finishes, an empty library isn't "empty" yet. */
+export const ScanningFirstTime: Story = {
   args: {
     client: mockClient([], undefined, {
-      lastSyncAt: null,
+      lastScanAt: null,
       lastSuccessAt: null,
       lastError: null,
     }),
@@ -44,24 +44,23 @@ export const SyncingFirstTime: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       await within(canvasElement).findByRole("status"),
-    ).toHaveTextContent("Syncing your library…");
+    ).toHaveTextContent("Scanning your library…");
   },
 };
 
-/** Chaptarr unreachable: say so instead of "Your library is empty". */
-export const SyncFailed: Story = {
+/** A library folder unreadable: say so instead of "Your library is empty". */
+export const ScanFailed: Story = {
   args: {
     client: mockClient([], undefined, {
-      lastSyncAt: 1,
+      lastScanAt: 1,
       lastSuccessAt: null,
-      lastError:
-        "error sending request for url (http://chaptarr:8789/api/v1/rootfolder)",
+      lastError: "/books (in LIBRARY_DIRS) isn't a readable folder",
     }),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "The server couldn't sync the library from Chaptarr",
+      "The server couldn't read the library folders",
     );
     await expect(canvas.queryByText("Your library is empty.")).toBeNull();
   },

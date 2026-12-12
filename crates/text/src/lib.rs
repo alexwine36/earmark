@@ -101,6 +101,39 @@ pub fn read_language(path: &Path) -> Result<String> {
     Ok(language_of(&roxmltree::Document::parse(&opf)?))
 }
 
+/// What the OPF says about the book, for the library: the first `dc:title`, every
+/// `dc:creator` and every `dc:identifier`, trimmed, empty ones left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Metadata {
+    pub title: Option<String>,
+    pub authors: Vec<String>,
+    pub identifiers: Vec<String>,
+}
+
+/// The book's [`Metadata`] without reading its text.
+///
+/// # Errors
+///
+/// When the file isn't an EPUB or its OPF can't be parsed.
+pub fn read_metadata(path: &Path) -> Result<Metadata> {
+    let (_, _, opf) = open_opf(path)?;
+    let doc = roxmltree::Document::parse(&opf)?;
+    let all = |name: &str| -> Vec<String> {
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == name)
+            .filter_map(|n| n.text())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    Ok(Metadata {
+        title: all("title").into_iter().next(),
+        authors: all("creator"),
+        identifiers: all("identifier"),
+    })
+}
+
 pub fn read_epub(path: &Path) -> Result<Book> {
     let (mut zip, opf_path, opf) = open_opf(path)?;
     let doc = roxmltree::Document::parse(&opf)?;
@@ -598,7 +631,7 @@ mod tests {
             ),
             (
                 "OEBPS/content.opf",
-                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-GB</dc:language></metadata><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-GB</dc:language><dc:title> Unruly </dc:title><dc:creator>David Mitchell</dc:creator><dc:identifier>9781405953207</dc:identifier><dc:identifier/></metadata><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
             ),
             (
                 "OEBPS/text/ch 1.xhtml",
@@ -627,6 +660,14 @@ mod tests {
         assert_eq!(t, [(0, "Two"), (0, "Para."), (0, ""), (1, "One & only.")]);
         assert_eq!(book.language(), "en");
         assert_eq!(read_language(&path).unwrap(), "en");
+        assert_eq!(
+            read_metadata(&path).unwrap(),
+            Metadata {
+                title: Some("Unruly".into()),
+                authors: vec!["David Mitchell".into()],
+                identifiers: vec!["9781405953207".into()],
+            }
+        );
         assert_eq!(
             book.blocks[2].kind,
             Kind::Image {

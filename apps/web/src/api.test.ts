@@ -11,9 +11,9 @@ function serve(res: Response) {
 }
 
 test("httpClient returns the server's library", async () => {
-  serve(Response.json([{ id: "hc:1", status: "wanted" }]));
+  serve(Response.json([{ id: "1", status: "ebookOnly" }]));
   expect(await httpClient.listBooks()).toEqual([
-    { id: "hc:1", status: "wanted" },
+    { id: "1", status: "ebookOnly" },
   ] as never);
 });
 
@@ -22,4 +22,20 @@ test("httpClient rejects on a server error", async () => {
   await expect(httpClient.listBooks()).rejects.toThrow(
     "the server answered 500",
   );
+});
+
+test("httpClient posts a review action with what was shown", async () => {
+  let sent: [string, RequestInit | undefined] | undefined;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    sent = [url, init];
+    return new Response(null, { status: 409 });
+  }) as unknown as typeof fetch;
+  await expect(
+    httpClient.review("7", "split", { seen: ["/a.epub"], key: "/a.epub" }),
+  ).rejects.toThrow("the server answered 409");
+  expect(sent?.[0]).toBe("/api/books/7/split");
+  expect(JSON.parse(sent?.[1]?.body as string)).toEqual({
+    seen: ["/a.epub"],
+    key: "/a.epub",
+  });
 });

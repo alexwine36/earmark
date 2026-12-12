@@ -2,7 +2,7 @@
 
 The first design hypothesis for Earmark. It's meant to be argued with. The clickable version is [ux/prototype.html](ux/prototype.html); open it in a browser. The controls to its right switch sync quality, connection and reader theme.
 
-Context: [design.md](design.md) (block-level sync, processing on the NAS, Chaptarr library) and [research.md](research.md).
+Context: [design.md](design.md) (block-level sync, processing on the NAS, a library read from folders) and [research.md](research.md).
 
 ## Direction
 
@@ -67,11 +67,13 @@ Mostly nothing, on purpose. A reader cares about two things: "will it land in th
 
 The library opens with **Continue**: the current book large, with the position in words ("Chapter 1 · about 12 min left in the chapter") and two equal buttons, **Read** and **Listen**. Picking up in either mode is the most common thing anyone does here, so it takes one tap from launch.
 
-Below that, the library is a **list of rows**, not a grid of cards. Each row has a cover thumbnail, title and author, and a status line. Rows have room for status, and a grid doesn't. A filter row sits above it: All · Reading · Processing · Wanted · On this device. On desktop the same list becomes a two-column table with sortable columns.
+Below that, the library is a **list of rows**, not a grid of cards. Each row has a cover thumbnail, title and author, and a status line. Rows have room for status, and a grid doesn't. A filter row sits above it: All · Reading · Processing · Needs review · On this device. On desktop the same list becomes a two-column table with sortable columns.
 
 Book detail, from top to bottom: cover and title; **Read / Listen** with the resume position; the sync map and status; downloads; chapters. Processing steps and errors sit in the status area, so they're never missed.
 
 ### Requesting a title (Chaptarr)
+
+On hold: Earmark reads the library from folders and has no Chaptarr integration now (design.md, "Library scan"). Kept for when integrations return as optional add-ons.
 
 1. Tap **+** in the library and search. Results come from Chaptarr lookup and show both formats per title: "Ebook ✓ · Audiobook ✓", or "Audiobook not found".
 2. Pick a title. Both formats are selected by default, because getting both is the point. Tap **Request**. That makes two Chaptarr adds, but the user sees one request.
@@ -193,7 +195,7 @@ Our own components (in `ui`, so they have no data dependencies):
 | `BookCover` | Cover image with a typographic fallback (title and author on a color derived from the title). Loading skeleton. |
 | `BookRow` | Cover, title and author, `StatusLine`, "on device" mark, dimmed offline state |
 | `ContinueCard` | The current book, position in words, Read / Listen |
-| `StatusLine` | One line of status with a dot: ready / readable · n% / processing stage / needs attention / wanted / not on device |
+| `StatusLine` | One line of status with a dot: ready / readable · n% / processing stage / needs attention / needs review / not on device |
 | `SyncMap` | Strip of chapter ticks colored by sync state, with a "you are here" marker. Tapping a chapter shows its state in a tooltip. |
 | `ProcessingSteps` | The stage list, with the active stage and its percentage |
 | `BookIssue` | Error or notice block: title, plain explanation, actions, "Details" disclosure |
@@ -225,14 +227,18 @@ The play functions run against a fake data client with one fixture book. Its blo
 
 ## Direction for the next design push (2026-12-10)
 
-Earmark is **an ebook reader and listener first**. Everything else (Chaptarr, processing, requests) is there to make reading and listening better, and stays out of the way.
+Earmark is **an ebook reader and listener first**. Everything else (matching, processing) is there to make reading and listening better, and stays out of the way.
 
-- **The library shows books you can read or listen to.** Wanted, missing-file and processing books are hidden by default, behind filters that start switched off. A book appears as soon as either format is usable.
+- **The library shows books you can read or listen to.** Only books with a file on disk exist now (no wanted or missing books). Processing books are hidden by default, behind filters that start switched off. A book appears as soon as either format is usable.
 - **Ebooks and audiobooks are equal.** One book, one entry, one theme, whichever formats it has. Unlike Audiobookshelf, nobody picks "ebook library" or "audiobook library". A book with only one format still looks complete; the missing format is a quiet detail, not a warning.
 - **A proper library display:** covers, a real "Continue" shelf, sorting and filters, and a book page (with the sync map) designed together, not one screen at a time.
 - **A unified theme for books:** the reader, the player and the library share one visual language, so moving between reading, listening and browsing feels like one app.
 
-The current library (all Chaptarr books, with "Wanted" rows) is a placeholder from the server work and gets replaced in this push.
+- **Matching the user can check.** The scan pairs ebooks with audiobooks itself and flags what it isn't sure of (`LibraryBook.match`: `needsReview`, with reasons and the copies). The redesign adds:
+  - a **"Needs review"** library filter, off by default like the others;
+  - a review panel on the book page, "Is this the same book?": both copies' titles and authors side by side, with **Confirm**, **Split**, **Pair with another book** and, for duplicate copies, **Use this copy**. It's backed by `POST /api/books/:id/confirm`, `/split`, `/pair` and `/choose`; the user's answer always wins over later scans.
+
+The current library (a plain list, with only a small "Needs review" marker on a row's status) is a placeholder from the server work and gets replaced in this push.
 
 ## Decisions (2026-12-09)
 
