@@ -47,8 +47,8 @@ docker save earmark:latest | gzip | ssh nas 'gunzip | docker load'
 Then on the NAS, in a folder with `compose.yaml` and `.env`:
 
 ```sh
-cp .env.example .env   # compose.yaml sets LIBRARY_DIRS=/books
-# edit compose.yaml: the books folder on the NAS (mounted read-only at /books)
+cp .env.example .env   # compose.yaml sets LIBRARY_DIRS=/media/books
+# edit compose.yaml: the books folder on the NAS (mounted read-only at /media/books)
 mkdir -p data && sudo chown 1000:1000 data   # or set `user:` in compose.yaml
 docker compose up -d
 docker compose logs -f

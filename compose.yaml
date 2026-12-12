@@ -7,13 +7,14 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # Where the books are mounted below (overrides .env).
-      LIBRARY_DIRS: /books
+      # Where the books are mounted below (overrides .env). Keep /media/books: books are known
+      # by their paths, so moving the mount would make every book new and drop its position.
+      LIBRARY_DIRS: /media/books
     ports:
       - "8080:8080"
     volumes:
       - ./data:/data # database and model cache; must be writable by uid 1000 (or set `user:`)
-      - /path/to/books:/books:ro # the NAS folder holding the ebooks and audiobooks
+      - /path/to/books:/media/books:ro # the NAS folder holding the ebooks and audiobooks
     # user: "1000:1000" # the owner of ./data on the NAS, if not 1000
     # whisper.cpp runs one thread per CPU the container may use; cap it to keep the NAS
     # responsive (and it can be faster: busy-waiting threads fight anything else running).
