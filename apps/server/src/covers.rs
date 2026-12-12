@@ -44,8 +44,9 @@ type Render = fn(&Path, &Path) -> Result<Option<Tint>>;
 const TINT_PX: u32 = 32;
 
 /// Looks for the cover of each book (`ids[i]` is `books[i]`'s) whose files changed since it
-/// was last looked for, then deletes the covers of books that are gone. A cover that can't
-/// be read is logged and the book left without one; nothing here fails the scan.
+/// was last looked for, then deletes the covers of books that are gone. A file with no cover
+/// isn't looked in again until it changes; one that fails (ffmpeg, a share, a full disk) is
+/// logged and tried again on the next update. Nothing here fails the scan.
 pub fn update(state: &Shared, books: &[Book], ids: &[db::BookId]) {
     let _one_at_a_time = state.covering.lock().expect("covering lock poisoned");
     let seen = match db::cover_sigs(&state.db()) {
@@ -57,7 +58,9 @@ pub fn update(state: &Shared, books: &[Book], ids: &[db::BookId]) {
         if seen.get(&id) == Some(&sig) {
             continue;
         }
-        let tint = extract(b, &state.covers.join(id.to_string()));
+        let (tint, failed) = extract(b, &state.covers.join(id.to_string()));
+        // A sig no scan computes, so the book is looked at again next time.
+        let sig = if failed { sig + "\nretry" } else { sig };
         if let Err(e) = db::save_cover(&state.db(), id, &sig, tint) {
             eprintln!("cover: {:?}: {e:#}", b.title);
         }
@@ -81,14 +84,15 @@ fn sig(b: &Book) -> String {
 }
 
 /// Renders the book's cover into `dir` from the first of its files that has one, and
-/// returns its tint; with none, empties `dir`. A file that fails is logged and skipped.
-fn extract(b: &Book, dir: &Path) -> Option<Tint> {
+/// returns its tint; with none, empties `dir`. A file that fails is logged and skipped, and
+/// the second value says one did.
+fn extract(b: &Book, dir: &Path) -> (Option<Tint>, bool) {
     let new = dir.with_extension("new");
     let sources: [(_, Render); 2] = [
         (b.ebook.first(), epub_cover),
         (b.audiobook.first(), audio_art),
     ];
-    let mut tint = None;
+    let (mut tint, mut failed) = (None, false);
     for (f, render_from) in sources {
         let Some(f) = f else { continue };
         let tried = remove(&new)
@@ -100,7 +104,10 @@ fn extract(b: &Book, dir: &Path) -> Option<Tint> {
                 break;
             }
             Ok(None) => {}
-            Err(e) => eprintln!("cover: {}: {e:#}", f.path),
+            Err(e) => {
+                eprintln!("cover: {}: {e:#}", f.path);
+                failed = true;
+            }
         }
     }
     // Swapped in whole, so a request never sees half the sizes written.
@@ -109,10 +116,10 @@ fn extract(b: &Book, dir: &Path) -> Option<Tint> {
         None => remove(&new),
     });
     match swapped {
-        Ok(()) => tint,
+        Ok(()) => (tint, failed),
         Err(e) => {
             eprintln!("cover: {}: {e:#}", dir.display());
-            None
+            (None, true)
         }
     }
 }
@@ -356,7 +363,10 @@ mod tests {
             // No declared cover: the audiobook's art.
             test_book("art", &[&p("bare.epub")], &[&p("b.m4a")]),
             test_book("none", &[&p("bare.epub2")], &[]),
+            // Not an EPUB yet (a failed read): tried again next time.
+            test_book("broken", &[&p("broken.epub")], &[]),
         ];
+        std::fs::write(p("broken.epub"), "not a zip").unwrap();
         std::fs::copy(p("bare.epub"), p("bare.epub2")).unwrap();
         let state = AppState::new(db::open(Path::new(":memory:")).unwrap(), dir.join("covers"));
         let ids = db::replace_library(&mut state.db(), &books).unwrap();
@@ -374,6 +384,7 @@ mod tests {
         assert!(near(hue(0), 29.2, 2.0), "red, from the EPUB: {found:?}");
         assert!(near(hue(1), 264.1, 2.0), "blue, from the M4A: {found:?}");
         assert_eq!(found[2], (false, None));
+        assert_eq!(found[3], (false, None));
 
         let grid = state.covers.join(ids[0].to_string()).join("grid.jpg");
         assert!(grid.exists());
@@ -414,6 +425,10 @@ mod tests {
         assert!(grid.exists());
         assert_ne!(library()[0].cover, before[0].cover);
         assert_eq!(library()[1], before[1]);
+        // The broken file reads now (same size and mtime): the retry finds its cover.
+        std::fs::copy(p("red.epub"), p("broken.epub")).unwrap();
+        update(&state, &books, &ids);
+        assert!(library()[3].tint.is_some());
 
         // A caller with a stale list (a review matched again meanwhile) deletes nothing.
         update(&state, &[], &[]);
