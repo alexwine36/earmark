@@ -53,8 +53,8 @@ export function useAppearance() {
 
 // shortcut: typed here from the tint contract until B adds `tint` to LibraryBook / BookDetail
 // in @repo/bindings; then import it from there.
-/** The cover's dominant colour in OKLCH: hue in degrees, chroma 0–0.4. */
-export type Tint = { hue: number; chroma: number };
+/** The cover's dominant colour in OKLCH: hue in degrees, chroma 0–0.4 (specta's shape). */
+export type Tint = { hue: number | null; chroma: number | null };
 
 /**
  * The style for a container with class `tint`: the cover's hue, or none (the neutral
@@ -64,7 +64,7 @@ export function tintStyle(
   tint: Tint | null | undefined,
   on: boolean,
 ): CSSProperties | undefined {
-  if (!on || !tint || tint.chroma < 0.02) return undefined;
+  if (!on || tint?.hue == null || (tint.chroma ?? 0) < 0.02) return undefined;
   return { "--tint-h": tint.hue, "--tint-c": 1 } as CSSProperties;
 }
 

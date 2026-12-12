@@ -12,4 +12,6 @@ test("no cover, a near-grey cover, or the setting off falls back to neutral", ()
   expect(tintStyle(null, true)).toBeUndefined();
   expect(tintStyle({ hue: 210, chroma: 0.015 }, true)).toBeUndefined();
   expect(tintStyle({ hue: 210, chroma: 0.12 }, false)).toBeUndefined();
+  expect(tintStyle({ hue: null, chroma: 0.12 }, true)).toBeUndefined();
+  expect(tintStyle({ hue: 210, chroma: null }, true)).toBeUndefined();
 });
