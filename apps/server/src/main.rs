@@ -1,6 +1,7 @@
 //! Earmark server: scans the library folders, processes books with its worker,
 //! and serves both over HTTP.
 
+mod covers;
 mod db;
 mod reader;
 mod scan;
@@ -96,16 +97,19 @@ struct AppState {
     /// shortcut: only the last book opened is kept parsed (one user reads one book at a
     /// time); keep a few once several readers share a server.
     content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
+    /// `DATA_DIR/covers`: the covers' resized images, one folder per book.
+    covers: PathBuf,
 }
 
 impl AppState {
-    fn new(db: Connection) -> Arc<Self> {
+    fn new(db: Connection, covers: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             db: Mutex::new(db),
             scan: Mutex::default(),
             items: Mutex::default(),
             trigger: Notify::new(),
             content: tokio::sync::Mutex::default(),
+            covers,
         })
     }
 
@@ -136,6 +140,7 @@ fn router(state: Shared) -> Router {
         .route("/api/books/{id}/content", get(reader::content))
         .route("/api/books/{id}/assets/{*href}", get(reader::asset))
         .route("/api/books/{id}/audio/{n}", get(reader::audio))
+        .route("/api/books/{id}/cover/{size}", get(covers::cover))
         .route(
             "/api/books/{id}/position",
             get(reader::position).put(reader::save_position),
@@ -249,7 +254,10 @@ fn main() -> Result<()> {
 async fn serve(cfg: Config) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir)
         .with_context(|| format!("creating DATA_DIR {}", cfg.data_dir.display()))?;
-    let state = AppState::new(db::open(&db_path(&cfg.data_dir)?)?);
+    let state = AppState::new(
+        db::open(&db_path(&cfg.data_dir)?)?,
+        cfg.data_dir.join("covers"),
+    );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!("listening on {}", listener.local_addr()?);
     // Engine work is blocking, so the worker runs on its own threads.
@@ -319,7 +327,7 @@ mod tests {
     async fn serves_library() {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/b/a.epub"], &[])]).unwrap();
-        let res = router(AppState::new(conn))
+        let res = router(AppState::new(conn, PathBuf::new()))
             .oneshot(Request::get("/api/library").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -333,10 +341,20 @@ mod tests {
         assert_eq!(books[0].status, LibraryStatus::EbookOnly);
     }
 
-    /// A two-chapter EPUB with a heading, a paragraph and an image.
-    fn tiny_epub(path: &Path) {
+    /// A zip of `files` (name, contents) at `path`.
+    pub fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
         use std::io::Write;
         let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, body) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    /// A two-chapter EPUB with a heading, a paragraph and an image.
+    fn tiny_epub(path: &Path) {
         let files: [(&str, &[u8]); 5] = [
             (
                 "META-INF/container.xml",
@@ -356,12 +374,7 @@ mod tests {
             ),
             ("OEBPS/img/a.png", b"PNGDATA"),
         ];
-        for (name, body) in files {
-            z.start_file(name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            z.write_all(body).unwrap();
-        }
-        z.finish().unwrap();
+        write_zip(path, &files);
     }
 
     #[tokio::test]
@@ -390,7 +403,7 @@ mod tests {
             [serde_json::to_string(&spec).unwrap()],
         )
         .unwrap();
-        let state = AppState::new(conn);
+        let state = AppState::new(conn, PathBuf::new());
         let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
@@ -533,7 +546,7 @@ mod tests {
         std::fs::write(dir.join("_shell.html"), "<html>shell</html>").unwrap();
         std::fs::write(dir.join("assets/app-abc.js"), "js").unwrap();
         let app = app(
-            AppState::new(db::open(Path::new(":memory:")).unwrap()),
+            AppState::new(db::open(Path::new(":memory:")).unwrap(), PathBuf::new()),
             &dir,
         );
         let call = |uri: &'static str| {
@@ -577,7 +590,7 @@ mod tests {
             db::test_book("hc", &["/b.epub"], &["/b.mp3"]),
         ];
         db::replace_library(&mut conn, &books).unwrap();
-        let app = router(AppState::new(conn));
+        let app = router(AppState::new(conn, PathBuf::new()));
         let call = |req: Request<Body>| {
             let app = app.clone();
             async move { app.oneshot(req).await.unwrap().status() }
@@ -633,7 +646,10 @@ mod tests {
         std::os::unix::fs::symlink(&root, root.join("audiobooks/loop")).unwrap();
         let s = |p: &Path| p.to_str().unwrap().to_string();
 
-        let state = AppState::new(db::open(Path::new(":memory:")).unwrap());
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            root.with_extension("covers"),
+        );
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
         let app = router(state.clone());

@@ -63,10 +63,15 @@ impl Content {
     }
 }
 
-fn etag_of(v: impl Hash) -> String {
+/// A short hex hash of `v`. Not stable across Rust releases: only for cache validators.
+pub fn hash_hex(v: impl Hash) -> String {
     let mut h = DefaultHasher::new();
     v.hash(&mut h);
-    format!("\"{:016x}\"", h.finish())
+    format!("{:016x}", h.finish())
+}
+
+fn etag_of(v: impl Hash) -> String {
+    format!("\"{}\"", hash_hex(v))
 }
 
 fn ids_hash<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
@@ -76,7 +81,7 @@ fn ids_hash<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
 }
 
 /// The response for a body tagged `etag`: 304 if the client has it already.
-fn tagged(
+pub fn tagged(
     headers: &HeaderMap,
     etag: &str,
     cache: &'static str,

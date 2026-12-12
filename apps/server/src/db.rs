@@ -12,6 +12,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
     BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState, Mode, Position,
+    Tint,
 };
 
 /// A book's stable id.
@@ -179,6 +180,13 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE books ADD COLUMN matched TEXT NOT NULL
        DEFAULT '{\"state\":\"confident\",\"reasons\":[],\"sources\":[]}';
      CREATE TABLE decisions (id INTEGER PRIMARY KEY, decision TEXT NOT NULL);",
+    // v7: covers from the files. `cover_sig` names the files last looked in (paths, sizes,
+    // mtimes), so a cover is looked for again only when they change; `cover` is the found
+    // cover's version (its images are under DATA_DIR/covers/<id>/) and `tint` its `Tint` as
+    // JSON, both NULL when the files have none.
+    "ALTER TABLE books ADD COLUMN cover_sig TEXT;
+     ALTER TABLE books ADD COLUMN cover TEXT;
+     ALTER TABLE books ADD COLUMN tint TEXT;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -239,12 +247,12 @@ fn files_sig(b: &Book) -> String {
     lines.join("\n")
 }
 
-/// Makes the library match `books`: a book keeps its id when any of its keys (file paths)
-/// is already known (a book that merges into another hands it its position), books that
-/// are gone are deleted, and books whose files in use changed start processing over. Only
-/// books with both formats that need no review are queued; one that comes to need review
-/// keeps the processing it has.
-pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Result<()> {
+/// Makes the library match `books` and returns their ids, in order: a book keeps its id
+/// when any of its keys (file paths) is already known (a book that merges into another
+/// hands it its position), books that are gone are deleted, and books whose files in use
+/// changed start processing over. Only books with both formats that need no review are
+/// queued; one that comes to need review keeps the processing it has.
+pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Result<Vec<BookId>> {
     let tx = conn.transaction()?;
     let mut claimed = HashSet::new();
     let mut ids: Vec<Option<BookId>> = Vec::with_capacity(books.len());
@@ -285,6 +293,7 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     }
     // Keys and files come from the scan, so they're simply rewritten.
     tx.execute_batch("DELETE FROM book_keys; DELETE FROM files;")?;
+    let mut out = Vec::with_capacity(books.len());
     for (b, id) in books.iter().zip(ids) {
         let sig = files_sig(b);
         let matched = to_json(&b.matched)?;
@@ -328,8 +337,10 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         } else if processable && process.is_none() {
             restart(&tx, id, Some(Process::Queued))?;
         }
+        out.push(id);
     }
-    tx.commit()
+    tx.commit()?;
+    Ok(out)
 }
 
 /// Drops a book's jobs, plan, map and probed audio, and sets its processing state.
@@ -386,10 +397,11 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched
+  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover, tint
 FROM books";
 
-fn audio_of(r: &Row, idx: usize) -> rusqlite::Result<Option<Vec<AudioFile>>> {
+/// Nullable stored JSON.
+fn json_opt<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<Option<T>> {
     match r.get_ref(idx)? {
         ValueRef::Null => Ok(None),
         _ => json(r, idx),
@@ -422,11 +434,13 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
         author: r.get(2)?,
-        progress: progress(audio_of(r, 8)?.as_deref(), r.get(9)?),
+        progress: progress(json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(), r.get(9)?),
         status,
         sync: r.get(6)?,
         chapters: Vec::new(),
         matched: json(r, 10)?,
+        cover: r.get(11)?,
+        tint: json_opt(r, 12)?,
     })
 }
 
@@ -442,7 +456,11 @@ pub fn library(conn: &Connection) -> rusqlite::Result<Vec<LibraryBook>> {
 pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
     let Some((book, error, audio)) = conn
         .query_row(&format!("{BOOKS} WHERE id = ?1"), [id], |r| {
-            Ok((library_book(r)?, r.get(7)?, audio_of(r, 8)?))
+            Ok((
+                library_book(r)?,
+                r.get(7)?,
+                json_opt::<Vec<AudioFile>>(r, 8)?,
+            ))
         })
         .optional()?
     else {
@@ -478,6 +496,36 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
         jobs,
         audio_ms,
     }))
+}
+
+/// The files the book's cover was last looked for in; `None` before it first was.
+pub fn cover_sig(conn: &Connection, id: BookId) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT cover_sig FROM books WHERE id = ?1", [id], |r| {
+        r.get(0)
+    })
+    .optional()
+    .map(Option::flatten)
+}
+
+/// Stores what looking in the files `sig` found: the cover's version and tint, or none.
+pub fn save_cover(
+    conn: &Connection,
+    id: BookId,
+    sig: &str,
+    cover: Option<(&str, Tint)>,
+) -> rusqlite::Result<()> {
+    let tint = cover.map(|(_, t)| to_json(&t)).transpose()?;
+    conn.execute(
+        "UPDATE books SET cover_sig = ?2, cover = ?3, tint = ?4 WHERE id = ?1",
+        params![id, sig, cover.map(|(v, _)| v), tint],
+    )?;
+    Ok(())
+}
+
+/// The book's cover version; outer `None` if there's no such book.
+pub fn cover(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<String>>> {
+    conn.query_row("SELECT cover FROM books WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
 }
 
 /// How the scan put the book together; `None` if there's no such book.
@@ -562,7 +610,7 @@ pub struct StoredAudio {
 pub fn audio(conn: &Connection, id: BookId) -> rusqlite::Result<Option<StoredAudio>> {
     let Some(files) = conn
         .query_row("SELECT audio FROM books WHERE id = ?1", [id], |r| {
-            audio_of(r, 0)
+            json_opt(r, 0)
         })
         .optional()?
     else {
@@ -784,13 +832,7 @@ pub fn round_inputs(
     book_id: BookId,
 ) -> rusqlite::Result<Vec<(u64, Option<ChunkResult>)>> {
     conn.prepare_cached("SELECT at_ms, result FROM jobs WHERE book_id = ?1 ORDER BY id")?
-        .query_map([book_id], |r| {
-            let result = match r.get_ref(1)? {
-                ValueRef::Null => None,
-                _ => json(r, 1)?,
-            };
-            Ok((r.get(0)?, result))
-        })?
+        .query_map([book_id], |r| Ok((r.get(0)?, json_opt(r, 1)?)))?
         .collect()
 }
 

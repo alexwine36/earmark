@@ -34,6 +34,15 @@ export type ContentBlock = {
 	text: string,
 } & BlockKind;
 
+/**  The sizes a cover is served in. */
+export type CoverSize = 
+/**  The library. */
+"grid" | 
+/**  The book page. */
+"page" | 
+/**  The player. */
+"player";
+
 /**  A book's format. */
 export type Format = "ebook" | "audiobook";
 
@@ -64,6 +73,13 @@ export type LibraryBook = {
 	/**  Sync state per chapter, in reading order. Empty until processing starts. */
 	chapters: State[],
 	match: Match,
+	/**
+	 *  The cover's version, `null` when the files have none (draw the generated cover).
+	 *  `/api/books/{id}/cover/{size}?v={cover}` serves it.
+	 */
+	cover?: string | null,
+	/**  The cover's dominant colour; `null` with no cover. */
+	tint?: Tint | null,
 };
 
 /**  A book's library status, computed by the server from its files and its processing. */
@@ -170,3 +186,11 @@ export type Source = {
 
 /**  How sure the resolver is about a block's audio position. */
 export type State = "anchored" | "guessed" | "unresolved";
+
+/**  A colour in OKLCH without its lightness, which the theme sets. */
+export type Tint = {
+	/**  Degrees, 0–360. */
+	hue: number | null,
+	/**  0–0.4; below about 0.02 the cover is grey. */
+	chroma: number | null,
+};
