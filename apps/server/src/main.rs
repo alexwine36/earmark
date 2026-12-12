@@ -199,6 +199,7 @@ async fn cache_control(req: Request, next: Next) -> Response {
 async fn health(State(s): State<Shared>) -> Json<Health> {
     Json(Health {
         ok: true,
+        version: env!("CARGO_PKG_VERSION").into(),
         scan: s.scan.lock().expect("scan lock poisoned").clone(),
     })
 }

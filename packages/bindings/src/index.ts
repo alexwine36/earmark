@@ -49,6 +49,8 @@ export type Format = "ebook" | "audiobook";
 /**  The server's health, as `/api/health` serves it. */
 export type Health = {
 	ok: boolean,
+	/**  The server's version, e.g. `0.2.0`. */
+	version: string,
 	scan: ScanStatus,
 };
 
