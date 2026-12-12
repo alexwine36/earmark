@@ -166,7 +166,7 @@ fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
     Ok(samples.iter().copied().map(f32::from_le_bytes).collect())
 }
 
-const FRAME: usize = SAMPLE_RATE as usize/50; // 20 ms
+const FRAME: usize = SAMPLE_RATE as usize / 50; // 20 ms
 
 /// Per-20ms-frame voiced flags from an energy threshold relative to the window's own
 /// loudness, so quiet and loud recordings behave the same.
