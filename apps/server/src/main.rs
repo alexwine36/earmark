@@ -737,16 +737,12 @@ mod tests {
             StatusCode::ACCEPTED
         );
 
-        // A copy that's gone drops its book, and the decisions naming it.
+        // A copy that's gone leaves its book; the decisions naming it stay, in case it's back.
+        let kept = db::decisions(&state.db()).unwrap();
         std::fs::remove_file(&franklin_loose).unwrap();
         assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
         assert_eq!(find(franklin).matched.state, MatchState::Confident);
-        assert!(
-            db::decisions(&state.db())
-                .unwrap()
-                .iter()
-                .all(|d| !format!("{d:?}").contains("_ An American Life.m4b"))
-        );
+        assert_eq!(db::decisions(&state.db()).unwrap(), kept);
 
         // An empty share (unmounted) keeps its books, even beside one that isn't.
         let audiobooks = root.join("audiobooks");

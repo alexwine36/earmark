@@ -215,12 +215,6 @@ impl Decision {
         }
     }
 
-    /// False once any copy it names is gone from disk: then it's dropped.
-    #[must_use]
-    pub fn is_live(&self, present: &HashSet<&str>) -> bool {
-        self.keys().iter().all(|k| present.contains(k))
-    }
-
     /// Whether this decision, newer, makes `older` moot: a pairing or split of the same two
     /// copies, or a choice among some of the same copies.
     #[must_use]
@@ -505,11 +499,14 @@ impl<'a> Side<'a> {
             .map(String::as_str)
             .chain([item.name_title()])
             .collect();
+        let mut titles: Vec<Forms> = raw.iter().map(|t| Forms::of(t, &author_words)).collect();
+        // Usually the tag and the file name agree: compare them once.
+        titles.dedup();
         Self {
             item,
             title: display_title(raw[0], &author_words),
             author: authors.join(", "),
-            titles: raw.iter().map(|t| Forms::of(t, &author_words)).collect(),
+            titles,
             authors: author_words,
             weak,
         }
@@ -683,8 +680,9 @@ pub fn match_books(items: &[Item], decisions: &[Decision]) -> Vec<Book> {
             .collect()
     };
     let mut candidates = Vec::new();
+    let audiobooks = free(Format::Audiobook);
     for e in free(Format::Ebook) {
-        for a in free(Format::Audiobook) {
+        for &a in &audiobooks {
             let (se, sa) = (&sides[groups[e][0]], &sides[groups[a][0]]);
             let split = groups[e]
                 .iter()

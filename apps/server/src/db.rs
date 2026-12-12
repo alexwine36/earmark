@@ -304,9 +304,7 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                 file.execute(params![id, media_type, f.path, f.size])?;
             }
         }
-        let imported = !b.ebook.is_empty()
-            && !b.audiobook.is_empty()
-            && b.matched.state == MatchState::Confident;
+        let imported = processable(!b.ebook.is_empty(), !b.audiobook.is_empty(), &b.matched);
         if !imported && process.is_some() {
             restart(&tx, id, None)?;
         } else if imported && changed {
@@ -336,22 +334,28 @@ pub enum Requeue {
     NotPaired,
 }
 
+/// Whether a book is processed: it has both formats and needs no review.
+fn processable(has_ebook: bool, has_audiobook: bool, matched: &Match) -> bool {
+    has_ebook && has_audiobook && matched.state == MatchState::Confident
+}
+
 /// Processes a book again from scratch.
 pub fn requeue(conn: &mut Connection, id: BookId) -> rusqlite::Result<Requeue> {
     let tx = conn.transaction()?;
-    let Some(imported) = tx
+    let Some((e, a, matched)) = tx
         .query_row(
-            "SELECT (SELECT count(DISTINCT media_type) FROM files WHERE book_id = ?1) = 2
-               AND json_extract(matched, '$.state') = 'confident'
+            "SELECT EXISTS(SELECT 1 FROM files WHERE book_id = ?1 AND media_type = 'ebook'),
+               EXISTS(SELECT 1 FROM files WHERE book_id = ?1 AND media_type = 'audiobook'),
+               matched
              FROM books WHERE id = ?1",
             [id],
-            |r| r.get::<_, bool>(0),
+            |r| Ok((r.get(0)?, r.get(1)?, json::<Match>(r, 2)?)),
         )
         .optional()?
     else {
         return Ok(Requeue::NotFound);
     };
-    if !imported {
+    if !processable(e, a, &matched) {
         return Ok(Requeue::NotPaired);
     }
     restart(&tx, id, Some(Process::Queued))?;

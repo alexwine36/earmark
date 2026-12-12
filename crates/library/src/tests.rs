@@ -552,7 +552,4 @@ fn decisions_replace_older_ones_about_the_same_copies() {
     assert!(!split("/a", "/x").replaces(&pair("/e", "/a")));
     assert!(keep("/a", &["/b"]).replaces(&keep("/b", &["/a"])));
     assert!(!keep("/a", &["/b"]).replaces(&pair("/e", "/a")));
-    let present: HashSet<&str> = ["/a", "/b"].into();
-    assert!(keep("/a", &["/b"]).is_live(&present));
-    assert!(!pair("/e", "/a").is_live(&present));
 }

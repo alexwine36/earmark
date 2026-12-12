@@ -84,22 +84,7 @@ pub fn sort_numeric<P: AsRef<Path>>(paths: &mut [P]) {
 
 /// The file's container-level tags (`album`, `artist`, ...), keys lowercased.
 pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
-    let out = Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format_tags",
-            "-of",
-            "default=noprint_wrappers=1",
-        ])
-        .arg(path)
-        .output()
-        .context("running ffprobe")?;
-    if !out.status.success() {
-        bail!("ffprobe failed on {}", path.display());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
+    Ok(ffprobe(path, "format_tags", "default=noprint_wrappers=1")?
         .lines()
         .filter_map(|l| l.strip_prefix("TAG:")?.split_once('='))
         .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
@@ -140,23 +125,23 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 // shortcut: shells out to ffprobe/ffmpeg; move to symphonia (or ffmpeg bindings) for the server.
 fn probe_ms(path: &Path) -> Result<u64> {
+    let secs: f64 = ffprobe(path, "format=duration", "csv=p=0")?
+        .trim()
+        .parse()?;
+    Ok((secs * 1000.0) as u64)
+}
+
+/// ffprobe's output for `-show_entries <entries> -of <format>`.
+fn ffprobe(path: &Path, entries: &str, format: &str) -> Result<String> {
     let out = Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "csv=p=0",
-        ])
+        .args(["-v", "error", "-show_entries", entries, "-of", format])
         .arg(path)
         .output()
         .context("running ffprobe")?;
     if !out.status.success() {
         bail!("ffprobe failed on {}", path.display());
     }
-    let secs: f64 = String::from_utf8_lossy(&out.stdout).trim().parse()?;
-    Ok((secs * 1000.0) as u64)
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {

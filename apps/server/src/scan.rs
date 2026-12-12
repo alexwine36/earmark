@@ -3,7 +3,7 @@
 //! record the user's decisions and match again.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
     time::{Duration, UNIX_EPOCH},
 };
@@ -104,27 +104,20 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<usize> {
             _ => read_meta(item),
         };
     }
-    // An unmounted share looks like an empty folder; dropping every book would drop every
-    // reading position with it.
     let mut guard = state.items();
     *guard = Some(items);
     rematch(state, guard.as_deref())
 }
 
-/// Matches the scanned copies into books with the user's decisions and stores them,
-/// dropping decisions about copies that are gone. Before the first scan, does nothing.
-/// Callers hold the `items` lock, which serializes every write of the decisions.
+/// Matches the scanned copies into books with the user's decisions and stores them.
+/// Decisions about copies that are gone are kept, so a share that drops out for one scan
+/// loses no review work; the matcher ignores them. Before the first scan, does nothing.
+/// Callers hold the `items` lock, which serializes the read-change-write of decisions.
 fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
     let Some(items) = items else {
         return Ok(0);
     };
-    let present: HashSet<&str> = items.iter().map(|i| i.key.as_str()).collect();
-    let mut decisions = db::decisions(&state.db())?;
-    let n = decisions.len();
-    decisions.retain(|d| d.is_live(&present));
-    if decisions.len() != n {
-        db::save_decisions(&mut state.db(), &decisions)?;
-    }
+    let decisions = db::decisions(&state.db())?;
     let books = library::match_books(items, &decisions);
     db::replace_library(&mut state.db(), &books)?;
     Ok(books.len())
