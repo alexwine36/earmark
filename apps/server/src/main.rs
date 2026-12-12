@@ -100,6 +100,8 @@ struct AppState {
     content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
     /// `DATA_DIR/covers`: the covers' resized images, one folder per book.
     covers: PathBuf,
+    /// Held while covers are updated, so a review's update and the scan's don't overlap.
+    covering: Mutex<()>,
 }
 
 impl AppState {
@@ -111,6 +113,7 @@ impl AppState {
             trigger: Notify::new(),
             content: tokio::sync::Mutex::default(),
             covers,
+            covering: Mutex::default(),
         })
     }
 

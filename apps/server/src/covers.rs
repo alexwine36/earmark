@@ -47,6 +47,7 @@ const TINT_PX: u32 = 32;
 /// was last looked for, then deletes the covers of books that are gone. A cover that can't
 /// be read is logged and the book left without one; nothing here fails the scan.
 pub fn update(state: &Shared, books: &[Book], ids: &[db::BookId]) {
+    let _one_at_a_time = state.covering.lock().expect("covering lock poisoned");
     let seen = match db::cover_sigs(&state.db()) {
         Ok(s) => s,
         Err(e) => return eprintln!("cover: {e:#}"),
@@ -61,7 +62,11 @@ pub fn update(state: &Shared, books: &[Book], ids: &[db::BookId]) {
             eprintln!("cover: {:?}: {e:#}", b.title);
         }
     }
-    sweep(&state.covers, ids);
+    // The books stored now: `ids` may be stale if a review matched again meanwhile.
+    match db::book_ids(&state.db()) {
+        Ok(ids) => sweep(&state.covers, &ids),
+        Err(e) => eprintln!("cover: {e:#}"),
+    }
 }
 
 /// The files a book's cover is looked for in, with their sizes and mtimes. Not
@@ -226,7 +231,7 @@ fn oklab_ab(rgb: [u8; 3]) -> (f32, f32) {
 }
 
 /// Deletes the covers of books not in `ids` (gone since).
-fn sweep(covers: &Path, ids: &[db::BookId]) {
+fn sweep(covers: &Path, ids: &HashSet<db::BookId>) {
     let keep: HashSet<String> = ids.iter().map(ToString::to_string).collect();
     let Ok(entries) = std::fs::read_dir(covers) else {
         return;
@@ -410,9 +415,14 @@ mod tests {
         assert_ne!(library()[0].cover, before[0].cover);
         assert_eq!(library()[1], before[1]);
 
+        // A caller with a stale list (a review matched again meanwhile) deletes nothing.
+        update(&state, &[], &[]);
+        assert!(state.covers.join(ids[1].to_string()).exists());
         // A book that's gone takes its cover with it.
-        update(&state, &books[..1], &ids[..1]);
-        assert!(!state.covers.join(ids[1].to_string()).exists());
+        let ids = db::replace_library(&mut state.db(), &books[..1]).unwrap();
+        update(&state, &books[..1], &ids);
+        assert!(state.covers.join(ids[0].to_string()).exists());
+        assert!(!state.covers.join("2").exists());
         std::fs::remove_dir_all(dir).ok();
     }
 }

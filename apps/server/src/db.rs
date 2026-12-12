@@ -510,6 +510,13 @@ pub fn cover_sigs(conn: &Connection) -> rusqlite::Result<HashMap<BookId, String>
         .collect()
 }
 
+/// Every book's id.
+pub fn book_ids(conn: &Connection) -> rusqlite::Result<HashSet<BookId>> {
+    conn.prepare("SELECT id FROM books")?
+        .query_map([], |r| r.get(0))?
+        .collect()
+}
+
 /// Stores what looking in the files `sig` found: the cover's tint, or no cover.
 pub fn save_cover(
     conn: &Connection,
