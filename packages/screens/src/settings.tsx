@@ -2,10 +2,30 @@ import { Button } from "@repo/ui/components/button";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
+import { useEffect, useState } from "react";
 import { type Appearance, useAppearance } from "./appearance";
+import type { DataClient } from "./client";
 
-export function SettingsScreen({ onBack }: { onBack: () => void }) {
+export function SettingsScreen({
+  client,
+  onBack,
+}: {
+  client: DataClient;
+  onBack: () => void;
+}) {
   const [appearance, update] = useAppearance();
+  const [version, setVersion] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    // Without the server's version the line is left out; nothing else depends on it.
+    client.health().then(
+      (h) => live && setVersion(h.version),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
   return (
     <main className="mx-auto max-w-xl space-y-6 p-5">
       <div className="flex items-center gap-2">
@@ -73,6 +93,9 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </ToggleGroup>
         </fieldset>
       </section>
+      {version && (
+        <p className="text-sm text-muted-foreground">Earmark {version}</p>
+      )}
     </main>
   );
 }
