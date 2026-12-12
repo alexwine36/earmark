@@ -380,7 +380,7 @@ fn matches_every_case() {
         ),
     ];
     for (name, files, metas, decisions, want) in cases {
-        let got: Vec<String> = match_books(&scan(files, metas), &decisions)
+        let got: Vec<String> = match_books(&scan(files, metas), &decisions, &HashSet::new())
             .iter()
             .map(summary)
             .collect();
@@ -400,16 +400,26 @@ fn ebooks_sharing_an_identifier_are_copies() {
     for i in &mut found {
         i.meta.identifiers = vec!["9781405953207".into()];
     }
-    let got: Vec<String> = match_books(&found, &[]).iter().map(summary).collect();
+    let got: Vec<String> = match_books(&found, &[], &HashSet::new())
+        .iter()
+        .map(summary)
+        .collect();
     assert_eq!(
         got,
         ["Kings and Queens | D. Mitchell | e:/e/2.epub | a:- | 2 copies of the ebook | +/e/1.epub"]
     );
+    // Calibre numbers books from 1 in every library: a shared number with other authors
+    // is two books.
+    found[1].meta.authors = vec!["Stephen Fry".into()];
+    for i in &mut found {
+        i.meta.identifiers = vec!["12".into()];
+    }
+    assert_eq!(match_books(&found, &[], &HashSet::new()).len(), 2);
 }
 
 #[test]
 fn books_carry_the_files_in_use_and_every_file_as_keys() {
-    let books = match_books(&scan(NAS, &[]), &[]);
+    let books = match_books(&scan(NAS, &[]), &[], &HashSet::new());
     let franklin = &books[0];
     assert_eq!(franklin.ebook[0].path, FRANKLIN_EBOOK);
     assert_eq!(franklin.audiobook[0].path, FRANKLIN_NESTED);
@@ -480,6 +490,7 @@ fn authors_agree_across_order_and_initials() {
     assert!(agree("Isaacson, Walter", "Walter Isaacson"));
     assert!(agree("J.R.R. Tolkien", "John Ronald Reuel Tolkien"));
     assert!(agree("Tolkien, J. R. R.", "J.R.R. Tolkien"));
+    assert!(agree("David Mitchell", "D. Mitchell"));
     assert!(!agree("Stephen Fry", "Stephen King"));
     assert!(!agree("J. Smith", "K. Smith"));
 }
@@ -491,15 +502,21 @@ fn reads_tags() {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect::<HashMap<_, _>>()
     };
-    let m = Meta::from_tags(&tags(&[
-        ("title", "Chapter 1"),
-        ("album", "Good Omens"),
-        ("artist", "Terry Pratchett & Neil Gaiman"),
-    ]));
+    let m = Meta::from_tags(
+        &tags(&[
+            ("title", "Chapter 1"),
+            ("album", "Good Omens"),
+            ("artist", "Terry Pratchett & Neil Gaiman"),
+        ]),
+        true,
+    );
     assert_eq!(m.title.as_deref(), Some("Good Omens"));
     assert_eq!(m.authors, ["Terry Pratchett", "Neil Gaiman"]);
-    let m = Meta::from_tags(&tags(&[("title", "Unruly"), ("album", "")]));
+    let unruly = tags(&[("title", "Unruly"), ("album", "")]);
+    let m = Meta::from_tags(&unruly, false);
     assert_eq!((m.title.as_deref(), m.authors.len()), (Some("Unruly"), 0));
+    // A book in parts: the title tag names a chapter, so the folder's name stands in.
+    assert_eq!(Meta::from_tags(&unruly, true).title, None);
 }
 
 fn source(key: &str, format: Format, in_use: bool) -> Source {
@@ -552,4 +569,18 @@ fn decisions_replace_older_ones_about_the_same_copies() {
     assert!(!split("/a", "/x").replaces(&pair("/e", "/a")));
     assert!(keep("/a", &["/b"]).replaces(&keep("/b", &["/a"])));
     assert!(!keep("/a", &["/b"]).replaces(&pair("/e", "/a")));
+}
+
+#[test]
+fn the_copy_in_use_stays_in_use_over_a_newer_one() {
+    let found = scan(&[(FRANKLIN_LOOSE, 300), (FRANKLIN_NESTED, 300)], &[]);
+    let used = |in_use: &[&str]| {
+        let in_use = in_use.iter().map(|s| s.to_string()).collect();
+        match_books(&found, &[], &in_use)[0].audiobook[0]
+            .path
+            .clone()
+    };
+    // Same size: the first path wins the tie, unless the other was already in use.
+    assert_eq!(used(&[]), FRANKLIN_LOOSE);
+    assert_eq!(used(&[FRANKLIN_NESTED]), FRANKLIN_NESTED);
 }

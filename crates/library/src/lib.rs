@@ -57,15 +57,16 @@ pub struct Meta {
 }
 
 impl Meta {
-    /// From audio tags: the album, else the title; the album artist, else the artist, which
-    /// may list several names split by `;`, `&` or `/`.
+    /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
+    /// titles are chapters) the title; the album artist, else the artist, which may list
+    /// several names split by `;`, `&` or `/`.
     #[must_use]
-    pub fn from_tags(tags: &HashMap<String, String>) -> Self {
-        let tag = |keys: [&str; 2]| {
+    pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
+        let tag = |keys: &[&str]| {
             keys.iter()
                 .find_map(|k| tags.get(*k).filter(|v| !v.is_empty()))
         };
-        let authors = tag(["album_artist", "artist"]).map_or_else(Vec::new, |a| {
+        let authors = tag(&["album_artist", "artist"]).map_or_else(Vec::new, |a| {
             a.split([';', '&', '/'])
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -73,7 +74,12 @@ impl Meta {
                 .collect()
         });
         Self {
-            title: tag(["album", "title"]).cloned(),
+            title: tag(if parts {
+                &["album"]
+            } else {
+                &["album", "title"]
+            })
+            .cloned(),
             authors,
             identifiers: Vec::new(),
         }
@@ -449,12 +455,14 @@ fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
 /// Order and initials don't matter: "Isaacson, Walter" is "Walter Isaacson", and
 /// "J.R.R. Tolkien" is "John Ronald Reuel Tolkien". One full word must be shared.
 fn same_author(a: &[String], b: &[String]) -> bool {
-    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    short.iter().any(|t| t.len() > 1 && long.contains(t))
-        && short.iter().all(|t| {
-            long.iter()
+    // Every word of `x` is in `y`, or is the initial of one there.
+    let covers = |x: &[String], y: &[String]| {
+        x.iter().all(|t| {
+            y.iter()
                 .any(|l| l == t || (t.len() == 1 && l.starts_with(t.as_str())))
         })
+    };
+    a.iter().any(|t| t.len() > 1 && b.contains(t)) && (covers(a, b) || covers(b, a))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -538,8 +546,10 @@ impl<'a> Side<'a> {
     /// Copies of one book in one format.
     fn same_book(&self, other: &Self) -> bool {
         let ids = &other.item.meta.identifiers;
-        self.item.meta.identifiers.iter().any(|i| ids.contains(i))
-            || (self.authors(other) == Authors::Agree && self.similarity(other) >= CONFIDENT)
+        let authors = self.authors(other);
+        // Identifiers alone aren't enough: Calibre numbers its books from 1 in every library.
+        (authors != Authors::Differ && self.item.meta.identifiers.iter().any(|i| ids.contains(i)))
+            || (authors == Authors::Agree && self.similarity(other) >= CONFIDENT)
     }
 
     /// Whether this ebook and that audiobook are one book: `Ok` if surely, `Err(reason)`
@@ -582,9 +592,11 @@ fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
 }
 
 /// The library's books from the copies on disk and the user's decisions (oldest first).
-/// Decisions naming copies that are gone are ignored. Books with an ebook come first.
+/// Decisions naming copies that are gone are ignored. `in_use` holds the paths of the
+/// files books used before: such a copy stays in use over a new one, so a re-download
+/// doesn't throw away the processing done on it. Books with an ebook come first.
 #[must_use]
-pub fn match_books(items: &[Item], decisions: &[Decision]) -> Vec<Book> {
+pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<String>) -> Vec<Book> {
     let decisions: Vec<&Decision> = decisions
         .iter()
         .enumerate()
@@ -629,6 +641,7 @@ pub fn match_books(items: &[Item], decisions: &[Decision]) -> Vec<Book> {
                 let rank = |i: &Item| {
                     (
                         keep.is_some_and(|(k, _)| *k == i.key),
+                        in_use.contains(&i.files[0].path),
                         i.is_m4b(),
                         i.size(),
                         i.mtime(),

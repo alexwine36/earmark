@@ -64,7 +64,9 @@ fn read_meta(item: &Item) -> Meta {
             authors: m.authors,
             identifiers: m.identifiers,
         }),
-        Format::Audiobook => audio::probe_tags(path).map(|t| Meta::from_tags(&t)),
+        Format::Audiobook => {
+            audio::probe_tags(path).map(|t| Meta::from_tags(&t, item.files.len() > 1))
+        }
     };
     meta.unwrap_or_else(|e| {
         eprintln!("scan: {}: {e:#}; going by its name", path.display());
@@ -117,8 +119,11 @@ fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
     let Some(items) = items else {
         return Ok(0);
     };
-    let decisions = db::decisions(&state.db())?;
-    let books = library::match_books(items, &decisions);
+    let (decisions, in_use) = {
+        let db = state.db();
+        (db::decisions(&db)?, db::files_in_use(&db)?)
+    };
+    let books = library::match_books(items, &decisions, &in_use);
     db::replace_library(&mut state.db(), &books)?;
     Ok(books.len())
 }
