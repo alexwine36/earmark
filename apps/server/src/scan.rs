@@ -20,17 +20,33 @@ use types::{Format, Match};
 
 use crate::{ApiError, Shared, db, internal, not_found, now};
 
-/// Every file under `dir`, skipping hidden and NAS housekeeping entries (`.DS_Store`,
-/// `@eaDir`, `#recycle`) and names that aren't UTF-8. Links are followed; broken ones
-/// skipped. Any other error fails the scan, so an unreadable folder never drops its books.
+/// NAS housekeeping folders (Synology, QNAP), skipped like hidden entries.
+const HOUSEKEEPING: [&str; 5] = [
+    "@eaDir",
+    "#recycle",
+    "#snapshot",
+    "@Recycle",
+    "@Recently-Snapshot",
+];
+
+fn skipped(name: &str) -> bool {
+    name.starts_with('.') || HOUSEKEEPING.contains(&name)
+}
+
+/// Every file under `dir`, skipping hidden and NAS housekeeping entries and names that
+/// aren't UTF-8. Linked files are followed, broken links skipped; linked folders aren't
+/// followed, since one pointing up the tree would loop forever. Any other error fails the
+/// scan, so an unreadable folder never drops its books.
 fn walk(dir: &Path, out: &mut Vec<File>) -> Result<()> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
     for entry in entries {
-        let path = entry
-            .with_context(|| format!("reading {}", dir.display()))?
-            .path();
-        let name = path.file_name().and_then(|n| n.to_str());
-        if name.is_none_or(|n| n.starts_with(['.', '@', '#'])) {
+        let entry = entry.with_context(|| format!("reading {}", dir.display()))?;
+        let path = entry.path();
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_none_or(skipped)
+        {
             continue;
         }
         let meta = match std::fs::metadata(&path) {
@@ -38,7 +54,13 @@ fn walk(dir: &Path, out: &mut Vec<File>) -> Result<()> {
             m => m.with_context(|| format!("reading {}", path.display()))?,
         };
         if meta.is_dir() {
-            walk(&path, out)?;
+            let linked = entry
+                .file_type()
+                .with_context(|| format!("reading {}", path.display()))?
+                .is_symlink();
+            if !linked {
+                walk(&path, out)?;
+            }
         } else if let Some(p) = path.to_str() {
             let mtime = meta
                 .modified()
@@ -265,6 +287,16 @@ pub async fn pair(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skips_hidden_and_housekeeping_entries_only() {
+        for name in [".DS_Store", "@eaDir", "#recycle", "@Recently-Snapshot"] {
+            assert!(skipped(name), "{name}");
+        }
+        for name in ["#Girlboss.epub", "@Large", "Book.epub"] {
+            assert!(!skipped(name), "{name}");
+        }
+    }
 
     #[test]
     fn failed_scans_retry_sooner_backing_off_to_the_interval() {

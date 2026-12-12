@@ -629,6 +629,8 @@ mod tests {
             std::fs::create_dir_all(epub.parent().unwrap()).unwrap();
             tiny_epub(epub);
         }
+        // A link up the tree isn't followed, or the scan would never end.
+        std::os::unix::fs::symlink(&root, root.join("audiobooks/loop")).unwrap();
         let s = |p: &Path| p.to_str().unwrap().to_string();
 
         let state = AppState::new(db::open(Path::new(":memory:")).unwrap());
