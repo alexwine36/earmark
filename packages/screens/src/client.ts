@@ -2,6 +2,7 @@ import type {
   BlockMap,
   BookDetail,
   ContentBlock,
+  CoverSize,
   Health,
   LibraryBook,
   LibraryStatus,
@@ -43,6 +44,8 @@ export interface DataClient {
     review: Review,
   ): Promise<void>;
   assetUrl(id: string, href: string): string;
+  /** The book's cover at `size`; `cover` is its `LibraryBook.cover`. */
+  coverUrl(id: string, cover: string, size: CoverSize): string;
 }
 
 /** The one-line status shown on a library row (ux.md), with its dot color. */

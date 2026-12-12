@@ -101,6 +101,11 @@ export function LibraryScreen({
               key={book.id}
               title={book.title}
               author={book.author}
+              cover={
+                book.cover
+                  ? client.coverUrl(book.id, book.cover, "grid")
+                  : undefined
+              }
               onOpen={() => onOpen(book.id, "read")}
               status={
                 <StatusLine dot={status.dot}>

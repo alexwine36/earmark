@@ -40,6 +40,8 @@ export const httpClient: DataClient = {
   review: (id, action, review) => send("POST", `${book(id)}/${action}`, review),
   assetUrl: (id, href) =>
     `${book(id)}/assets/${href.split("/").map(encodeURIComponent).join("/")}`,
+  coverUrl: (id, cover, size) =>
+    `${book(id)}/cover/${size}?v=${encodeURIComponent(cover)}`,
 };
 
 /** Audio file `n` of the book, in play order. */
