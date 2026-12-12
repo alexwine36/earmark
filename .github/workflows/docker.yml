@@ -1,10 +1,12 @@
 # The CPU image on GHCR: `main` + sha on pushes to main, the tag name on v* tags.
-# Pull requests build it without pushing. amd64 only: the Dockerfile targets an x86 NAS
+# Pull requests that touch the image build it without pushing (whisper.cpp recompiles
+# from scratch in a CI image build, so not on every PR). amd64 only: the Dockerfile targets an x86 NAS
 # (AVX2, Mesa RADV). arm64 would need a native arm runner, not QEMU (whisper.cpp is too slow to emulate).
 name: Docker
 
 on:
   pull_request:
+    paths: [Dockerfile, .dockerignore, .github/workflows/docker.yml]
   push:
     branches: [main]
     tags: ["v*"]
