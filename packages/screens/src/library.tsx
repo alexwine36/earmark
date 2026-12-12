@@ -3,16 +3,18 @@ import { BookRow } from "@repo/ui/components/book-row";
 import { Button } from "@repo/ui/components/button";
 import { Progress } from "@repo/ui/components/progress";
 import { StatusLine } from "@repo/ui/components/status-line";
-import { BookOpen, Headphones } from "lucide-react";
+import { BookOpen, Headphones, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type DataClient, type LibraryBook, statusLine } from "./client";
 
 export function LibraryScreen({
   client,
   onOpen,
+  onSettings,
 }: {
   client: DataClient;
   onOpen: (id: string, mode: Mode) => void;
+  onSettings: () => void;
 }) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
@@ -56,6 +58,16 @@ export function LibraryScreen({
 
   return (
     <main className="mx-auto max-w-xl py-5">
+      <div className="flex justify-end px-3">
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Settings"
+          onClick={onSettings}
+        >
+          <Settings />
+        </Button>
+      </div>
       {scan?.lastError && <div className="px-5 pb-5">{notice}</div>}
       <section className="px-5 pb-6" aria-label="Continue">
         <div className="text-xs font-medium text-muted-foreground">

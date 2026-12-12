@@ -123,17 +123,17 @@ The screens differ only in layout, through container queries in the shared scree
 
 ### Color tokens (shadcn variables, OKLCH)
 
-The app chrome has two themes, light and dark, and follows the system. The **reader has four page themes** of its own, chosen in the reader. Day and Dusk mirror light and dark; Sepia and Night exist only in the reader. Sepia is a classic page tone that some readers rely on for long sessions. It's never the app background.
+The app chrome has two themes, light and dark, and follows the system unless Settings › Appearance picks one. The **reader has four page themes** of its own, chosen in the reader. Day and Dusk mirror light and dark; Sepia and Night exist only in the reader. Sepia is a classic page tone that some readers rely on for long sessions. It's never the app background.
 
 All text pairs below were checked for contrast (WCAG AA or better; most body pairs are above 10:1).
 
 | Variable | Light | Dark |
 |---|---|---|
-| `--background` | `oklch(1 0 0)` | `oklch(0.17 0.006 110)` |
+| `--background` | `oklch(0.975 0.01 85)` (warm paper) | `oklch(0.17 0.006 110)` |
 | `--foreground` | `oklch(0.21 0.012 110)` | `oklch(0.93 0.008 100)` |
 | `--card` / `--card-foreground` | `oklch(1 0 0)` / fg | `oklch(0.205 0.007 110)` / fg |
 | `--popover` / `--popover-foreground` | `oklch(1 0 0)` / fg | `oklch(0.22 0.008 110)` / fg |
-| `--primary` | `oklch(0.47 0.085 118)` (moss, 6.7:1 on bg) | `oklch(0.82 0.12 112)` (11:1) |
+| `--primary` | `oklch(0.47 0.085 118)` (moss, 6.2:1 on paper) | `oklch(0.82 0.12 112)` (11:1) |
 | `--primary-foreground` | `oklch(0.985 0.01 110)` | `oklch(0.2 0.03 115)` |
 | `--secondary` / `-foreground` | `oklch(0.955 0.012 110)` / `oklch(0.27 0.02 115)` | `oklch(0.25 0.008 110)` / `oklch(0.93 0.008 100)` |
 | `--muted` | `oklch(0.965 0.006 110)` | `oklch(0.24 0.006 110)` |
@@ -149,11 +149,22 @@ All text pairs below were checked for contrast (WCAG AA or better; most body pai
 
 | Variable | Light | Dark | Use |
 |---|---|---|---|
-| `--warning` / `-foreground` | `oklch(0.8 0.13 80)` / `oklch(0.25 0.05 70)` | same | "close match" bar, amber states |
+| `--warning` / `-foreground` | `oklch(0.65 0.15 70)` (3.1:1 on paper) / `oklch(0.25 0.05 70)` (4.8:1) | `oklch(0.8 0.13 80)` / same | "close match" bar, amber states |
 | `--success` | = `--primary` | = `--primary` | "Ready", synced |
 | `--sync-anchored` | `oklch(0.55 0.1 120)` | `oklch(0.72 0.12 115)` | sync map |
-| `--sync-guessed` | `oklch(0.8 0.13 80)` | `oklch(0.75 0.12 80)` | sync map |
+| `--sync-guessed` | = `--warning` | `oklch(0.75 0.12 80)` | sync map |
 | `--sync-unresolved` | `oklch(0.88 0.005 110)` hatched | `oklch(0.32 0.005 110)` hatched | sync map |
+
+**Cover tint** (on the Continue header, the book page header and the player; never the reader). The container gets the class `tint`, and `useTint(book.tint)` from `@repo/screens/appearance` gives its style: `--tint-h`, the cover's hue, and `--tint-c: 1`. With no cover, a near-grey cover (chroma below 0.02) or "Tint from cover" off, it gets no style and falls back to neutral: hue 110 at a fifth of the chroma. Every chroma below is multiplied by `--tint-c`.
+
+| Variable | Light | Dark | Use |
+|---|---|---|---|
+| `--tint` | `oklch(0.91 0.035 H)` | `oklch(0.26 0.05 H)` | the container |
+| `--tint-foreground` | `oklch(0.24 0.03 H)` (12.5:1 or more) | `oklch(0.95 0.015 H)` (13:1 or more) | titles, body |
+| `--tint-muted-foreground` | `oklch(0.44 0.04 H)` (5.9:1 or more) | `oklch(0.78 0.03 H)` (7.6:1 or more) | author, position |
+| `--tint-button` / `-foreground` | `oklch(0.47 0.11 H)` / `oklch(0.98 0.01 H)` (5.8:1 or more) | `oklch(0.86 0.07 H)` / `oklch(0.22 0.04 H)` (11:1 or more) | the strong **Listen** button; 4.7:1 or more against `--tint` |
+
+The ratios are the lowest over every hue, in steps of 2°, with out-of-gamut colours clipped to sRGB.
 
 **Reader page themes** (set on the reader root as `data-page="day|sepia|dusk|night"`):
 
@@ -268,8 +279,10 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 | Tint from cover | on / off | on |
 | Library size | Compact (3 per row) · Large (2 per row) · List | Compact |
 
+They're kept on the device (localStorage on the web), in `useAppearance()` from `@repo/screens/appearance`. The theme is applied by a script in the page head, so there's no flash on load.
+
 - **Cover tint** colours the Continue header, the book page header and the whole player, taken from the book's cover. In dark it's a deep shade of the cover's hue with light text. In light it's a pale wash with dark text and a strong cover-hue **Listen** button. The reader page is never tinted. The library chrome and the progress fills stay moss.
-- **Light theme** uses a warm paper background (`oklch(0.975 0.01 85)`, as drawn), not pure white. Its amber is darker so it stays readable on paper. The `--background` token above changes to match when this is built.
+- **Light theme** uses a warm paper background (`oklch(0.975 0.01 85)`, as drawn), not pure white. Its amber is darker so it stays readable on paper. `--background` and `--warning` under "Theme" are these values.
 
 **Reader: text first, controls on tap** (closer to Apple Books)
 - **By default** the reader shows only the book's title at the top, the page, and the page number at the bottom. Text is justified and hyphenated.

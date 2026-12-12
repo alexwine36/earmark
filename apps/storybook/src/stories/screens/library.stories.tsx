@@ -7,7 +7,7 @@ const meta = {
   title: "Screens/Library",
   component: LibraryScreen,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onOpen: fn() },
+  args: { client: mockClient(), onOpen: fn(), onSettings: fn() },
 } satisfies Meta<typeof LibraryScreen>;
 
 export default meta;

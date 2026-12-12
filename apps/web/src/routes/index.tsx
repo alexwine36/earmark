@@ -18,6 +18,7 @@ function Library() {
           search: mode === "listen" ? { mode } : {},
         })
       }
+      onSettings={() => navigate({ to: "/settings" })}
     />
   );
 }
