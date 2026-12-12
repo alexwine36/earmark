@@ -1,4 +1,5 @@
-# The CPU image on GHCR: `main` + sha on pushes to main, the tag name on v* tags.
+# The CPU image on GHCR: `main` + sha on pushes to main; X.Y.Z, X.Y and latest for a release
+# (release.yml calls this, since its tag starts no workflow) or a v* tag pushed by hand.
 # Pull requests that touch the image build it without pushing (whisper.cpp recompiles
 # from scratch in a CI image build, so not on every PR). amd64 only: the NAS is x86.
 name: Docker
@@ -9,6 +10,12 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  workflow_call:
+    inputs:
+      version:
+        description: The release's version, X.Y.Z.
+        type: string
+        required: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,10 +42,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/alexwine36/earmark
+          # A release called from main's push must not move `main`: that run tags it.
+          # semver takes the version given, else the pushed v* tag.
           tags: |
-            type=ref,event=branch
-            type=ref,event=tag
+            type=ref,event=branch,enable=${{ !inputs.version }}
             type=sha
+            type=semver,pattern={{version}},value=${{ inputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
       - uses: docker/build-push-action@v6
         with:
           push: ${{ github.event_name != 'pull_request' }}
