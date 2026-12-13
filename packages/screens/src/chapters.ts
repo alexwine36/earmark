@@ -15,16 +15,15 @@ export type Chapter = {
 
 /** Each chapter (spine item) in reading order. */
 export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
-  return [...spineRanges(blocks)].map(([spine, [lo]], n): Chapter => {
-    const count = { anchored: 0, guessed: 0, unresolved: 0 };
-    if (map)
-      for (const [i, b] of blocks.entries())
-        if (b.spine === spine) count[map.blocks[i]?.state ?? "unresolved"]++;
-    const state = map
-      ? (Object.keys(count) as State[]).reduce((a, b) =>
-          count[b] > count[a] ? b : a,
-        )
-      : undefined;
+  return [...spineRanges(blocks)].map(([spine, [lo, hi]], n): Chapter => {
+    let state: State | undefined;
+    if (map) {
+      const count = { anchored: 0, guessed: 0, unresolved: 0 };
+      for (const b of map.blocks.slice(lo, hi + 1)) count[b.state]++;
+      state = (Object.keys(count) as State[]).reduce((a, b) =>
+        count[b] > count[a] ? b : a,
+      );
+    }
     return {
       spine,
       title: chapterTitle(blocks, lo) ?? `Chapter ${n + 1}`,
@@ -51,10 +50,9 @@ export function positionWords(
   if (!position) return "Not started";
   const i = startIndex(blocks, position);
   const title = chapterTitle(blocks, i);
-  const about = (ms: number) => {
-    const m = minutes(Math.max(0, ms));
-    return m.startsWith("less") ? m : `about ${m}`;
-  };
+  // "about 12 min", but plain "less than a minute" (minutes() rounds to whole minutes).
+  const about = (ms: number) =>
+    ms < 30_000 ? minutes(0) : `about ${minutes(ms)}`;
   // An audiobook alone has no chapters to name.
   if (!blocks.length) return `${about(totalMs - position.ms)} left`;
   if (!map) return title ?? "Started";

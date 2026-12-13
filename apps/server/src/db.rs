@@ -399,10 +399,8 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover_sig, tint,
-  (SELECT mode FROM positions WHERE book_id = books.id) AS position_mode,
-  (SELECT updated_at FROM positions WHERE book_id = books.id) AS opened_at
-FROM books";
+  p.ms, matched, cover_sig, tint, p.mode, p.updated_at
+FROM books LEFT JOIN positions p ON p.book_id = books.id";
 
 /// Nullable stored JSON.
 fn json_opt<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<Option<T>> {
@@ -435,10 +433,6 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         (_, _, Some(Process::Failed)) => LibraryStatus::NeedsAttention,
     };
     let tint: Option<Tint> = json_opt(r, 12)?;
-    let mode = r
-        .get::<_, Option<String>>(13)?
-        .map(|m| mode_from(&m).ok_or(rusqlite::Error::InvalidColumnType(13, m, Type::Text)))
-        .transpose()?;
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
@@ -452,7 +446,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
             .and(r.get::<_, Option<String>>(11)?)
             .map(|sig| crate::covers::version(&sig)),
         tint,
-        mode,
+        mode: mode_at(r, 13)?,
         opened_at: r.get(14)?,
     })
 }
@@ -666,8 +660,17 @@ fn mode_str(m: Mode) -> &'static str {
         .expect("every mode is in MODES")
 }
 
-fn mode_from(s: &str) -> Option<Mode> {
-    MODES.iter().find(|(_, x)| *x == s).map(|(m, _)| *m)
+/// The mode in column `i`; `None` for NULL, an error for text that names no mode.
+fn mode_at(r: &Row, i: usize) -> rusqlite::Result<Option<Mode>> {
+    r.get::<_, Option<String>>(i)?
+        .map(|s| {
+            MODES
+                .iter()
+                .find(|(_, x)| *x == s)
+                .map(|(m, _)| *m)
+                .ok_or(rusqlite::Error::InvalidColumnType(i, s, Type::Text))
+        })
+        .transpose()
 }
 
 /// The book's position; outer `None` if there's no such book.
@@ -680,9 +683,12 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
             let Some(block_id) = r.get::<_, Option<String>>(0)? else {
                 return Ok(None);
             };
-            let mode: String = r.get(2)?;
-            let mode =
-                mode_from(&mode).ok_or(rusqlite::Error::InvalidColumnType(2, mode, Type::Text))?;
+            // NOT NULL in a stored position.
+            let mode = mode_at(r, 2)?.ok_or(rusqlite::Error::InvalidColumnType(
+                2,
+                "mode".into(),
+                Type::Null,
+            ))?;
             Ok(Some(Position {
                 block_id,
                 ms: r.get(1)?,

@@ -55,8 +55,8 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
 
   const frame = (body: ReactNode, current?: LibraryBook) => (
     <Frame
+      client={client}
       book={current}
-      cover={current && cover(client, current, "grid")}
       onOpen={onOpen}
       onSettings={onSettings}
     >
@@ -124,25 +124,20 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
       </div>
       {size === "list" ? (
         <ul aria-label="Library" className="-mx-5 mt-2">
-          {shown.map((book) => {
-            const status = statusLine[book.status];
-            return (
-              <BookRow
-                key={book.id}
-                title={book.title}
-                author={book.author}
-                cover={cover(client, book, "grid")}
-                onOpen={() => onBook(book.id)}
-                status={
-                  <StatusLine dot={status.dot}>
-                    {status.text}
-                    {book.status === "processing" && ` ${book.sync}%`}
-                    {book.match.state === "needsReview" && " · Needs review"}
-                  </StatusLine>
-                }
-              />
-            );
-          })}
+          {shown.map((book) => (
+            <BookRow
+              key={book.id}
+              title={book.title}
+              author={book.author}
+              cover={cover(client, book, "grid")}
+              onOpen={() => onBook(book.id)}
+              status={
+                <BookStatus book={book}>
+                  {book.match.state === "needsReview" && " · Needs review"}
+                </BookStatus>
+              }
+            />
+          ))}
         </ul>
       ) : (
         <ul
@@ -202,14 +197,14 @@ function ReviewDot({ className }: { className?: string }) {
 
 /** The library's chrome: the header (tinted from the Continue book's cover) and Settings. */
 function Frame({
+  client,
   book,
-  cover,
   onOpen,
   onSettings,
   children,
 }: {
+  client: DataClient;
   book?: LibraryBook;
-  cover?: string;
   onOpen: Props["onOpen"];
   onSettings: () => void;
   children: ReactNode;
@@ -232,7 +227,7 @@ function Frame({
             <Settings />
           </Button>
         </div>
-        {book && <Continue book={book} cover={cover} onOpen={onOpen} />}
+        {book && <Continue client={client} book={book} onOpen={onOpen} />}
       </header>
       <div className="px-5 pt-4">{children}</div>
     </main>
@@ -240,12 +235,12 @@ function Frame({
 }
 
 function Continue({
+  client,
   book,
-  cover,
   onOpen,
 }: {
+  client: DataClient;
   book: LibraryBook;
-  cover?: string;
   onOpen: Props["onOpen"];
 }) {
   const f = formats(book);
@@ -254,7 +249,7 @@ function Continue({
       <BookCover
         title={book.title}
         author={book.author}
-        src={cover}
+        src={cover(client, book, "grid")}
         progress={coverProgress(book)}
         className="w-24 @xl:w-28"
       />
@@ -328,6 +323,26 @@ function Formats({ book }: { book: LibraryBook }) {
             : "Audiobook"}
       </span>
     </div>
+  );
+}
+
+/** A book's one status line (ux.md), e.g. "Readable · sync 41%"; `children` add to it. */
+export function BookStatus({
+  book,
+  className,
+  children,
+}: {
+  book: LibraryBook;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const status = statusLine[book.status];
+  return (
+    <StatusLine dot={status.dot} className={className}>
+      {status.text}
+      {book.status === "processing" && ` ${book.sync}%`}
+      {children}
+    </StatusLine>
   );
 }
 

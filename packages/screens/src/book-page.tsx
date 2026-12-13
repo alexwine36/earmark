@@ -1,7 +1,6 @@
 import type { Mode, State } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
-import { StatusLine } from "@repo/ui/components/status-line";
 import { cn } from "@repo/ui/lib/utils";
 import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -16,9 +15,9 @@ import type {
   LibraryBook,
   Position,
 } from "./client";
-import { cover, statusLine } from "./client";
-import { ReadListen } from "./library";
-import { formats } from "./library-state";
+import { cover } from "./client";
+import { BookStatus, ReadListen } from "./library";
+import { coverProgress, formats } from "./library-state";
 
 type Loaded = {
   book: BookDetail;
@@ -44,15 +43,15 @@ export function BookPage({
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
+    const position = client.getPosition(bookId);
     const book = await client.getBook(bookId);
     // An audiobook alone has no text, so no chapters or map.
     const text = formats(book).ebook;
-    const [blocks, map, position] = await Promise.all([
+    const [blocks, map] = await Promise.all([
       text ? client.getContent(bookId) : [],
       text ? client.getMap(bookId) : null,
-      client.getPosition(bookId),
     ]);
-    return { book, blocks, map, position };
+    return { book, blocks, map, position: await position };
   }, [client, bookId]);
 
   const reload = useCallback(
@@ -99,7 +98,6 @@ export function BookPage({
 
   const { book, blocks, map, position } = data;
   const f = formats(book);
-  const status = statusLine[book.status];
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const list = chapters(blocks, map);
   const here = position && blocks[startIndex(blocks, position)]?.spine;
@@ -113,7 +111,7 @@ export function BookPage({
             title={book.title}
             author={book.author}
             src={cover(client, book, "page")}
-            progress={book.openedAt == null ? undefined : book.progress}
+            progress={coverProgress(book)}
             large
             className="w-32 @xl:w-40"
           />
@@ -122,13 +120,10 @@ export function BookPage({
               {book.title}
             </h1>
             <div className="mt-1 text-tint-muted-foreground">{book.author}</div>
-            <StatusLine
-              dot={status.dot}
+            <BookStatus
+              book={book}
               className="mt-3 text-tint-muted-foreground"
-            >
-              {status.text}
-              {book.status === "processing" && ` ${book.sync}%`}
-            </StatusLine>
+            />
           </div>
         </div>
       </header>
@@ -240,7 +235,7 @@ function ReviewPanel({
   const { sources, reasons } = book.match;
   const seen = sources.map((s) => s.key);
   const inUse = sources.filter((s) => s.inUse);
-  const single = !(formats(book).ebook && formats(book).audiobook);
+  const single = book.status === "ebookOnly" || book.status === "audiobookOnly";
 
   const act = (
     action: "confirm" | "split" | "choose" | "pair",
@@ -248,18 +243,16 @@ function ReviewPanel({
   ) => {
     setBusy(true);
     setError(undefined);
-    client.review(book.id, action, { seen, ...extra }).then(
-      () => {
-        setBusy(false);
-        onDone();
-      },
-      (e: unknown) => {
-        setBusy(false);
+    client
+      .review(book.id, action, { seen, ...extra })
+      .catch((e: unknown) =>
         // A 409: the library changed since this was shown. Show it as it is now.
-        setError(`Couldn't save that (${e}). Here's the book as it is now.`);
+        setError(`Couldn't save that (${e}). Here's the book as it is now.`),
+      )
+      .finally(() => {
+        setBusy(false);
         onDone();
-      },
-    );
+      });
   };
 
   return (

@@ -38,17 +38,19 @@ export const FILTERS = {
 };
 export type Filter = keyof typeof FILTERS;
 
+const { compare } = new Intl.Collator(undefined, { sensitivity: "base" });
 const byText = (k: "title" | "author") => (a: LibraryBook, b: LibraryBook) =>
-  a[k].localeCompare(b[k], undefined, { sensitivity: "base" });
+  compare(a[k], b[k]);
+const byTitle = byText("title");
 
 export const SORTS = {
   recent: {
     label: "Recent",
     // Opened books newest first, then the rest by title.
     compare: (a: LibraryBook, b: LibraryBook) =>
-      (b.openedAt ?? -1) - (a.openedAt ?? -1) || byText("title")(a, b),
+      (b.openedAt ?? -1) - (a.openedAt ?? -1) || byTitle(a, b),
   },
-  title: { label: "Title", compare: byText("title") },
+  title: { label: "Title", compare: byTitle },
   author: { label: "Author", compare: byText("author") },
 };
 export type Sort = keyof typeof SORTS;
