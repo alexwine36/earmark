@@ -188,8 +188,8 @@ Measured on an M5 Max with Metal, 10 s chunks, one chunk every 120 s plus refine
 The book page (`screens/book-page.tsx`, route `/books/$id`) shows the cover, Read / Listen, the review panel, the sync map and chapters. The book screen (`screens/book.tsx`, route `/books/$id/read`, `?mode=listen` for the player) holds the reader, the player and the switch between them. The switch logic is pure functions in `screens/sync.ts` (binary searches over the map's timed blocks), and what the screen shows is pure functions in `screens/book-state.ts`, both unit-tested; the Storybook play functions test it end to end against the mock client, whose fixture book mixes anchored, guessed and unresolved blocks and plays generated silent audio.
 
 - **Our own paginator, not foliate-js.** The reader renders our blocks, so every element carries its block id and index: the reading line, the landing wash and follow-along are plain DOM lookups. foliate-js renders the EPUB's own XHTML in an iframe, so we'd have to map its CFIs back to our block ids, and we'd ship a second EPUB parser beside `text`. The paginator is CSS columns one page wide inside a clipped box, turned a page at a time, one chapter (spine item) at a time so layout stays cheap on long books. Scrolling is a setting. The cost: publisher CSS, inline formatting (italics), tables and footnotes aren't rendered, only our block text.
-- **The switch, as built:** "here" is the block a navigation landed on, or the block at the reading line (30% down) after paging by hand. (A tap on the page shows the reader's controls and doesn't pick a paragraph; the follow-along work adds explicit picking, as **Play from here**.) Start times follow ux.md's table, with "guessed" meaning the previous anchor's time but never more than 20 s early. The "now" block is the last timed block at or before the playhead plus the 1.5 s lead-in, so a switch shows the block it started for. Switching to Read pauses unless "Keep playing while I read" is on.
-- **Follow-along ships whole:** the setting, the mini player, the narrator's dot and wash, the page following the narrator, and "Back to narrator" after paging by hand. "▶ From here" was removed with the text-first reader (#12); the follow-along mini player work adds it back as **Play from here**.
+- **The switch, as built:** "here" is the block a navigation landed on, or the block at the reading line (30% down) after paging by hand. (In follow-along, a tap on a paragraph picks it for **Play from here**; ux.md, "Follow-along mini player".) Start times follow ux.md's table, with "guessed" meaning the previous anchor's time but never more than 20 s early. The "now" block is the last timed block at or before the playhead plus the 1.5 s lead-in, so a switch shows the block it started for. Switching to Read pauses unless "Keep playing while I read" is on.
+- **Follow-along ships whole:** the setting, the mini player, the narrator's dot and wash, the page following the narrator, "Back to the narrator · p. N" after paging by hand, and **Play from here** on a picked paragraph (#13).
 - **The position** is saved 2 s after the block changes, at once on a mode switch (not on open), on page hide (`keepalive`), and on leaving the book; it's restored on open. Reading a book with no map keeps the saved audio time instead of resetting it. Opening in Listen from a place last read goes through the switch (lead-in, early start, bar); from a place last listened to, it resumes. Settings (page theme, size, layout, follow-along) live in `localStorage`.
 - **Browser ties are hooks:** `useSettings` (localStorage) and `usePositionSaver` (page hide) in `screens/book-hooks.ts`; mobile swaps them for its own storage and app lifecycle.
 - **The player is an interface** (`Player` in `screens/use-player.ts`): the screen gets a `createPlayer` and never touches `<audio>`. `web-player.ts` implements it over one `<audio>` element for the web app and Storybook; mobile brings a native one. Playback time is an external store: the screen re-renders when the "now" block changes, and only the scrubber and mini player read the time itself.
@@ -197,10 +197,9 @@ The book page (`screens/book-page.tsx`, route `/books/$id`) shows the cover, Rea
 
 ### Deferred from the reader step
 
-- **Book detail and the sync map strip.** Library rows open the reader directly; `LibraryBook::chapters` is still empty server-side (see above).
 - **The shared-element View Transition** on a switch (ux.md, 320 ms) and its reduced-motion crossfade. Switches are instant today.
 - **Feathered edges** on the guessed wash: a mask would also fade the text once the wash is gone. It's a fainter, wider wash without them.
-- **Immersion** (chrome fading until you touch), the TOC panel, sleep timer, scrubber chapter ticks and unsynced hatching, and fonts other than Literata.
+- Scrubber chapter ticks and unsynced hatching, and fonts other than Literata (ideas.md).
 - **"Started 40 s earlier"** in the unresolved bar: we don't know the unsynced block's time, so the bar says "at the last sure point".
 - **Nudges teaching the resolver** ("sample more here"): Earlier / Later only move playback or the highlight.
 - **Progress for ebook-only books:** progress is audio ms over total, so it's 0 without audio.
@@ -208,7 +207,6 @@ The book page (`screens/book-page.tsx`, route `/books/$id`) shows the cover, Rea
 - **Picking a paragraph from the keyboard.** Tapping one is a pointer shortcut; keyboard users get "here" from the reading line.
 - The content cache holds one book; gzip for `/content` (about 1 MB for a long book) isn't on.
 - In Listen, the position saves on a block change; in a long unsynced stretch (no block changes), only page hide and leaving save it.
-- The app chrome doesn't follow the system's dark mode yet; only the book screen goes dark, with its page.
 
 ## Build order
 
