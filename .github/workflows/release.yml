@@ -57,6 +57,14 @@ jobs:
       - name: Create the GitHub releases
         if: steps.tag.outputs.record
         run: monochange step publish-release --from-ref "${{ steps.tag.outputs.record }}"
+      # GitHub marks the release created last as Latest (often web/); the image is what people
+      # install. The newest vX.Y.Z, so a server- or web-only release doesn't take it either.
+      # Only one release is Latest: marking this one unmarks the rest.
+      - name: Mark the image release Latest
+        if: steps.tag.outputs.record
+        run: |
+          tag=$(git tag --list 'v*' --sort=-version:refname | head -n 1)
+          if [ -n "$tag" ]; then gh release edit "$tag" --latest; fi
       # prepare-release fails with no changesets, e.g. after a release or a docs-only merge.
       - name: Open or update the release PR
         if: hashFiles('.changeset/*.md') != ''
