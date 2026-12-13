@@ -7,7 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { useAppearance, useTint } from "./appearance";
+import { tintStyle, useAppearance, useTint } from "./appearance";
 import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
 import {
   continueBook,
@@ -164,6 +164,7 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
                     author={book.author}
                     src={cover(client, book, "grid")}
                     progress={coverProgress(book)}
+                    style={tintStyle(book.tint, true)}
                     large={size === "large"}
                     className="w-full"
                   />
@@ -254,6 +255,7 @@ function Continue({
         author={book.author}
         src={cover(client, book, "grid")}
         progress={coverProgress(book)}
+        style={tintStyle(book.tint, true)}
         className="w-24 @xl:w-28"
       />
       <div className="flex min-w-0 flex-1 flex-col">

@@ -4,7 +4,7 @@ import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
 import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTint } from "./appearance";
+import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
 import { chapters, positionWords, syncedThrough } from "./chapters";
 import type {
@@ -148,6 +148,7 @@ export function BookPage({
             author={book.author}
             src={cover(client, book, "page")}
             progress={coverProgress(book)}
+            style={tintStyle(book.tint, true)}
             large
             className="w-32 @xl:w-40"
           />
