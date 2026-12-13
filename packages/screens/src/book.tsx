@@ -15,7 +15,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
 import {
   chapterTitle,
-  readPercent,
   savedMs,
   spineRanges,
   startIndex,
@@ -302,32 +301,6 @@ function Book({
       data-page={settings.page}
       className="flex h-dvh flex-col bg-page text-page-ink"
     >
-      <header className="flex h-14 shrink-0 items-center gap-1 px-2">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Back to library"
-          onClick={onBack}
-        >
-          <ArrowLeft className="size-5" />
-        </Button>
-        <div className="min-w-0 flex-1 text-center">
-          <h1 className="truncate text-sm font-semibold">{book.title}</h1>
-          <div className="truncate text-xs text-page-muted">
-            {chapterTitle(blocks, cur)}
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Reading settings"
-          onClick={() => setSettingsOpen(true)}
-          className="font-reading text-lg"
-        >
-          Aa
-        </Button>
-      </header>
-
       {mode === "read" ? (
         <Reader
           blocks={blocks}
@@ -342,81 +315,106 @@ function Book({
           picked={picked}
           wash={wash}
           narrator={followAlong ? nowIndex : undefined}
+          title={book.title}
+          onBack={onBack}
+          onSettings={() => setSettingsOpen(true)}
+          left={
+            map
+              ? `${minutes(span[1] - timeOf(map, index))} left in chapter`
+              : undefined
+          }
+          listen={
+            <ModeSwitch
+              to="listen"
+              unavailable={unavailable(book, map, here)}
+              onSwitch={toListen}
+            />
+          }
+          notice={
+            <>
+              {barEl}
+              {followAlong && !following && (
+                <Pill
+                  onClick={() => {
+                    setFollowing(true);
+                    setTarget({ index: nowIndex });
+                  }}
+                >
+                  Back to narrator
+                  <ArrowDown className="size-4" />
+                </Pill>
+              )}
+              {followAlong && picked !== undefined && map && (
+                <Pill
+                  onClick={() => {
+                    player.seek(listenStart(map, picked)?.ms ?? player.ms);
+                    setPicked(undefined);
+                    setFollowing(true);
+                  }}
+                >
+                  <Play className="size-4 fill-current" />
+                  From here
+                </Pill>
+              )}
+            </>
+          }
+          bar={
+            followAlong && (
+              <MiniPlayer
+                player={player}
+                chapterEnd={span[1]}
+                onOpen={() => setMode("listen")}
+                onParagraph={paragraph}
+              />
+            )
+          }
         />
       ) : (
-        <PlayerView
-          player={player}
-          prev={blocks[nowIndex - 1]?.text}
-          now={blocks[nowIndex]?.text}
-          next={blocks[nowIndex + 1]?.text}
-          through={(ms) => through(map, nowIndex, ms)}
-          span={span}
-          fontSize={settings.fontSize}
-          onParagraph={paragraph}
-          onRead={toRead}
-          notice={barEl}
-        />
-      )}
+        <>
+          <header className="flex h-14 shrink-0 items-center gap-1 px-2">
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              aria-label="Back to library"
+              onClick={onBack}
+            >
+              <ArrowLeft className="size-5" />
+            </Button>
+            <div className="min-w-0 flex-1 text-center">
+              <h1 className="truncate text-sm font-semibold">{book.title}</h1>
+              <div className="truncate text-xs text-page-muted">
+                {chapterTitle(blocks, cur)}
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              aria-label="Reading settings"
+              onClick={() => setSettingsOpen(true)}
+              className="font-reading text-lg"
+            >
+              Aa
+            </Button>
+          </header>
 
-      <footer className="relative flex shrink-0 flex-col items-center gap-2 px-3 pt-2 pb-5">
-        {mode === "read" && barEl && (
-          <div className="absolute right-3 bottom-full left-3 mx-auto max-w-xl">
-            {barEl}
-          </div>
-        )}
-        {followAlong && !following && (
-          <Pill
-            onClick={() => {
-              setFollowing(true);
-              setTarget({ index: nowIndex });
-            }}
-          >
-            Back to narrator
-            <ArrowDown className="size-4" />
-          </Pill>
-        )}
-        {followAlong && picked !== undefined && map && (
-          <Pill
-            onClick={() => {
-              player.seek(listenStart(map, picked)?.ms ?? player.ms);
-              setPicked(undefined);
-              setFollowing(true);
-            }}
-          >
-            <Play className="size-4 fill-current" />
-            From here
-          </Pill>
-        )}
-        <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-3">
-          {followAlong ? (
-            <MiniPlayer
-              player={player}
-              chapterEnd={span[1]}
-              onOpen={() => setMode("listen")}
-              onParagraph={paragraph}
-            />
-          ) : (
-            <>
-              {mode === "read" ? (
-                <div className="pl-3 text-xs text-page-muted tabular-nums">
-                  {readPercent(index, blocks.length)}%
-                  {map &&
-                    ` · ${minutes(span[1] - timeOf(map, index))} left in chapter`}
-                </div>
-              ) : (
-                <SpeedButton player={player} />
-              )}
-              <ModeSwitch
-                to={mode === "read" ? "listen" : "read"}
-                unavailable={
-                  mode === "read" ? unavailable(book, map, here) : undefined
-                }
-                onSwitch={mode === "read" ? toListen : toRead}
-              />
-            </>
-          )}
-        </div>
-      </footer>
+          <PlayerView
+            player={player}
+            prev={blocks[nowIndex - 1]?.text}
+            now={blocks[nowIndex]?.text}
+            next={blocks[nowIndex + 1]?.text}
+            through={(ms) => through(map, nowIndex, ms)}
+            span={span}
+            fontSize={settings.fontSize}
+            onParagraph={paragraph}
+            onRead={toRead}
+            notice={barEl}
+          />
+          <footer className="mx-auto flex w-full max-w-xl shrink-0 items-center justify-between gap-3 px-3 pt-2 pb-5">
+            <SpeedButton player={player} />
+            <ModeSwitch to="read" onSwitch={toRead} />
+          </footer>
+        </>
+      )}
 
       <ReaderSettings
         open={settingsOpen}

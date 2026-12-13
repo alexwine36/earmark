@@ -37,7 +37,11 @@ export function ModeSwitch({ to, unavailable, onSwitch }: ModeSwitchProps) {
         )}
       >
         <Icon />
-        {unavailable ? `${label} · ${unavailable.label}` : label}
+        {unavailable
+          ? `${label} · ${unavailable.label}`
+          : to === "listen"
+            ? "Listen from here"
+            : label}
       </Button>
     </div>
   );

@@ -86,6 +86,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Text first (on the default Dusk page): the title, the page and its number; no controls until a tap. */
 export const Read: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -95,6 +96,70 @@ export const Read: Story = {
     await expect(
       canvas.getByRole("heading", { name: "I. The River Bank", level: 2 }),
     ).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Listen from here" }),
+    ).toBeNull();
+  },
+};
+
+export const ReadLight: Story = { beforeEach: settings({ page: "day" }) };
+
+/** Shows the controls the way a keyboard does; a tap in the middle does the same. */
+async function showControls(root: HTMLElement) {
+  const canvas = within(root);
+  await userEvent.click(
+    await canvas.findByRole("button", { name: "Show controls" }),
+  );
+  return canvas;
+}
+
+/** A tap in the middle (on Dusk): the top bar and the bottom panel over the dimmed page. */
+export const Controls: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Contents" }),
+    ).toBeVisible();
+    await expect(canvas.getByRole("slider", { name: "Page" })).toBeVisible();
+    await expect(
+      canvas.getByText(/^p\. \d+ of \d+ · .* left in chapter$/),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Listen from here" }),
+    ).toBeVisible();
+  },
+};
+
+export const ControlsLight: Story = {
+  beforeEach: settings({ page: "day" }),
+  play: Controls.play,
+};
+
+/** Contents goes to another chapter. */
+export const Contents: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Contents" }));
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("button", { name: /^II\./ }));
+    await expect(
+      await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
+    ).toBeVisible();
+  },
+};
+
+/** Edge taps turn the page; the page number follows. */
+export const TurnPage: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("article", { name: "Book text" });
+    const number = () =>
+      Number(canvasElement.querySelector("[data-page-number]")?.textContent);
+    const before = number();
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(number()).toBe(before + 1));
   },
 };
 
@@ -104,8 +169,10 @@ export const Listen: Story = { args: { mode: "listen" } };
 
 /** Taps Listen; then the bar says `status`, or there's no bar. */
 async function switchToListen(root: HTMLElement, status?: string) {
-  const canvas = within(root);
-  await userEvent.click(await canvas.findByRole("button", { name: "Listen" }));
+  const canvas = await showControls(root);
+  await userEvent.click(
+    canvas.getByRole("button", { name: "Listen from here" }),
+  );
   if (status)
     await expect(await canvas.findByRole("status")).toHaveTextContent(status);
   else await expect(canvas.queryByRole("status")).toBeNull();
@@ -126,11 +193,14 @@ export const TappedParagraphWins: Story = {
   beforeEach: settings({ layout: "scroll" }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const listen = await canvas.findByRole("button", { name: "Listen" });
+    await canvas.findByRole("article", { name: "Book text" });
     const third = canvasElement.querySelector<HTMLElement>('[data-i="3"]');
     if (!third) throw new Error("block 3 isn't on the page");
+    // The tap picks the paragraph and shows the controls.
     await userEvent.click(third);
-    await userEvent.click(listen);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Listen from here" }),
+    );
     await expectPlayhead(start(3) - 1500);
   },
 };
@@ -318,9 +388,9 @@ export const ReadingKeepsListeningTime: Story = {
 export const NotSynced: Story = {
   args: { client: client({ ...book({ index: 2 }), map: null }) },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = await showControls(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: "Listen · not synced" }),
+      canvas.getByRole("button", { name: "Listen · not synced" }),
     );
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Processing hasn't matched the audio to the text yet.",

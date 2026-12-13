@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import {
+  blockAtPage,
+  bookPages,
   chapterTitle,
-  readPercent,
+  charStarts,
   savedMs,
   spineRanges,
   startIndex,
@@ -57,11 +59,32 @@ test("chapter, progress and place", () => {
   expect(through(map, 1, 99_000)).toBe(1);
   expect(through(null, 1, 15_000)).toBe(0);
   expect(chapterTitle(blocks, 2)).toBe("Two");
-  expect(readPercent(3, 4)).toBe(100);
   expect([...spineRanges(blocks)]).toEqual([
     [0, [0, 1]],
     [1, [2, 3]],
   ]);
   expect(startIndex(blocks, saved)).toBe(2);
   expect(startIndex(blocks, null)).toBe(0);
+});
+
+test("book pages are estimated from the open chapter", () => {
+  const text = (n: number, spine: number): ContentBlock => ({
+    id: `${spine}:${n}`,
+    spine,
+    kind: "paragraph",
+    text: "x".repeat(n),
+  });
+  // Chapters of 100, 300 (open, 3 pages) and 200 characters.
+  const book = [text(100, 0), text(200, 1), text(100, 1), text(200, 2)];
+  const starts = charStarts(book);
+  expect(starts).toEqual([0, 100, 300, 400, 600]);
+  const pages = bookPages(starts, 1, 2, 3);
+  expect(pages).toEqual({ before: 1, total: 6, per: 100 });
+  expect(blockAtPage(starts, 2, 3, pages, 0)).toBe(0);
+  expect(blockAtPage(starts, 2, 3, pages, 4)).toBe(3);
+  expect(blockAtPage(starts, 2, 3, pages, 5)).toBe(3);
+  // An image-only chapter still counts as pages.
+  expect(
+    charStarts([{ id: "i", spine: 0, kind: "image", text: "", href: "a.png" }]),
+  ).toEqual([0, 1000]);
 });
