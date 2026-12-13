@@ -61,3 +61,7 @@ export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
     ready: { text: "Ready", dot: "bg-success" },
     needsAttention: { text: "Needs attention", dot: "bg-destructive" },
   };
+
+/** The book's cover image at `size`, or none: draw the generated cover. */
+export const cover = (client: DataClient, b: LibraryBook, size: CoverSize) =>
+  b.cover ? client.coverUrl(b.id, b.cover, size) : undefined;

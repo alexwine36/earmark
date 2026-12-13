@@ -16,8 +16,8 @@ import type {
   LibraryBook,
   Position,
 } from "./client";
-import { statusLine } from "./client";
-import { cover, ReadListen } from "./library";
+import { cover, statusLine } from "./client";
+import { ReadListen } from "./library";
 import { formats } from "./library-state";
 
 type Loaded = {

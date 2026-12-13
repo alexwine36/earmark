@@ -8,7 +8,7 @@ import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useAppearance, useTint } from "./appearance";
-import { type DataClient, type LibraryBook, statusLine } from "./client";
+import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
 import {
   continueBook,
   coverProgress,
@@ -190,13 +190,6 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
     continueBook(books),
   );
 }
-
-/** The cover image's URL, or none for the generated cover. */
-export const cover = (
-  client: DataClient,
-  b: LibraryBook,
-  size: "grid" | "page",
-) => (b.cover ? client.coverUrl(b.id, b.cover, size) : undefined);
 
 function ReviewDot({ className }: { className?: string }) {
   return (
