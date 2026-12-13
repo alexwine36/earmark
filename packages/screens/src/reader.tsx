@@ -28,6 +28,7 @@ import {
   chapterTitle,
   charStarts,
   charsPerPage,
+  PAGE_CHARS,
 } from "./book-state";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
@@ -281,7 +282,9 @@ export function Reader(p: ReaderProps) {
 
   // A page of text at this size and font, until a full chapter is measured.
   const guess =
-    ((size.w - GAP) / (0.5 * p.fontSize)) * (size.h / (1.6 * p.fontSize));
+    size.w > GAP && size.h > 0
+      ? ((size.w - GAP) / (0.5 * p.fontSize)) * (size.h / (1.6 * p.fontSize))
+      : PAGE_CHARS;
   const book = bookPages(
     starts,
     first,
@@ -322,11 +325,14 @@ export function Reader(p: ReaderProps) {
   const swiped = useRef(false);
   const onPointerDown = (e: PointerEvent) => {
     swipe.current = { x: e.clientX, y: e.clientY };
+    // A touch that moved gets no click, so the flag is cleared here, not only by one.
+    swiped.current = false;
   };
   const onPointerUp = (e: PointerEvent) => {
     const s = swipe.current;
     swipe.current = null;
-    if (!s || layout !== "paged") return;
+    // A mouse drag selects text; only touch and pen swipe.
+    if (!s || layout !== "paged" || e.pointerType === "mouse") return;
     const dx = e.clientX - s.x;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - s.y)) {
       swiped.current = true;
@@ -451,29 +457,39 @@ export function Reader(p: ReaderProps) {
             />
           ))}
       </div>
-      {p.notice && (
-        <div className="flex flex-col items-center gap-2 px-3 pt-2">
-          {p.notice}
-        </div>
-      )}
-      {p.bar ? (
-        // The mini player carries its own progress.
-        <div className="mx-auto w-full max-w-xl px-3 pt-2 pb-3">{p.bar}</div>
-      ) : (
-        <>
-          <p
-            data-page-number
-            className="h-10 pt-1 text-center text-xs text-page-muted tabular-nums"
-          >
-            {size.w > 0 && at + 1}
-          </p>
-          <Progress
-            aria-label="Book progress"
-            value={(100 * (at + 1)) / book.total}
-            className="absolute inset-x-0 bottom-0 h-1 rounded-none"
-          />
-        </>
-      )}
+      {/* A notice never changes the page's height, which would re-lay it out: with the
+          mini player up it has a row of its own, kept while the player is; without, it
+          floats over the bottom of the page for its few seconds. */}
+      <div inert={shown} className="relative">
+        {p.bar ? (
+          // The mini player carries its own progress.
+          <div className="mx-auto w-full max-w-xl px-3 pb-3">
+            <div className="flex h-14 flex-col items-center justify-end gap-2 pb-2">
+              {p.notice}
+            </div>
+            {p.bar}
+          </div>
+        ) : (
+          <>
+            {p.notice && (
+              <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
+                {p.notice}
+              </div>
+            )}
+            <p
+              data-page-number
+              className="h-10 pt-1 text-center text-xs text-page-muted tabular-nums"
+            >
+              {size.w > 0 && at + 1}
+            </p>
+            <Progress
+              aria-label="Book progress"
+              value={(100 * (at + 1)) / book.total}
+              className="absolute inset-x-0 bottom-0 h-1 rounded-none"
+            />
+          </>
+        )}
+      </div>
 
       {shown && (
         <>
@@ -485,6 +501,9 @@ export function Reader(p: ReaderProps) {
           <div
             role="dialog"
             aria-label="Reading controls"
+            // A click on a blank part of the panel keeps focus here, so Escape still works.
+            tabIndex={-1}
+            className="outline-none"
             onKeyDown={(e) => e.key === "Escape" && hide()}
           >
             <TopBar

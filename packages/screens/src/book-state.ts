@@ -77,16 +77,14 @@ export function savedMs(
   return map ? timeOf(map, i) : (saved?.ms ?? 0);
 }
 
-/** An image counts as about a page of text. */
-const IMAGE_CHARS = 1000;
+/** About a page of text, in characters: an image counts as one. */
+export const PAGE_CHARS = 1000;
 
 /** Where each block starts, in characters into the book, plus the book's end. */
 export function charStarts(blocks: ContentBlock[]) {
   const out = [0];
   for (const [i, b] of blocks.entries())
-    out.push(
-      (out[i] ?? 0) + (b.kind === "image" ? IMAGE_CHARS : b.text.length),
-    );
+    out.push((out[i] ?? 0) + (b.kind === "image" ? PAGE_CHARS : b.text.length));
   return out;
 }
 

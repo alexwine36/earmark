@@ -321,7 +321,7 @@ function Book({
           onSettings={() => setSettingsOpen(true)}
           left={
             map
-              ? `${minutes((span[1] - timeOf(map, index)) / rate)} left in chapter`
+              ? `${minutes((span[1] - timeOf(map, index)) / (rate || 1))} left in chapter`
               : undefined
           }
           listen={

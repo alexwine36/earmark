@@ -202,7 +202,11 @@ export const TurnPage: Story = {
   },
 };
 
-/** A swipe that starts on an edge turns one page, not two (the swipe, then a tap). */
+/**
+ * Swipes turn the page from anywhere: one page for a swipe on an edge (not two, the swipe
+ * and then a tap), one for a swipe from an edge into the middle. A touch that moved gets
+ * no click, and the next tap still counts.
+ */
 export const Swipe: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -212,23 +216,44 @@ export const Swipe: Story = {
     const y = r.top + r.height / 2;
     await userEvent.pointer([
       { keys: "[TouchA>]", target: edge, coords: { x: r.right - 10, y } },
-      { pointerName: "TouchA", target: edge, coords: { x: r.left - 100, y } },
-      { keys: "[/TouchA]", target: edge, coords: { x: r.left - 100, y } },
+      { pointerName: "TouchA", target: edge, coords: { x: r.left + 10, y } },
+      { keys: "[/TouchA]", target: edge, coords: { x: r.left + 10, y } },
     ]);
     await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 1));
     await expect(pageNumber(canvasElement)).toBe(before + 1);
+
+    const middle = canvas.getByRole("article");
+    const touch = { pointerType: "touch", pointerId: 7, clientY: y };
+    fireEvent.pointerDown(edge, { ...touch, clientX: r.right - 10 });
+    fireEvent.pointerUp(middle, { ...touch, clientX: r.left - 60 });
+    await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 2));
+
+    await userEvent.click(middle);
+    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
   },
 };
 
-/** Selecting text isn't a tap: the controls stay hidden. */
+/** A mouse drag selects text: it neither turns the page nor shows the controls. */
 export const SelectText: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await laidOut(canvasElement);
+    const page = canvas.getByRole("article").parentElement;
+    const before = page?.scrollLeft;
     const text = canvasElement.querySelector<HTMLElement>('[data-i="2"]');
     if (!text) throw new Error("block 2 isn't on the page");
+    // What a drag across a line sends: pointer down and up 120 px apart, a selection,
+    // then the click.
+    const r = text.getBoundingClientRect();
+    const mouse = { pointerType: "mouse", clientY: r.top + 10 };
+    // Leftwards, which as a swipe would turn to the next page.
+    const x = r.left + r.width / 2 + 60;
+    fireEvent.pointerDown(text, { ...mouse, clientX: x });
     getSelection()?.selectAllChildren(text);
+    fireEvent.pointerUp(text, { ...mouse, clientX: x - 120 });
     fireEvent.click(text);
+    await expect(getSelection()?.isCollapsed).toBe(false);
+    await expect(page?.scrollLeft).toBe(before);
     await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
   },
 };
@@ -380,19 +405,25 @@ export const LandingUnresolved: Story = {
   },
 };
 
+/** Plays, then switches to Read with "Keep playing while I read" on. */
+async function followAlong(root: HTMLElement) {
+  const canvas = within(root);
+  const play = await canvas.findByRole("button", { name: /^(Play|Pause)$/ });
+  if (play.getAttribute("aria-label") === "Play") await userEvent.click(play);
+  await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
+  await userEvent.click(canvas.getByRole("button", { name: "Read" }));
+  await expect(
+    await canvas.findByText("Following the narrator"),
+  ).toBeInTheDocument();
+  return canvas;
+}
+
 /** "Keep playing while I read": the mini player; paging by hand stops following. */
 export const FollowAlong: Story = {
   beforeEach: settings({ follow: true }),
   args: { mode: "listen" },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const play = await canvas.findByRole("button", { name: /^(Play|Pause)$/ });
-    if (play.getAttribute("aria-label") === "Play") await userEvent.click(play);
-    await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
-    await userEvent.click(canvas.getByRole("button", { name: "Read" }));
-    await expect(
-      await canvas.findByText("Following the narrator"),
-    ).toBeInTheDocument();
+    const canvas = await followAlong(canvasElement);
     // The mini player replaces the page number and the page's progress bar, and sits
     // under the text rather than over it.
     await expect(canvas.queryByRole("progressbar")).toBeNull();
@@ -410,6 +441,50 @@ export const FollowAlong: Story = {
     await expect(
       canvas.queryByRole("button", { name: /Back to narrator/ }),
     ).toBeNull();
+  },
+};
+
+/**
+ * Paragraphs that run across page breaks: "Back to narrator" appearing after a turn by
+ * hand doesn't change the page's height, so the page stays where it was turned to.
+ */
+export const FollowAlongPageHolds: Story = {
+  beforeEach: settings({ follow: true }),
+  args: {
+    mode: "listen",
+    client: client({
+      ...book({ index: 2 }),
+      content: mockBook.content.map((b) =>
+        b.kind === "paragraph"
+          ? { ...b, text: Array(10).fill(b.text).join(" ") }
+          : b,
+      ),
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    const page = canvas.getByRole("article").parentElement;
+    if (!page) throw new Error("no page");
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    const turned = page.scrollLeft;
+    await canvas.findByRole("button", { name: /Back to narrator/ });
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(page.scrollLeft).toBe(turned);
+  },
+};
+
+/** With the controls open, the mini player behind them is out of reach too. */
+export const ControlsOverMiniPlayer: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Show controls" }),
+    );
+    await expect(
+      canvas.getByText("Following the narrator").closest("[inert]"),
+    ).not.toBeNull();
   },
 };
 
