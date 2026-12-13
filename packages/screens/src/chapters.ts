@@ -9,7 +9,7 @@ import { chapterSpan } from "./sync";
 type Chapter = {
   spine: number;
   title: string;
-  /** Its blocks' most common sync state; none without a map. */
+  /** Its blocks' most common sync state, the weaker on a tie; none without a map. */
   state?: State;
 };
 
@@ -20,8 +20,9 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
     if (map) {
       const count = { anchored: 0, guessed: 0, unresolved: 0 };
       for (const b of map.blocks.slice(lo, hi + 1)) count[b.state]++;
+      // A tie goes to the weaker state (keys run strongest first), and no blocks to unresolved.
       state = (Object.keys(count) as State[]).reduce((a, b) =>
-        count[b] > count[a] ? b : a,
+        count[b] >= count[a] ? b : a,
       );
     }
     return {

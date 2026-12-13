@@ -122,7 +122,9 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
           </select>
         </label>
       </div>
-      {size === "list" ? (
+      {filter && shown.length === 0 ? (
+        <p className="mt-6 text-muted-foreground">{FILTERS[filter].empty}</p>
+      ) : size === "list" ? (
         <ul aria-label="Library" className="-mx-5 mt-2">
           {shown.map((book) => (
             <BookRow

@@ -80,6 +80,10 @@ export const NothingOpened: Story = {
     const canvas = within(canvasElement);
     await canvas.findByText("5 books");
     await expect(canvas.queryByRole("region", { name: "Continue" })).toBeNull();
+    await userEvent.click(canvas.getByRole("radio", { name: "Reading" }));
+    await expect(
+      canvas.getByText("You aren't partway through any book."),
+    ).toBeInTheDocument();
   },
 };
 

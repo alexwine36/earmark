@@ -36,6 +36,7 @@ const meta = {
     ),
     bookId: "willows",
     onOpen: fn(),
+    onBook: fn(),
     onBack: fn(),
   },
 } satisfies Meta<typeof BookPage>;
@@ -51,7 +52,7 @@ export const WithCover: Story = {
       await canvas.findByText(/^I\. The River Bank · .* left in the chapter$/),
     ).toBeInTheDocument();
     await expect(
-      canvas.getByText("Synced through chapter 3 of 3"),
+      canvas.getByText("Synced through chapter 2 of 3"),
     ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("listen");
@@ -90,7 +91,7 @@ export const NeedsReviewPairing: Story = {
   args: {
     client: {
       ...mockClient(undefined, as(dracula, false)),
-      review: fn(async () => {}),
+      review: fn(async (id: string) => id),
     },
     bookId: "dracula",
   },
@@ -124,7 +125,7 @@ export const NeedsReviewDuplicates: Story = {
   args: {
     client: {
       ...mockClient(undefined, as({ ...mockDuplicates, audioMs: [] }, false)),
-      review: fn(async () => {}),
+      review: fn(async (id: string) => id),
     },
     bookId: "emma",
   },
@@ -151,20 +152,80 @@ export const NeedsReviewDuplicates: Story = {
   },
 };
 
-/** The server refused (the library changed since): say so, and show the book as it is now. */
+/**
+ * The server refused: another device confirmed it meanwhile. The page shows the book as it
+ * is now (no longer needing review) and still says why the tap did nothing.
+ */
 export const NeedsReviewConflict: Story = {
-  args: {
-    client: {
-      ...mockClient(undefined, as(dracula, false)),
-      review: () => Promise.reject(new Error("the server answered 409")),
-    },
-    bookId: "dracula",
-  },
+  args: (() => {
+    const base = mockClient(undefined, as(dracula, false));
+    let refused = false;
+    return {
+      client: {
+        ...base,
+        getBook: async (id: string) => {
+          const b = await base.getBook(id);
+          return refused
+            ? { ...b, match: { ...b.match, state: "confident" as const } }
+            : b;
+        },
+        review: async () => {
+          refused = true;
+          throw new Error("the server answered 409");
+        },
+      },
+      bookId: "dracula",
+    };
+  })(),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
       await canvas.findByRole("button", { name: "Looks right" }),
     );
     await expect(await canvas.findByRole("alert")).toHaveTextContent("409");
+    await expect(
+      canvas.queryByRole("region", { name: "Needs review" }),
+    ).toBeNull();
+  },
+};
+
+/** Paired from the newer book: the pair keeps the other's id, so the page moves there. */
+export const PairedIntoAnotherBook: Story = {
+  args: {
+    client: {
+      ...mockClient(undefined, as({ ...mockDuplicates, audioMs: [] }, false)),
+      review: fn(async () => "persuasion"),
+    },
+    bookId: "emma",
+  },
+  play: async ({ args, canvasElement }) => {
+    const panel = within(
+      await within(canvasElement).findByRole("region", {
+        name: "Needs review",
+      }),
+    );
+    await userEvent.selectOptions(
+      await panel.findByRole("combobox", { name: "Pair with" }),
+      "Persuasion · Jane Austen",
+    );
+    await userEvent.click(panel.getByRole("button", { name: "Pair" }));
+    await expect(args.onBook).toHaveBeenCalledWith("persuasion");
+  },
+};
+
+/** An EPUB the server can't read (DRM, damaged): the rest of the page still works. */
+export const UnreadableEbook: Story = {
+  args: {
+    client: {
+      ...mockClient(undefined, as({})),
+      getContent: () => Promise.reject(new Error("the server answered 500")),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: "Listen" }),
+    ).toBeEnabled();
+    await expect(canvas.queryByRole("alert")).toBeNull();
   },
 };

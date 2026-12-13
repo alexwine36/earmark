@@ -3,7 +3,7 @@ import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
 import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTint } from "./appearance";
 import { startIndex } from "./book-state";
 import { chapters, positionWords, syncedThrough } from "./chapters";
@@ -31,46 +31,71 @@ export function BookPage({
   client,
   bookId,
   onOpen,
+  onBook,
   onBack,
 }: {
   client: DataClient;
   bookId: string;
   /** Opens the reader (`read`) or the player (`listen`). */
   onOpen: (mode: Mode) => void;
+  /** Shows another book's page: where this book's files went after a review. */
+  onBook: (id: string) => void;
   onBack: () => void;
 }) {
   const [data, setData] = useState<Loaded>();
   const [error, setError] = useState<string>();
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
 
+  /** Loads the book; a failure after the first load keeps what's shown and says so. */
   const load = useCallback(async () => {
-    const [book, position] = await Promise.all([
-      client.getBook(bookId),
-      client.getPosition(bookId),
-    ]);
-    // An audiobook alone has no text, so no chapters or map.
-    const text = formats(book).ebook;
-    const [blocks, map] = await Promise.all([
-      text ? client.getContent(bookId) : [],
-      text ? client.getMap(bookId) : null,
-    ]);
-    return { book, blocks, map, position };
+    try {
+      const [book, position] = await Promise.all([
+        client.getBook(bookId),
+        client.getPosition(bookId),
+      ]);
+      // An audiobook alone has no text. An unreadable EPUB (DRM, damaged) leaves the rest
+      // of the page usable: listening, review.
+      const text = formats(book).ebook;
+      const [blocks, map] = await Promise.all([
+        text ? client.getContent(bookId).catch(() => []) : [],
+        text ? client.getMap(bookId).catch(() => null) : null,
+      ]);
+      if (!live.current) return;
+      setData({ book, blocks, map, position });
+      setError(undefined);
+    } catch (e) {
+      if (live.current) setError(String(e));
+    }
   }, [client, bookId]);
 
-  const reload = useCallback(
-    () => load().then(setData, (e: unknown) => setError(String(e))),
-    [load],
-  );
-
   useEffect(() => {
-    let live = true;
-    load().then(
-      (d) => live && setData(d),
-      (e: unknown) => live && setError(String(e)),
-    );
-    return () => {
-      live = false;
-    };
+    load();
   }, [load]);
+
+  /** Takes a review action; done once the page shows the outcome. */
+  const review = async (action: ReviewAction, extra: ReviewExtra = {}) => {
+    if (!data) return;
+    const { match, id } = data.book;
+    const seen = match.sources.map((s) => s.key);
+    try {
+      const now = await client.review(id, action, { seen, ...extra });
+      if (now !== id) return onBook(now);
+    } catch (e) {
+      // A 409: the library changed since this was shown. Show it as it is now, and say so
+      // (after load(), which clears errors).
+      await load();
+      if (live.current)
+        setError(`Couldn't save that (${e}). Here's the book as it is now.`);
+      return;
+    }
+    await load();
+  };
 
   const tint = useTint(data?.book.tint);
   const back = (
@@ -84,7 +109,7 @@ export function BookPage({
     </Button>
   );
 
-  if (error || !data)
+  if (!data)
     return (
       <main className="mx-auto max-w-3xl p-2">
         {back}
@@ -131,13 +156,18 @@ export function BookPage({
       </header>
 
       <div className="space-y-8 px-5 pt-5">
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         <section aria-label="Read or listen">
           <p className="mb-2 text-sm text-muted-foreground">
             {positionWords(blocks, map, position, totalMs)}
           </p>
           <ReadListen
             read={f.ebook ? () => onOpen("read") : undefined}
-            listen={book.audioMs.length ? () => onOpen("listen") : undefined}
+            listen={f.audiobook ? () => onOpen("listen") : undefined}
           />
           {book.error && (
             <p role="alert" className="mt-3 text-sm text-destructive">
@@ -147,7 +177,7 @@ export function BookPage({
         </section>
 
         {book.match.state === "needsReview" && (
-          <ReviewPanel book={book} client={client} onDone={reload} />
+          <ReviewPanel book={book} client={client} onReview={review} />
         )}
 
         {f.ebook && f.audiobook && (
@@ -222,39 +252,28 @@ function SyncMap({ states }: { states: (State | undefined)[] }) {
   );
 }
 
+type ReviewAction = "confirm" | "split" | "choose" | "pair";
+type ReviewExtra = { key?: string; with?: string };
+
 /** "Needs review": what the scan wasn't sure of, and the four ways to settle it. */
 function ReviewPanel({
   book,
   client,
-  onDone,
+  onReview,
 }: {
   book: LibraryBook;
   client: DataClient;
-  onDone: () => void;
+  onReview: (action: ReviewAction, extra?: ReviewExtra) => Promise<void>;
 }) {
+  // Until the page shows the outcome, so a second tap can't act on what's no longer shown.
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
   const { sources, reasons } = book.match;
-  const seen = sources.map((s) => s.key);
   const inUse = sources.filter((s) => s.inUse);
-  const single = book.status === "ebookOnly" || book.status === "audiobookOnly";
+  const f = formats(book);
 
-  const act = (
-    action: "confirm" | "split" | "choose" | "pair",
-    extra: { key?: string; with?: string } = {},
-  ) => {
+  const act = (action: ReviewAction, extra?: ReviewExtra) => {
     setBusy(true);
-    setError(undefined);
-    client
-      .review(book.id, action, { seen, ...extra })
-      .catch((e: unknown) =>
-        // A 409: the library changed since this was shown. Show it as it is now.
-        setError(`Couldn't save that (${e}). Here's the book as it is now.`),
-      )
-      .finally(() => {
-        setBusy(false);
-        onDone();
-      });
+    onReview(action, extra).finally(() => setBusy(false));
   };
 
   return (
@@ -322,7 +341,7 @@ function ReviewPanel({
           );
         })}
       </ul>
-      {single && (
+      {f.ebook !== f.audiobook && (
         <PairWith
           book={book}
           client={client}
@@ -333,11 +352,6 @@ function ReviewPanel({
       <Button className="mt-4" disabled={busy} onClick={() => act("confirm")}>
         Looks right
       </Button>
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
     </section>
   );
 }
@@ -354,20 +368,25 @@ function PairWith({
   busy: boolean;
   onPair: (id: string) => void;
 }) {
-  const other = book.status === "ebookOnly" ? "audiobookOnly" : "ebookOnly";
+  // The format this book lacks: pair it with a book that has only that one.
+  const audiobook = !formats(book).audiobook;
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [pick, setPick] = useState("");
   useEffect(() => {
     let live = true;
+    const alone = (x: LibraryBook) => {
+      const g = formats(x);
+      return g.audiobook === audiobook && g.ebook !== audiobook;
+    };
     // Without the list there's nothing to pair with; the rest of the panel still works.
     client.listBooks().then(
-      (b) => live && setBooks(b.filter((x) => x.status === other)),
+      (b) => live && setBooks(b.filter(alone)),
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [client, other]);
+  }, [client, audiobook]);
   if (!books.length) return null;
   return (
     <div className="mt-3 flex items-center gap-2 text-sm">
@@ -378,9 +397,7 @@ function PairWith({
           onChange={(e) => setPick(e.target.value)}
           className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5"
         >
-          <option value="">
-            {other === "audiobookOnly" ? "an audiobook…" : "an ebook…"}
-          </option>
+          <option value="">{audiobook ? "an audiobook…" : "an ebook…"}</option>
           {books.map((b) => (
             <option key={b.id} value={b.id}>
               {b.title} · {b.author}

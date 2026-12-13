@@ -269,7 +269,7 @@ export function mockClient(
     getMap: async () => book.map,
     getPosition: async () => book.position,
     savePosition: async () => {},
-    review: async () => {},
+    review: async (id) => id,
     assetUrl: () => RIVER_SVG,
     coverUrl: () => COVER_SVG,
   };

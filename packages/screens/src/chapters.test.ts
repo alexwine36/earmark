@@ -8,8 +8,11 @@ test("each chapter takes its title and its blocks' most common sync state", () =
   expect(chapters(content, map)).toEqual([
     { spine: 0, title: "I. The River Bank", state: "anchored" },
     { spine: 1, title: "II. The Open Road", state: "guessed" },
-    { spine: 2, title: "III. The Wild Wood", state: "anchored" },
+    // Three sure blocks and three not synced: a tie counts as not synced.
+    { spine: 2, title: "III. The Wild Wood", state: "unresolved" },
   ]);
+  const empty = { blocks: [], anchors: [] };
+  expect(chapters(content.slice(0, 1), empty)[0]?.state).toBe("unresolved");
   expect(chapters(content, null).map((c) => c.state)).toEqual([
     undefined,
     undefined,

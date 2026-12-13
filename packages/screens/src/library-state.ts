@@ -24,15 +24,22 @@ export const coverProgress = (b: LibraryBook) =>
 export const FILTERS = {
   reading: {
     label: "Reading",
+    empty: "You aren't partway through any book.",
     keep: (b: LibraryBook) => b.openedAt != null && b.progress < 100,
   },
-  ebook: { label: "Ebook", keep: (b: LibraryBook) => formats(b).ebook },
+  ebook: {
+    label: "Ebook",
+    empty: "No ebooks.",
+    keep: (b: LibraryBook) => formats(b).ebook,
+  },
   audiobook: {
     label: "Audiobook",
+    empty: "No audiobooks.",
     keep: (b: LibraryBook) => formats(b).audiobook,
   },
   needsReview: {
     label: "Needs review",
+    empty: "No books need review.",
     keep: (b: LibraryBook) => b.match.state === "needsReview",
   },
 };

@@ -39,3 +39,10 @@ test("httpClient posts a review action with what was shown", async () => {
     key: "/a.epub",
   });
 });
+
+test("httpClient's review answers the id of the book that holds the files now", async () => {
+  serve(Response.json("3"));
+  expect(await httpClient.review("7", "pair", { seen: [], with: "3" })).toBe(
+    "3",
+  );
+});
