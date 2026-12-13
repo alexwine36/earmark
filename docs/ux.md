@@ -57,13 +57,13 @@ Mostly nothing, on purpose. A reader cares about two things: "will it land in th
 
 - **In the reader and player:** only the width of the landing highlight and the landing bar after a switch (above). No badges on paragraphs.
 - **On book detail:** a **sync map**, one thin strip for the whole book with a segment per chapter. Moss means synced, amber means close, hatched grey means not yet. Underneath is one sentence: "Synced through chapter 9 of 24 · refining". It answers "can I switch here?" at a glance.
-- **In the library:** at the List size, one status line per book ("Ready", "Readable · sync 41%", "Needs attention").
+- **In the library:** at the List size, one status line per book ("Ready", "Readable · sync 41%", "Readable · not synced" for both formats with no sync yet, "Needs review" for an unsure match, "Needs attention"). "Imported" never shows.
 
 ## Core flows
 
 ### Library → book → read
 
-The library opens with **Continue**: the current book large, with the position in words ("Chapter 1 · about 12 min left in the chapter") and two equal buttons, **Read** and **Listen**. Picking up in either mode is the most common thing anyone does here, so it takes one tap from launch.
+The library opens with **Continue**: the current book large, with the position in words ("Chapter 1 · about 12 min left in the chapter", from the last saved position; "Author · N%" before a book has one) and two equal buttons, **Read** and **Listen**. Picking up in either mode is the most common thing anyone does here, so it takes one tap from launch.
 
 Below that is a **cover grid**, with filter chips (Reading · Ebook · Audiobook · Needs review) and a **Sort** menu (Recent · Title · Author). Settings › Appearance › Library size picks Compact, Large or List; List brings back rows. Details: "Design push decisions (2026-12-11)", Library.
 
@@ -204,7 +204,7 @@ Our own components (in `ui`, so they have no data dependencies):
 | `BookCover` | Cover image with a typographic fallback (title and author on a color derived from the title). Loading skeleton. |
 | `BookRow` | The List size row: cover with its progress bar, title and author, `StatusLine`, "on device" mark, dimmed offline state. No format icons. |
 | `ContinueCard` | The current book, position in words, Read / Listen |
-| `StatusLine` | One line of status with a dot: ready / readable · n% / processing stage / needs attention / needs review / not on device |
+| `StatusLine` | One line of status with a dot: ready / readable · n% / readable · not synced / processing stage / needs attention / needs review / not on device |
 | `SyncMap` | Strip with a segment per chapter, colored by sync state |
 | `ProcessingSteps` | The stage list, with the active stage and its percentage |
 | `BookIssue` | Error or notice block: title, plain explanation, actions, "Details" disclosure |
@@ -268,7 +268,9 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 - **Progress** is a 4 px bar along the cover's bottom edge, inside the cover, with no extra spacing (5 px at Large size). There's no bar before you start, and a full one once you finish.
 - **List size** rows carry the same cover-edge progress bar, beside the title, author and status line. They have no format icons.
 
-**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the "needs review" panel (when there is one), the sync map, then chapters. The cover carries the same progress bar. On a book with one format, the missing one is a quiet line ("No audiobook"), not a faded button.
+**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the "needs review" panel (when there is one), the sync map, then chapters. The cover carries the same progress bar. On a book with one format, the missing one is a quiet "No ebook" or "No audiobook" in place of its button, not a faded button. In the player, an audiobook-only book has no Read button.
+- **Chapter names** are the same on the book page and in the reader's Contents. Front matter is dropped by its heading (cover, title page, copyright, contents, dedication, praise…, also by…, about the author). An untitled file continues the chapter before it. "Chapter N" appears only in a book without headings.
+- **The needs-review panel** shows each copy's path from the folder the copies share, not the full server path.
 
 **Appearance settings** (Settings › Appearance). These are the only app settings; everything else is one fixed design. Reading settings live in the reader's Aa sheet (below).
 
