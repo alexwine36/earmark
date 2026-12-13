@@ -186,7 +186,8 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
   );
 }
 
-function ReviewDot({ className }: { className?: string }) {
+/** The amber "needs review" dot. */
+export function ReviewDot({ className }: { className?: string }) {
   return (
     <span
       aria-hidden

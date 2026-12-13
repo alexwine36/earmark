@@ -16,7 +16,7 @@ import type {
   Position,
 } from "./client";
 import { cover } from "./client";
-import { BookStatus, ReadListen } from "./library";
+import { BookStatus, ReadListen, ReviewDot } from "./library";
 import { coverProgress, formats } from "./library-state";
 
 type Loaded = {
@@ -263,7 +263,7 @@ function ReviewPanel({
       className="rounded-lg border border-warning/50 bg-warning/10 p-4"
     >
       <h2 id="needs-review" className="flex items-center gap-2 font-semibold">
-        <span aria-hidden className="size-2 rounded-full bg-warning" />
+        <ReviewDot />
         Needs review
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
