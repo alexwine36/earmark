@@ -2,7 +2,7 @@
 //! the reading position.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     sync::{Arc, Mutex},
@@ -34,6 +34,8 @@ pub struct Content {
     json: Bytes,
     /// Hash of the block ids in order, to check a map belongs to this text.
     ids: u64,
+    /// Each block id's index in reading order, and the count.
+    order: HashMap<String, usize>,
     /// Every image block's href: the only files `asset` serves.
     images: HashSet<String>,
     archive: Mutex<text::Archive>,
@@ -55,6 +57,11 @@ impl Content {
             archive: Mutex::new(text::Archive::open(path)?),
             etag: etag_of((&epub, modified)),
             ids: ids_hash(blocks.iter().map(|b| b.id.as_str())),
+            order: blocks
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (b.id.clone(), i))
+                .collect(),
             json: serde_json::to_vec(&blocks)?.into(),
             images,
             epub,
@@ -233,7 +240,14 @@ pub async fn save_position(
     UrlPath(id): UrlPath<db::BookId>,
     Json(p): Json<Position>,
 ) -> Result<StatusCode, ApiError> {
-    if db::save_position(&s.db(), id, &p).map_err(internal)? {
+    // How far through the text, for the library's progress when there's no audio to time
+    // it. A book without a readable EPUB just has none.
+    let text_pct = content_of(&s, id).await.ok().and_then(|c| {
+        let i = *c.order.get(&p.block_id)?;
+        let last = c.order.len().saturating_sub(1).max(1);
+        u8::try_from(i * 100 / last).ok()
+    });
+    if db::save_position(&s.db(), id, &p, text_pct).map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())

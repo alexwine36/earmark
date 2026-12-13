@@ -221,13 +221,14 @@ fn conflict(why: &str) -> ApiError {
 /// which replace older ones about the same copies, and the library is matched again. All
 /// under the `items` lock, after checking that the match is still the one the client
 /// showed (`Review::seen`), so a scan in between can't turn the user's answer into one
-/// about copies they never saw.
+/// about copies they never saw. Answers the id of the book that now holds this one's
+/// files: merging keeps the lower of two ids, so it may not be `id`.
 async fn review(
     s: Shared,
     id: db::BookId,
     r: Review,
     decide: impl FnOnce(&Shared, &Match, &Review) -> Result<Vec<Decision>, ApiError> + Send + 'static,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<String>, ApiError> {
     tokio::task::spawn_blocking(move || {
         let items = s.items();
         let m = match_of(&s, id)?;
@@ -237,6 +238,14 @@ async fn review(
             ));
         }
         let new = decide(&s, &m, &r)?;
+        // The copy that stays with this book: what's kept, else the copy in use (for a
+        // pairing, this book's only one).
+        let stays = match new.first() {
+            Some(Decision::Split { a, .. }) => Some(a),
+            Some(Decision::Keep { keep, .. }) => Some(keep),
+            _ => m.sources.iter().find(|x| x.in_use).map(|x| &x.key),
+        }
+        .cloned();
         let mut decisions = db::decisions(&s.db()).map_err(internal)?;
         decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
         decisions.extend(new);
@@ -245,8 +254,12 @@ async fn review(
         drop(items);
         // A pairing or split can change where a book's cover comes from. In the background:
         // the scan may be rendering the whole library.
+        let now = match stays {
+            Some(k) => db::book_with_key(&s.db(), &k).map_err(internal)?,
+            None => None,
+        };
         std::thread::spawn(move || covers::update(&s));
-        Ok(StatusCode::NO_CONTENT)
+        Ok(Json(now.unwrap_or(id).to_string()))
     })
     .await
     .map_err(internal)?
@@ -263,7 +276,7 @@ pub async fn confirm(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<String>, ApiError> {
     review(s, id, r, |_, m, _| Ok(Decision::confirm(m))).await
 }
 
@@ -272,7 +285,7 @@ pub async fn split(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<String>, ApiError> {
     review(s, id, r, |_, m, r| {
         let d = Decision::split(m, key(r)?)
             .ok_or_else(|| conflict("that copy isn't part of this book, or is all of it"))?;
@@ -286,7 +299,7 @@ pub async fn choose(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<String>, ApiError> {
     review(s, id, r, |_, m, r| {
         let d = Decision::choose(m, key(r)?)
             .ok_or_else(|| conflict("that copy isn't one of several of this book"))?;
@@ -300,7 +313,7 @@ pub async fn pair(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<String>, ApiError> {
     review(s, id, r, |s, m, r| {
         let with = r
             .with
