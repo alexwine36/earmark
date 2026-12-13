@@ -199,6 +199,8 @@ async fn cache_control(req: Request, next: Next) -> Response {
 async fn health(State(s): State<Shared>) -> Json<Health> {
     Json(Health {
         ok: true,
+        // The image's version when built as one (Dockerfile), else this crate's.
+        version: var("EARMARK_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
         scan: s.scan.lock().expect("scan lock poisoned").clone(),
     })
 }

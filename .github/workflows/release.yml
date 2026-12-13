@@ -1,0 +1,78 @@
+# monochange keeps one release PR open on main, committed through the monochange GitHub App
+# (so its CI runs). Merging it tags each released package (server/vX.Y.Z, web/vX.Y.Z, and
+# vX.Y.Z for the image), creates their GitHub releases and publishes the image.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # On the job, so the image build doesn't hold it. A run this replaces loses nothing: every
+    # run finishes the newest release it finds (tags, GitHub releases, image).
+    concurrency: release
+    permissions:
+      contents: write # the tags and the GitHub releases
+      pull-requests: read
+      id-token: write # signs in to the monochange App; no secret or PAT
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      sha: ${{ steps.tag.outputs.record }}
+    env:
+      MONOCHANGE_RELEASE_BACKEND: hosted
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # The binary package too: the CLI pulls it as ^0.26.0.
+      - run: npm install --global @monochange/cli@0.26.0 @monochange/cli-linux-x64-gnu@0.26.0
+      - run: git fetch --force --tags origin
+      # The newest release record in main's history (a merged release PR's, squashed or not).
+      # tag-release is a no-op once it's tagged.
+      - name: Tag the latest release
+        id: tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! record=$(monochange step release-record --from HEAD --sha 2> record.err); then
+            grep -q "no monochange release record found" record.err && exit 0 # none yet
+            cat record.err
+            exit 1
+          fi
+          echo "record=$record" >> "$GITHUB_OUTPUT"
+          monochange step tag-release --from "$record" --format json > tag.json
+          jq -c '{status, tags}' tag.json
+          version=$(jq -r '.tags.earmark // "" | ltrimstr("v")' tag.json)
+          # The image, when the release has one that isn't on GHCR yet (also after a failed build).
+          if [ -n "$version" ] && ! docker manifest inspect "ghcr.io/alexwine36/earmark:$version" > /dev/null 2>&1; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      # Create-or-update, so a rerun after a failure finishes them.
+      - name: Create the GitHub releases
+        if: steps.tag.outputs.record
+        run: monochange step publish-release --from-ref "${{ steps.tag.outputs.record }}"
+      # prepare-release fails with no changesets, e.g. after a release or a docs-only merge.
+      - name: Open or update the release PR
+        if: hashFiles('.changeset/*.md') != ''
+        run: |
+          monochange step prepare-release --format markdown
+          monochange step commit-release --format markdown
+          monochange step open-release-request --format markdown
+
+  # The tags are pushed with GITHUB_TOKEN, which starts no workflow: build the image from here.
+  image:
+    needs: release
+    if: needs.release.outputs.version != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+      sha: ${{ needs.release.outputs.sha }}

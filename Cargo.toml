@@ -2,9 +2,9 @@
 resolver = "3"
 members = ["crates/*", "apps/server"]
 
+# monochange writes the last released crate's version here; no crate inherits it.
 [workspace.package]
 edition = "2024"
-version = "0.1.0"
 publish = false
 license = "AGPL-3.0-or-later"
 

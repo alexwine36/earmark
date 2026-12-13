@@ -1,5 +1,6 @@
 import { SettingsScreen } from "@repo/screens/settings";
 import { createFileRoute } from "@tanstack/react-router";
+import { httpClient } from "../api";
 
 export const Route = createFileRoute("/settings")({
   component: Settings,
@@ -7,5 +8,7 @@ export const Route = createFileRoute("/settings")({
 
 function Settings() {
   const navigate = Route.useNavigate();
-  return <SettingsScreen onBack={() => navigate({ to: "/" })} />;
+  return (
+    <SettingsScreen client={httpClient} onBack={() => navigate({ to: "/" })} />
+  );
 }

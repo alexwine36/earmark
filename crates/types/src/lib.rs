@@ -222,6 +222,8 @@ pub enum BlockKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Health {
     pub ok: bool,
+    /// Earmark's version: the image's when it runs in one.
+    pub version: String,
     pub scan: ScanStatus,
 }
 

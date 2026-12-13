@@ -216,7 +216,7 @@ export function mockClient(
 ): DataClient {
   return {
     listBooks: async () => books,
-    health: async () => ({ ok: true, scan }),
+    health: async () => ({ ok: true, version: "0.1.0", scan }),
     getBook: async () => book.detail,
     getContent: async () => book.content,
     getMap: async () => book.map,

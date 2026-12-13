@@ -29,8 +29,9 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
-      # The Storybook stories run in headless Chromium.
-      - run: bunx playwright install --with-deps chromium
+      # The Storybook stories run in headless Chromium. No --with-deps: the runner image
+      # ships Chrome, so Chromium's system libraries are already there.
+      - run: bunx playwright install chromium
         working-directory: apps/storybook
       # Every check runs even after one fails, so one push shows every red area.
       - name: biome
@@ -54,7 +55,10 @@ jobs:
       # ffprobe, as the server does. See the Dockerfile.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake g++ libclang-dev ffmpeg
       # rustup installs the toolchain pinned in rust-toolchain.toml on first use.
+      # Saved from main only: each PR's whisper.cpp target dir would push main's out of the cache.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -77,7 +81,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # Saved from main only, as in the Rust job.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest

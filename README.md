@@ -29,7 +29,16 @@ Open http://localhost:3000; it proxies `/api` to the server on `PORT` (8080). `s
 
 ## Run on a NAS (Docker)
 
-One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs it. There's no registry: build on the NAS, or build on a Mac and copy the image over.
+One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs it. GitHub publishes the CPU image (amd64, AVX2) to `ghcr.io/alexwine36/earmark`:
+
+| Tag      | What it is                                                                  |
+| -------- | --------------------------------------------------------------------------- |
+| `0.1`    | the latest 0.1.x release: pin a minor version like this, it gets fixes only |
+| `0.1.0`  | exactly that release                                                        |
+| `latest` | the latest release, including the next minor version's changes              |
+| `main`   | every merge to `main`: the bleeding edge, untested by a release             |
+
+To build the image yourself (AVX-512 or Vulkan), build on the NAS, or build on a Mac and copy the image over.
 
 Build args: `AVX512=ON` adds AVX-512 kernels (Zen 4/5, the NAS's Ryzen 7 255); without it the image needs only AVX2 and runs on any recent x86 CPU. `GPU=vulkan` builds whisper.cpp with Vulkan and Mesa RADV for the Radeon iGPU.
 
@@ -57,6 +66,20 @@ docker compose logs -f
 Open `http://<nas>:8080`. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
 
 New books show up at the next scan (5 minutes by default); `curl -X POST http://<nas>:8080/api/library/scan` scans now. Nothing is authenticated yet, so keep the server on the LAN.
+
+## Releases
+
+Every crate and package has its own version, managed by [monochange](https://monochange.dev) from changesets. A change bumps its package and, through the dependency graph, the packages that use it: a `packages/ui` change bumps screens and the web app, not the server; a `crates/types` change bumps the server, not the web app. Three things get tags and GitHub releases: the **image** (`vX.Y.Z`, the root `package.json`), the **server** (`server/vX.Y.Z`) and the **web app** (`web/vX.Y.Z`). The image's version is what `/api/health` reports and Settings shows.
+
+**A changeset per PR.** A PR that changes code adds a changeset naming the packages it changed and saying what changed for someone using Earmark. Anything that goes into the image (the server, the web app, `crates/`, `packages/`, the `Dockerfile`) also names `earmark`, the image:
+
+```sh
+monochange create --package server --package earmark --type fix --reason "Scans no longer skip M4B files with uppercase extensions"
+```
+
+`--type feat` for a feature, `breaking` for a change that breaks something. While on 0.x, `feat` and `breaking` bump the minor version and `fix` the patch. CI's "Changeset" check fails a PR whose changesets don't cover every package it changed, and says which ones are missing. A `none` entry covers a package without releasing it: `server: fix` with `earmark: none` releases the server but not the image, for a change that doesn't reach the image's users. A PR that changes code but nothing anyone would notice in a release (CI, tooling, a refactor, tests) gets the `no-changeset-required` label instead. Docs, Markdown, `LICENSE`, `.github/` and Storybook need neither. A lockfile-only PR (`Cargo.lock`, `bun.lock`) needs one of the two: a changeset if the update ships in a release, else the label.
+
+**How a release happens.** On each merge, monochange's GitHub App updates one release PR, `chore(release): prepare release`, which bumps the versions and writes the changelogs (`CHANGELOG.md` for the image, `apps/server/CHANGELOG.md`, `apps/web/CHANGELOG.md`). Merging it tags each released package, creates their GitHub releases and, when the image is among them, publishes its `X.Y.Z`, `X.Y` and `latest` tags.
 
 ## Quality gates
 
