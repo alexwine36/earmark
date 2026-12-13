@@ -399,7 +399,9 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover_sig, tint
+  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover_sig, tint,
+  (SELECT mode FROM positions WHERE book_id = books.id) AS position_mode,
+  (SELECT updated_at FROM positions WHERE book_id = books.id) AS opened_at
 FROM books";
 
 /// Nullable stored JSON.
@@ -433,6 +435,10 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         (_, _, Some(Process::Failed)) => LibraryStatus::NeedsAttention,
     };
     let tint: Option<Tint> = json_opt(r, 12)?;
+    let mode = r
+        .get::<_, Option<String>>(13)?
+        .map(|m| mode_from(&m).ok_or(rusqlite::Error::InvalidColumnType(13, m, Type::Text)))
+        .transpose()?;
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
@@ -446,6 +452,8 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
             .and(r.get::<_, Option<String>>(11)?)
             .map(|sig| crate::covers::version(&sig)),
         tint,
+        mode,
+        opened_at: r.get(14)?,
     })
 }
 
@@ -1188,6 +1196,38 @@ mod tests {
         assert_eq!(
             position(&conn, id).unwrap(),
             Some(Some(at("b9", Mode::Listen, 2)))
+        );
+    }
+
+    #[test]
+    fn library_books_carry_the_last_mode_and_when_they_were_opened() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("a", &["/a.epub"], &[]),
+                test_book("b", &["/b.epub"], &[]),
+            ],
+        )
+        .unwrap();
+        let p = Position {
+            block_id: "b1".into(),
+            ms: 5,
+            mode: Mode::Listen,
+            updated_at: 42,
+        };
+        save_position(&conn, id_of(&conn, "/b.epub"), &p).unwrap();
+        let opened: Vec<_> = library(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.title, b.mode, b.opened_at))
+            .collect();
+        assert_eq!(
+            opened,
+            [
+                ("A".into(), None, None),
+                ("B".into(), Some(Mode::Listen), Some(42))
+            ]
         );
     }
 
