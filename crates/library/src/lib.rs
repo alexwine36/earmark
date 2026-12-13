@@ -156,7 +156,8 @@ fn file_name(path: &str) -> &str {
 }
 
 /// The copies among `files` (any order), without metadata: each EPUB and M4B is one, and
-/// a folder's other audio files are one together (a book in parts, or a lone MP3).
+/// a folder's other audio files are one together (a book in parts, or a lone MP3), and so
+/// are its disc folders' (`CD1`, `CD2`) when it has none of its own.
 ///
 /// shortcut: two single-file MP3 books loose in one folder become one book in parts;
 /// give each its own folder, or make them M4Bs.
@@ -184,7 +185,29 @@ pub fn items(files: Vec<File>) -> Vec<Item> {
             _ => {}
         }
     }
-    for (dir, mut files) in folders {
+    // A folder with no audio of its own whose audio folders are all discs (`CD1`, `Disc 2`)
+    // is one book, keyed by that folder.
+    let mut all_discs: HashMap<&str, bool> = HashMap::new();
+    for dir in folders.keys() {
+        *all_discs.entry(parent(dir)).or_insert(true) &= is_disc(file_name(dir));
+    }
+    let keys: Vec<String> = folders
+        .keys()
+        .map(|dir| {
+            let up = parent(dir);
+            if all_discs[up] && !folders.contains_key(up) {
+                up.into()
+            } else {
+                dir.clone()
+            }
+        })
+        .collect();
+    let mut books: BTreeMap<String, Vec<File>> = BTreeMap::new();
+    for ((_, files), key) in folders.into_iter().zip(keys) {
+        books.entry(key).or_default().extend(files);
+    }
+    for (dir, mut files) in books {
+        // Full paths, so discs play in order too.
         audio::sort_numeric(&mut files);
         items.push(Item {
             key: dir,
@@ -195,6 +218,17 @@ pub fn items(files: Vec<File>) -> Vec<Item> {
     }
     items.sort_by(|a, b| a.key.cmp(&b.key));
     items
+}
+
+/// Whether a folder's name is a disc's: `CD1`, `Disc 2`, `disk_03`, `Part-1`.
+fn is_disc(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["cd", "disc", "disk", "part"].iter().any(|p| {
+        name.strip_prefix(p).is_some_and(|n| {
+            let n = n.trim_start_matches([' ', '_', '-', '.']);
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+        })
+    })
 }
 
 /// Something the user decided about the library; the matcher never overrides it.
