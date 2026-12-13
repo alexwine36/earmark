@@ -23,6 +23,8 @@ const mockBooks: LibraryBook[] = [
     sync: 98,
     chapters: [a, a, a, a, a, a, a, a, a, a, a, g],
     match: sure,
+    cover: "1",
+    tint: { hue: 140, chroma: 0.08 },
   },
   {
     id: "middlemarch",
@@ -33,6 +35,8 @@ const mockBooks: LibraryBook[] = [
     sync: 41,
     chapters: [a, a, a, a, g, u, u, u, u, u, u, u],
     match: sure,
+    cover: "1",
+    tint: { hue: 140, chroma: 0.08 },
   },
   {
     id: "frankenstein",
@@ -163,6 +167,11 @@ const RIVER_SVG = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 160"><path d="M0 110 C80 80 150 140 300 100" stroke="currentColor" fill="none" stroke-width="3"/><path d="M0 130 C90 100 160 160 300 125" stroke="currentColor" fill="none" stroke-width="2"/></svg>',
 )}`;
 
+/** A 2:3 cover in green (hue 140), standing in for a cover image. */
+const COVER_SVG = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="200" height="300" fill="oklch(0.45 0.08 140)"/><path d="M0 220 C60 190 120 250 200 210" stroke="oklch(0.85 0.05 140)" fill="none" stroke-width="4"/></svg>',
+)}`;
+
 /** Silent 8 kHz mono WAV of `ms`, so stories exercise a real <audio> element. */
 function silence(ms: number) {
   const n = Math.round(ms * 8);
@@ -215,5 +224,6 @@ export function mockClient(
     savePosition: async () => {},
     review: async () => {},
     assetUrl: () => RIVER_SVG,
+    coverUrl: () => COVER_SVG,
   };
 }

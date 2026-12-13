@@ -1,6 +1,9 @@
 // Settings › Appearance (docs/ux.md, "Design push decisions"): kept on this device.
+import type { Tint } from "@repo/bindings";
 import type { CSSProperties } from "react";
 import { useStored } from "./stored";
+
+export type { Tint };
 
 export type Appearance = {
   theme: "dark" | "light" | "system";
@@ -51,11 +54,6 @@ export function useAppearance() {
   return useStored(APPEARANCE_KEY, defaults);
 }
 
-// shortcut: typed here from the tint contract until B adds `tint` to LibraryBook / BookDetail
-// in @repo/bindings; then import it from there.
-/** The cover's dominant colour in OKLCH: hue in degrees, chroma 0–0.4 (specta's shape). */
-export type Tint = { hue: number | null; chroma: number | null };
-
 /**
  * The style for a container with class `tint`: the cover's hue, or none (the neutral
  * fallback) for no cover, a near-grey cover, or "Tint from cover" off.
@@ -64,7 +62,7 @@ export function tintStyle(
   tint: Tint | null | undefined,
   on: boolean,
 ): CSSProperties | undefined {
-  if (!on || tint?.hue == null || (tint.chroma ?? 0) < 0.02) return undefined;
+  if (!on || !tint || tint.chroma < 0.02) return undefined;
   return { "--tint-h": tint.hue, "--tint-c": 1 } as CSSProperties;
 }
 

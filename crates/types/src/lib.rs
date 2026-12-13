@@ -111,6 +111,36 @@ pub struct LibraryBook {
     pub chapters: Vec<State>,
     #[serde(rename = "match")]
     pub matched: Match,
+    /// The cover's version, `null` when the files have none (draw the generated cover).
+    /// `/api/books/{id}/cover/{size}?v={cover}` serves it.
+    pub cover: Option<String>,
+    /// The cover's dominant colour; `null` with no cover.
+    pub tint: Option<Tint>,
+}
+
+/// A colour in OKLCH without its lightness, which the theme sets.
+// `u32` for specta only, so the fields render `number`: it writes floats as
+// `number | null`, for NaN, which a tint never is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+pub struct Tint {
+    /// Degrees, 0–360.
+    #[specta(type = u32)]
+    pub hue: f32,
+    /// 0–0.4; below about 0.02 the cover is grey.
+    #[specta(type = u32)]
+    pub chroma: f32,
+}
+
+/// The sizes a cover is served in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CoverSize {
+    /// The library.
+    Grid,
+    /// The book page.
+    Page,
+    /// The player.
+    Player,
 }
 
 /// The block ↔ time map a book's processing produces, as stored and served.
@@ -245,6 +275,7 @@ mod tests {
     fn export_typescript_bindings() {
         let types = specta::Types::default()
             .register::<LibraryBook>()
+            .register::<CoverSize>()
             .register::<BookDetail>()
             .register::<BlockMap>()
             .register::<ContentBlock>()
@@ -281,10 +312,15 @@ mod tests {
                     in_use: true,
                 }],
             },
+            cover: Some("v1".into()),
+            tint: Some(Tint {
+                hue: 29.5,
+                chroma: 0.25,
+            }),
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]}}"#
+            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25}}"#
         );
     }
 }

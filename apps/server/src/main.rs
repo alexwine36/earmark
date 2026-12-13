@@ -1,12 +1,14 @@
 //! Earmark server: scans the library folders, processes books with its worker,
 //! and serves both over HTTP.
 
+mod covers;
 mod db;
 mod reader;
 mod scan;
 mod worker;
 
 use std::{
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     str::FromStr,
     sync::{Arc, Mutex, MutexGuard},
@@ -17,12 +19,12 @@ use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     extract::{Path as UrlPath, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::{any, get, post},
 };
-use library::Item;
+use library::{Book, Item};
 use rusqlite::Connection;
 use tokio::sync::Notify;
 use tower_http::services::{ServeDir, ServeFile};
@@ -96,17 +98,35 @@ struct AppState {
     /// shortcut: only the last book opened is kept parsed (one user reads one book at a
     /// time); keep a few once several readers share a server.
     content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
+    /// `DATA_DIR/covers`: the covers' resized images, one folder per book.
+    covers: PathBuf,
+    /// Held while covers are updated, so a review's update and the scan's don't overlap.
+    covering: Mutex<()>,
+    /// The books as last matched, with their ids: what `covers::update` looks at.
+    matched: Mutex<Arc<Vec<(db::BookId, Book)>>>,
 }
 
 impl AppState {
-    fn new(db: Connection) -> Arc<Self> {
+    fn new(db: Connection, covers: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             db: Mutex::new(db),
             scan: Mutex::default(),
             items: Mutex::default(),
             trigger: Notify::new(),
             content: tokio::sync::Mutex::default(),
+            covers,
+            covering: Mutex::default(),
+            matched: Mutex::default(),
         })
+    }
+
+    fn matched(&self) -> Arc<Vec<(db::BookId, Book)>> {
+        self.matched.lock().expect("matched lock poisoned").clone()
+    }
+
+    fn set_matched(&self, ids: Vec<db::BookId>, books: Vec<Book>) {
+        *self.matched.lock().expect("matched lock poisoned") =
+            Arc::new(ids.into_iter().zip(books).collect());
     }
 
     fn items(&self) -> MutexGuard<'_, Option<Vec<Item>>> {
@@ -136,6 +156,7 @@ fn router(state: Shared) -> Router {
         .route("/api/books/{id}/content", get(reader::content))
         .route("/api/books/{id}/assets/{*href}", get(reader::asset))
         .route("/api/books/{id}/audio/{n}", get(reader::audio))
+        .route("/api/books/{id}/cover/{size}", get(covers::cover))
         .route(
             "/api/books/{id}/position",
             get(reader::position).put(reader::save_position),
@@ -190,6 +211,37 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 
 fn not_found() -> ApiError {
     (StatusCode::NOT_FOUND, "no such book".into())
+}
+
+/// A short hex hash of `v`. Not stable across Rust releases: only for cache validators.
+pub fn hash_hex(v: impl Hash) -> String {
+    let mut h = DefaultHasher::new();
+    v.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// The response for a body tagged `etag`: 304 if the client has it already.
+pub fn tagged(
+    headers: &HeaderMap,
+    etag: &str,
+    cache: &'static str,
+    content_type: &str,
+    body: impl IntoResponse,
+) -> Result<Response, ApiError> {
+    let etag = HeaderValue::from_str(etag).map_err(internal)?;
+    let fresh = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"));
+    let tags = [
+        (header::ETAG, etag),
+        (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+    ];
+    if fresh {
+        return Ok((StatusCode::NOT_MODIFIED, tags).into_response());
+    }
+    let content_type = HeaderValue::from_str(content_type).map_err(internal)?;
+    Ok((tags, [(header::CONTENT_TYPE, content_type)], body).into_response())
 }
 
 async fn library(State(s): State<Shared>) -> Result<Json<Vec<LibraryBook>>, ApiError> {
@@ -249,7 +301,10 @@ fn main() -> Result<()> {
 async fn serve(cfg: Config) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir)
         .with_context(|| format!("creating DATA_DIR {}", cfg.data_dir.display()))?;
-    let state = AppState::new(db::open(&db_path(&cfg.data_dir)?)?);
+    let state = AppState::new(
+        db::open(&db_path(&cfg.data_dir)?)?,
+        cfg.data_dir.join("covers"),
+    );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!("listening on {}", listener.local_addr()?);
     // Engine work is blocking, so the worker runs on its own threads.
@@ -319,7 +374,7 @@ mod tests {
     async fn serves_library() {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/b/a.epub"], &[])]).unwrap();
-        let res = router(AppState::new(conn))
+        let res = router(AppState::new(conn, PathBuf::new()))
             .oneshot(Request::get("/api/library").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -333,10 +388,20 @@ mod tests {
         assert_eq!(books[0].status, LibraryStatus::EbookOnly);
     }
 
-    /// A two-chapter EPUB with a heading, a paragraph and an image.
-    fn tiny_epub(path: &Path) {
+    /// A zip of `files` (name, contents) at `path`.
+    pub fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
         use std::io::Write;
         let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, body) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    /// A two-chapter EPUB with a heading, a paragraph and an image.
+    fn tiny_epub(path: &Path) {
         let files: [(&str, &[u8]); 5] = [
             (
                 "META-INF/container.xml",
@@ -356,12 +421,7 @@ mod tests {
             ),
             ("OEBPS/img/a.png", b"PNGDATA"),
         ];
-        for (name, body) in files {
-            z.start_file(name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            z.write_all(body).unwrap();
-        }
-        z.finish().unwrap();
+        write_zip(path, &files);
     }
 
     #[tokio::test]
@@ -390,7 +450,7 @@ mod tests {
             [serde_json::to_string(&spec).unwrap()],
         )
         .unwrap();
-        let state = AppState::new(conn);
+        let state = AppState::new(conn, PathBuf::new());
         let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
@@ -533,7 +593,7 @@ mod tests {
         std::fs::write(dir.join("_shell.html"), "<html>shell</html>").unwrap();
         std::fs::write(dir.join("assets/app-abc.js"), "js").unwrap();
         let app = app(
-            AppState::new(db::open(Path::new(":memory:")).unwrap()),
+            AppState::new(db::open(Path::new(":memory:")).unwrap(), PathBuf::new()),
             &dir,
         );
         let call = |uri: &'static str| {
@@ -577,7 +637,7 @@ mod tests {
             db::test_book("hc", &["/b.epub"], &["/b.mp3"]),
         ];
         db::replace_library(&mut conn, &books).unwrap();
-        let app = router(AppState::new(conn));
+        let app = router(AppState::new(conn, PathBuf::new()));
         let call = |req: Request<Body>| {
             let app = app.clone();
             async move { app.oneshot(req).await.unwrap().status() }
@@ -600,6 +660,10 @@ mod tests {
     /// A tree laid out like Shelfmark's, with no metadata (the audio isn't real), so books
     /// are matched by their names; then the review endpoints and rescans.
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "holds `covering` to show a review doesn't wait on a cover pass"
+    )]
     async fn scans_folders_and_takes_review_decisions() {
         use types::{MatchState, Source};
         let root = std::env::temp_dir().join(format!("earmark-scan-{}", std::process::id()));
@@ -633,7 +697,10 @@ mod tests {
         std::os::unix::fs::symlink(&root, root.join("audiobooks/loop")).unwrap();
         let s = |p: &Path| p.to_str().unwrap().to_string();
 
-        let state = AppState::new(db::open(Path::new(":memory:")).unwrap());
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            root.with_extension("covers"),
+        );
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
         let app = router(state.clone());
@@ -699,10 +766,17 @@ mod tests {
         );
         assert_eq!(find(franklin).matched.state, MatchState::NeedsReview);
         let shown = serde_json::json!({ "seen": seen(franklin) });
+        // Answered while a cover pass runs: covers are updated after, in the background.
+        let pass = state.covering.lock().unwrap();
+        let answer = tokio::time::timeout(
+            Duration::from_secs(5),
+            call("POST", url(&id, "confirm"), Some(shown)),
+        );
         assert_eq!(
-            call("POST", url(&id, "confirm"), Some(shown)).await,
+            answer.await.expect("the review waited on covers"),
             StatusCode::NO_CONTENT
         );
+        drop(pass);
         assert_eq!(find(franklin).status, LibraryStatus::Queued);
 
         // Split the pairing: the ebook keeps the id.

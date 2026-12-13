@@ -17,7 +17,7 @@ use axum::{
 use library::{Decision, File, Item, Meta};
 use types::{Format, Match, Review};
 
-use crate::{ApiError, Shared, db, internal, not_found, now};
+use crate::{ApiError, Shared, covers, db, internal, not_found, now};
 
 /// NAS housekeeping folders (Synology, QNAP), skipped like hidden entries.
 const HOUSEKEEPING: [&str; 5] = [
@@ -127,15 +127,21 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<usize> {
             _ => read_meta(item),
         };
     }
-    let mut guard = state.items();
-    *guard = Some(items);
-    rematch(state, guard.as_deref())
+    let books = {
+        let mut guard = state.items();
+        *guard = Some(items);
+        rematch(state, guard.as_deref())?
+    };
+    // After matching, outside the lock: reviews don't wait on covers.
+    covers::update(state);
+    Ok(books)
 }
 
-/// Matches the scanned copies into books with the user's decisions and stores them.
-/// Decisions about copies that are gone are kept, so a share that drops out for one scan
-/// loses no review work; the matcher ignores them. Before the first scan, does nothing.
-/// Callers hold the `items` lock, which serializes the read-change-write of decisions.
+/// Matches the scanned copies into books with the user's decisions and stores them (for
+/// covers too, in `AppState::matched`); returns how many. Decisions about copies that are gone are kept, so a share
+/// that drops out for one scan loses no review work; the matcher ignores them. Before the
+/// first scan, does nothing. Callers hold the `items` lock, which serializes the
+/// read-change-write of decisions.
 fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
     let Some(items) = items else {
         return Ok(0);
@@ -145,8 +151,10 @@ fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
         (db::decisions(&db)?, db::files_in_use(&db)?)
     };
     let books = library::match_books(items, &decisions, &in_use);
-    db::replace_library(&mut state.db(), &books)?;
-    Ok(books.len())
+    let ids = db::replace_library(&mut state.db(), &books)?;
+    let n = books.len();
+    state.set_matched(ids, books);
+    Ok(n)
 }
 
 /// How long to wait before the next scan after `failures` failures in a row: the normal
@@ -234,6 +242,10 @@ async fn review(
         decisions.extend(new);
         db::save_decisions(&mut s.db(), &decisions).map_err(internal)?;
         rematch(&s, items.as_deref()).map_err(internal)?;
+        drop(items);
+        // A pairing or split can change where a book's cover comes from. In the background:
+        // the scan may be rendering the whole library.
+        std::thread::spawn(move || covers::update(&s));
         Ok(StatusCode::NO_CONTENT)
     })
     .await

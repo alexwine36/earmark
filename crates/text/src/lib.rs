@@ -1,7 +1,7 @@
 //! EPUB 2/3 → blocks (≈ one paragraph or heading each) with stable ids, plus the
 //! normalization used to match speech transcripts against them.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use scraper::{Html, Node};
 use serde::Serialize;
 use std::fmt;
@@ -134,26 +134,52 @@ pub fn read_metadata(path: &Path) -> Result<Metadata> {
     })
 }
 
+/// The bytes of the EPUB's declared cover image: the manifest item EPUB 3 marks
+/// `properties="cover-image"`, else the one EPUB 2's `<meta name="cover">` names. `None`
+/// when it declares none.
+///
+/// # Errors
+///
+/// When the file isn't an EPUB, its OPF can't be parsed, or the cover it names is missing.
+pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
+    let (mut zip, opf_path, opf) = open_opf(path)?;
+    let doc = roxmltree::Document::parse(&opf)?;
+    let epub3 = doc
+        .descendants()
+        .find(|n| {
+            n.tag_name().name() == "item"
+                && n.attribute("properties")
+                    .is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image"))
+        })
+        .and_then(|n| n.attribute("href"));
+    let epub2 = || {
+        let id = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "meta" && n.attribute("name") == Some("cover"))?
+            .attribute("content")?;
+        manifest_href(&doc, id)
+    };
+    let Some(href) = epub3.or_else(epub2) else {
+        return Ok(None);
+    };
+    read_bytes(&mut zip, &resolve_href(dir_of(&opf_path), href)).map(Some)
+}
+
 pub fn read_epub(path: &Path) -> Result<Book> {
     let (mut zip, opf_path, opf) = open_opf(path)?;
     let doc = roxmltree::Document::parse(&opf)?;
-    let opf_dir = opf_path.rsplit_once('/').map_or("", |(d, _)| d);
-    let href_of = |id: &str| {
-        doc.descendants()
-            .find(|n| n.tag_name().name() == "item" && n.attribute("id") == Some(id))
-            .and_then(|n| n.attribute("href"))
-    };
+    let opf_dir = dir_of(&opf_path);
     let spine: Vec<String> = doc
         .descendants()
         .filter(|n| n.tag_name().name() == "itemref")
-        .filter_map(|n| href_of(n.attribute("idref")?))
+        .filter_map(|n| manifest_href(&doc, n.attribute("idref")?))
         .map(|href| resolve_href(opf_dir, href))
         .collect();
     let language = language_of(&doc);
     let mut blocks = Vec::new();
     for (i, href) in spine.iter().enumerate() {
         let html = read_entry(&mut zip, href)?;
-        let dir = href.rsplit_once('/').map_or("", |(d, _)| d);
+        let dir = dir_of(href);
         blocks.extend(blocks_from_xhtml(i as u32, &html).into_iter().map(|mut b| {
             if let Kind::Image { href } = &mut b.kind {
                 // Not a file in the EPUB (data:, http:): left empty; the reader skips it.
@@ -191,23 +217,43 @@ impl Archive {
     ///
     /// When there's no such file or it can't be decompressed.
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>> {
-        let mut f = self
-            .0
-            .by_name(name)
-            .with_context(|| format!("missing {name} in EPUB"))?;
-        // Not with_capacity(f.size()): the zip's declared size isn't to be trusted.
-        let mut out = Vec::new();
-        f.read_to_end(&mut out)?;
-        Ok(out)
+        read_bytes(&mut self.0, name)
     }
 }
 
+fn read_bytes<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
+    let mut f = zip
+        .by_name(name)
+        .with_context(|| format!("missing {name} in EPUB"))?;
+    // Not with_capacity(f.size()): the zip's declared size isn't to be trusted. Capped, so a
+    // file that inflates to gigabytes fails instead of taking the server down.
+    let mut out = Vec::new();
+    f.by_ref().take(MAX_ENTRY + 1).read_to_end(&mut out)?;
+    ensure!(
+        out.len() as u64 <= MAX_ENTRY,
+        "{name} in EPUB is over {} MB",
+        MAX_ENTRY >> 20
+    );
+    Ok(out)
+}
+
+/// The most one file inside an EPUB may hold when read.
+const MAX_ENTRY: u64 = 50 << 20;
+
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
-    let mut s = String::new();
-    zip.by_name(name)
-        .with_context(|| format!("missing {name} in EPUB"))?
-        .read_to_string(&mut s)?;
-    Ok(s)
+    Ok(String::from_utf8(read_bytes(zip, name)?)?)
+}
+
+/// The href of the OPF manifest's item `id`.
+fn manifest_href<'a>(opf: &'a roxmltree::Document<'a>, id: &str) -> Option<&'a str> {
+    opf.descendants()
+        .find(|n| n.tag_name().name() == "item" && n.attribute("id") == Some(id))
+        .and_then(|n| n.attribute("href"))
+}
+
+/// The folder part of a path inside the EPUB (`OEBPS/text/a.xhtml` → `OEBPS/text`).
+fn dir_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
 /// Join an OPF-relative, percent-encoded href onto the OPF's directory.
@@ -621,8 +667,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("earmark-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tiny.epub");
-        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        let opts = zip::write::SimpleFileOptions::default();
         let files = [
             ("mimetype", "application/epub+zip"),
             (
@@ -642,11 +686,7 @@ mod tests {
                 r#"<html><body><h2>Two</h2><p>Para.</p><p><img src="../img/a.jpg"/></p></body></html>"#,
             ),
         ];
-        for (name, body) in files {
-            z.start_file(name, opts).unwrap();
-            z.write_all(body.as_bytes()).unwrap();
-        }
-        z.finish().unwrap();
+        write_zip(&path, files.map(|(n, b)| (n, b.as_bytes())));
         let book = read_epub(&path).unwrap();
         assert_eq!(
             book.spine,
@@ -684,6 +724,81 @@ mod tests {
             b"<html><body><p>One &amp; only.</p></body></html>"
         );
         assert!(zip.read("OEBPS/nope.jpg").is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn write_zip<'a>(path: &Path, files: impl IntoIterator<Item = (&'a str, &'a [u8])>) {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, body) in files {
+            z.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(body).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    #[test]
+    fn reads_the_declared_cover() {
+        let dir = std::env::temp_dir().join(format!("earmark-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // An EPUB whose OPF has `manifest` and `meta`, holding a cover and another image.
+        let epub = |name: &str, manifest: &str, meta: &str| {
+            let path = dir.join(name);
+            let opf = format!(
+                r#"<package version="3.0"><metadata>{meta}</metadata><manifest>{manifest}</manifest></package>"#
+            );
+            write_zip(
+                &path,
+                [
+                    (
+                        "META-INF/container.xml",
+                        &br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#[..],
+                    ),
+                    ("OEBPS/content.opf", opf.as_bytes()),
+                    ("OEBPS/img/cover.jpg", b"COVER"),
+                    ("OEBPS/img/other.jpg", b"OTHER"),
+                ],
+            );
+            read_cover(&path).unwrap()
+        };
+        // EPUB 3's property wins over an EPUB 2 meta naming another image.
+        let epub3 = epub(
+            "3.epub",
+            r#"<item id="o" href="img/other.jpg"/><item id="c" href="img/cover.jpg" properties="svg cover-image"/>"#,
+            r#"<meta name="cover" content="o"/>"#,
+        );
+        assert_eq!(epub3.as_deref(), Some(&b"COVER"[..]));
+        let epub2 = epub(
+            "2.epub",
+            r#"<item id="o" href="img/other.jpg"/><item id="cov" href="img/cover.jpg"/>"#,
+            r#"<meta name="cover" content="cov"/>"#,
+        );
+        assert_eq!(epub2.as_deref(), Some(&b"COVER"[..]));
+        // Images, but none declared the cover.
+        let none = epub(
+            "none.epub",
+            r#"<item id="c" href="img/cover.jpg"/>"#,
+            r#"<meta name="author" content="c"/>"#,
+        );
+        assert_eq!(none, None);
+        // A cover that inflates past the cap is an error, not a gigabyte read.
+        let big = vec![0; MAX_ENTRY as usize + 1];
+        let path = dir.join("big.epub");
+        write_zip(
+            &path,
+            [
+                (
+                    "META-INF/container.xml",
+                    &br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#[..],
+                ),
+                (
+                    "c.opf",
+                    br#"<package><manifest><item href="c.jpg" properties="cover-image"/></manifest></package>"#,
+                ),
+                ("c.jpg", &big),
+            ],
+        );
+        assert!(read_cover(&path).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 

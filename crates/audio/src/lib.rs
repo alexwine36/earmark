@@ -2,8 +2,10 @@
 
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 pub const SAMPLE_RATE: u32 = 16_000;
 
@@ -133,36 +135,104 @@ fn probe_ms(path: &Path) -> Result<u64> {
 
 /// ffprobe's output for `-show_entries <entries> -of <format>`.
 fn ffprobe(path: &Path, entries: &str, format: &str) -> Result<String> {
-    let out = Command::new("ffprobe")
-        .args(["-v", "error", "-show_entries", entries, "-of", format])
-        .arg(path)
-        .output()
-        .context("running ffprobe")?;
+    let out = output(
+        Command::new("ffprobe")
+            .args(["-v", "error", "-show_entries", entries, "-of", format])
+            .arg(path),
+        LIMIT,
+    )
+    .context("running ffprobe")?;
     if !out.status.success() {
         bail!("ffprobe failed on {}", path.display());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
-    let out = Command::new("ffmpeg")
-        .args(["-v", "error", "-nostdin", "-ss"])
-        .arg(format!("{:.3}", offset_ms as f64 / 1000.0))
-        .arg("-t")
-        .arg(format!("{:.3}", dur_ms as f64 / 1000.0))
-        .arg("-i")
-        .arg(path)
-        .args(["-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
-        .output()
-        .context("running ffmpeg")?;
+/// The index of the file's embedded artwork stream (an attached picture, as M4B and MP3
+/// carry), if it has one. Not any video stream: M4B chapter images aren't the cover.
+pub fn art_stream(path: &Path) -> Result<Option<usize>> {
+    Ok(ffprobe(
+        path,
+        "stream=index:stream_disposition=attached_pic",
+        "csv=p=0",
+    )?
+    .lines()
+    .find_map(|l| l.trim().strip_suffix(",1")?.parse().ok()))
+}
+
+/// How long one ffprobe or ffmpeg run may take: a stalled share mustn't hang the scan.
+/// Generous, as decoding a long chunk from a slow share takes a while.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// Runs `cmd` to the end, or kills it after `limit`; its output.
+fn output(cmd: &mut Command, limit: Duration) -> Result<Output> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read on threads, so a full pipe can't stall the child.
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        let mut pipe = pipe.expect("piped");
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            pipe.read_to_end(&mut v).map(|_| v)
+        })
+    };
+    let stdout = read(child.stdout.take().map(|p| Box::new(p) as _));
+    let stderr = read(child.stderr.take().map(|p| Box::new(p) as _));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed() > limit {
+            child.kill().ok();
+            child.wait().ok();
+            bail!("timed out after {}s", limit.as_secs_f32());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let join = |t: std::thread::JoinHandle<std::io::Result<Vec<u8>>>| {
+        t.join().expect("pipe reader panicked")
+    };
+    Ok(Output {
+        status,
+        stdout: join(stdout)?,
+        stderr: join(stderr)?,
+    })
+}
+
+/// Runs ffmpeg quietly (`-v error -nostdin`) with the arguments `args` adds; its output.
+/// The workspace's one ffmpeg runner: the server's cover images use it too.
+pub fn ffmpeg(args: impl FnOnce(&mut Command) -> &mut Command) -> Result<Vec<u8>> {
+    let out = output(
+        args(Command::new("ffmpeg").args(["-v", "error", "-nostdin"])),
+        LIMIT,
+    )
+    .context("running ffmpeg")?;
     if !out.status.success() {
         bail!(
-            "ffmpeg failed on {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&out.stderr)
+            "ffmpeg failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    let (samples, _) = out.stdout.as_chunks::<4>();
+    Ok(out.stdout)
+}
+
+fn decode_file(path: &Path, offset_ms: u64, dur_ms: u64) -> Result<Vec<f32>> {
+    let secs = |ms: u64| format!("{:.3}", ms as f64 / 1000.0);
+    let out = ffmpeg(|c| {
+        c.arg("-ss")
+            .arg(secs(offset_ms))
+            .arg("-t")
+            .arg(secs(dur_ms))
+            .arg("-i")
+            .arg(path)
+            .args(["-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+    })
+    .with_context(|| format!("decoding {}", path.display()))?;
+    let (samples, _) = out.as_chunks::<4>();
     Ok(samples.iter().copied().map(f32::from_le_bytes).collect())
 }
 
@@ -292,6 +362,62 @@ mod tests {
             Some("David Mitchell")
         );
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn kills_a_run_past_its_limit() {
+        let start = Instant::now();
+        let err = output(Command::new("sleep").arg("10"), Duration::from_millis(100));
+        assert!(err.unwrap_err().to_string().contains("timed out"));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let ok = output(Command::new("echo").arg("hi"), LIMIT).unwrap();
+        assert_eq!(ok.stdout, b"hi\n");
+    }
+
+    #[test]
+    fn finds_embedded_art() {
+        let dir = std::env::temp_dir().join(format!("earmark-art-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (bare, art) = (dir.join("bare.m4a"), dir.join("art.m4a"));
+        let silence = ["-f", "lavfi", "-t", "0.2", "-i", "anullsrc=r=8000:cl=mono"];
+        ffmpeg(|c| c.args(silence).arg("-y").arg(&bare)).unwrap();
+        ffmpeg(|c| {
+            c.args(silence)
+                .args(["-f", "lavfi", "-i", "color=c=blue:s=8x8", "-frames:v", "1"])
+                .args([
+                    "-map",
+                    "0",
+                    "-map",
+                    "1",
+                    "-c:v",
+                    "png",
+                    "-disposition:v",
+                    "attached_pic",
+                ])
+                .arg("-y")
+                .arg(&art)
+        })
+        .unwrap();
+        // A plain video stream, like an M4B's chapter images, isn't the cover.
+        let video = dir.join("video.mp4");
+        ffmpeg(|c| {
+            c.args([
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=8x8",
+                "-frames:v",
+                "1",
+                "-y",
+            ])
+            .arg(&video)
+        })
+        .unwrap();
+        assert_eq!(art_stream(&bare).unwrap(), None);
+        assert_eq!(art_stream(&video).unwrap(), None);
+        // The muxer puts the picture first.
+        assert_eq!(art_stream(&art).unwrap(), Some(0));
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
