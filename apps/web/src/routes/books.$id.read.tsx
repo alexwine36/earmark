@@ -2,15 +2,26 @@ import { BookScreen } from "@repo/screens/book";
 import { createFileRoute } from "@tanstack/react-router";
 import { createPlayer, httpClient } from "../api";
 
+type Search = {
+  mode?: "listen";
+  /** Opens at this block: a chapter's start. */
+  block?: string;
+  /** Opens at this audio time: an audiobook chapter's start. */
+  ms?: number;
+};
+
 export const Route = createFileRoute("/books/$id/read")({
-  validateSearch: (s: Record<string, unknown>): { mode?: "listen" } =>
-    s.mode === "listen" ? { mode: "listen" } : {},
+  validateSearch: (s: Record<string, unknown>): Search => ({
+    ...(s.mode === "listen" && { mode: "listen" }),
+    ...(typeof s.block === "string" && { block: s.block }),
+    ...(typeof s.ms === "number" && s.ms >= 0 && { ms: s.ms }),
+  }),
   component: Book,
 });
 
 function Book() {
   const { id } = Route.useParams();
-  const { mode } = Route.useSearch();
+  const { mode, block, ms } = Route.useSearch();
   const navigate = Route.useNavigate();
   return (
     <BookScreen
@@ -19,6 +30,8 @@ function Book() {
       createPlayer={createPlayer}
       bookId={id}
       mode={mode}
+      block={block}
+      ms={ms}
       onBack={() => navigate({ to: "/books/$id", params: { id } })}
     />
   );

@@ -433,6 +433,19 @@ fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>, text_pct: Opt
     }
 }
 
+/// "Forsyth, Mark" as "Mark Forsyth", so an author reads one way whichever file named them.
+/// Display only: the scan matches on what the files say.
+fn display_author(author: String) -> String {
+    match author.split_once(',') {
+        Some((last, first))
+            if !last.trim().contains(' ') && !first.contains(',') && !first.trim().is_empty() =>
+        {
+            format!("{} {}", first.trim(), last.trim())
+        }
+        _ => author,
+    }
+}
+
 fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     let (e, a): (bool, bool) = (r.get(3)?, r.get(4)?);
     let status = match (e, a, r.get::<_, Option<Process>>(5)?) {
@@ -448,7 +461,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
-        author: r.get(2)?,
+        author: display_author(r.get(2)?),
         progress: progress(
             json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(),
             r.get(9)?,
@@ -1311,6 +1324,23 @@ mod tests {
                 ("B".into(), Some(Mode::Listen), Some(43), 40)
             ]
         );
+    }
+
+    #[test]
+    fn authors_read_first_name_first() {
+        for (stored, shown) in [
+            ("Forsyth, Mark", "Mark Forsyth"),
+            ("Mark Forsyth", "Mark Forsyth"),
+            // Two authors, not a surname and a first name.
+            ("Stephen Fry, David Mitchell", "Stephen Fry, David Mitchell"),
+            (
+                "Fry, Stephen, Mitchell, David",
+                "Fry, Stephen, Mitchell, David",
+            ),
+            ("Plato,", "Plato,"),
+        ] {
+            assert_eq!(display_author(stored.into()), shown);
+        }
     }
 
     #[test]

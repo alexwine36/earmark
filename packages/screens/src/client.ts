@@ -49,13 +49,43 @@ export interface DataClient {
   coverUrl(id: string, cover: string, size: CoverSize): string;
 }
 
+/** A book with what its screens show: its text, map and position. */
+export type LoadedBook = {
+  book: BookDetail;
+  blocks: ContentBlock[];
+  map: BlockMap | null;
+  position: Position | null;
+};
+
+/**
+ * Loads a book for its page, the reader or the player. A book without an ebook has no text,
+ * so none is asked for; an unreadable EPUB (DRM, damaged) leaves the rest usable: listening,
+ * review.
+ */
+export async function loadBook(
+  client: DataClient,
+  id: string,
+): Promise<LoadedBook> {
+  const [book, position] = await Promise.all([
+    client.getBook(id),
+    client.getPosition(id),
+  ]);
+  const text = book.status !== "audiobookOnly";
+  const [blocks, map] = await Promise.all([
+    text ? client.getContent(id).catch(() => []) : [],
+    text ? client.getMap(id).catch(() => null) : null,
+  ]);
+  return { book, blocks, map, position };
+}
+
 /** The one-line status shown on a library row (ux.md), with its dot color. */
 export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
   {
     // One format is a complete book, not a book missing the other (ux.md).
     ebookOnly: { text: "Ebook", dot: "bg-success" },
     audiobookOnly: { text: "Audiobook", dot: "bg-success" },
-    imported: { text: "Imported", dot: "bg-success" },
+    // Both formats, not synced (or waiting on a review, which the row says instead).
+    imported: { text: "Readable · not synced", dot: "bg-success" },
     queued: { text: "Readable · queued for sync", dot: "bg-sync-guessed" },
     // The row appends the sync percentage: "Readable · sync 41%".
     processing: { text: "Readable · sync", dot: "bg-sync-guessed" },

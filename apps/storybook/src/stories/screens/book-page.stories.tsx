@@ -63,6 +63,71 @@ export const WithCover: Story = {
   },
 };
 
+/** Tapping a chapter opens the reader at its start. */
+export const ChapterTap: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const here = await canvas.findByRole("button", {
+      name: /I\. The River Bank/,
+    });
+    await expect(here).toHaveAttribute("aria-current", "true");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /II\. The Open Road/ }),
+    );
+    const start = mockBook.content.find((b) => b.text === "II. The Open Road");
+    await expect(args.onOpen).toHaveBeenCalledWith("read", {
+      block: start?.id,
+    });
+  },
+};
+
+const persuasion = mockBooks.find((b) => b.id === "persuasion") as LibraryBook;
+
+/**
+ * An audiobook alone: its own chapters and the place in them, Listen, and a quiet "No
+ * ebook". A chapter opens the player at its start.
+ */
+export const AudiobookOnly: Story = {
+  args: {
+    client: mockClient(undefined, {
+      detail: {
+        ...mockBook.detail,
+        ...persuasion,
+        audioMs: [3_600_000],
+        audioChapters: [
+          { title: "Chapter 1", startMs: 0 },
+          { title: "Chapter 2", startMs: 1_200_000 },
+          { title: "Chapter 3", startMs: 2_400_000 },
+        ],
+      },
+      content: [],
+      map: null,
+      position: { blockId: "", ms: 1_500_000, mode: "listen", updatedAt: 1 },
+    }),
+    bookId: "persuasion",
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Chapter 2 · about 15 min left in the chapter"),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText("No ebook")).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Read" })).toBeNull();
+    await expect(
+      canvas.getByRole("button", { name: "Chapter 2" }),
+    ).toHaveAttribute("aria-current", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "Chapter 3" }));
+    await expect(args.onOpen).toHaveBeenCalledWith("listen", {
+      ms: 2_400_000,
+    });
+  },
+};
+
+export const AudiobookOnlyDark: Story = {
+  ...AudiobookOnly,
+  globals: { theme: "dark" },
+};
+
 export const WithCoverDark: Story = { globals: { theme: "dark" } };
 
 /** No cover in the files: the generated one, on a neutral header. */
@@ -103,6 +168,10 @@ export const NeedsReviewPairing: Story = {
     );
     await expect(
       panel.getByText("titles differ: “Dracula” and “Dracula's Guest”"),
+    ).toBeInTheDocument();
+    // Paths from the library folder, not the server's whole path.
+    await expect(
+      panel.getByText("ebooks/Bram Stoker/Dracula.epub"),
     ).toBeInTheDocument();
     const seen = dracula.match.sources.map((s) => s.key);
     await userEvent.click(

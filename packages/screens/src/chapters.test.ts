@@ -1,15 +1,80 @@
 import { expect, test } from "bun:test";
-import { chapters, positionWords, syncedThrough } from "./chapters";
+import { chapterTitle, toc } from "./book-state";
+import { chapters, placeOf, placeWords, syncedThrough } from "./chapters";
+import type { BlockMap, ContentBlock } from "./client";
 import { mockBook } from "./mock-client";
 
 const { content, map } = mockBook;
 
-test("each chapter takes its title and its blocks' most common sync state", () => {
-  expect(chapters(content, map)).toEqual([
-    { spine: 0, title: "I. The River Bank", state: "anchored" },
-    { spine: 1, title: "II. The Open Road", state: "guessed" },
+/** A book of spine items: a heading's text, `null` for untitled text, `"img"` for a picture. */
+function book(...items: (string | null)[]) {
+  const blocks: ContentBlock[] = [];
+  for (const [spine, item] of items.entries()) {
+    const id = () => `${spine}:${blocks.length}`;
+    if (item === "img")
+      blocks.push({ id: id(), spine, kind: "image", href: "c.jpg", text: "" });
+    else {
+      if (item) blocks.push({ id: id(), spine, kind: "heading", text: item });
+      blocks.push({ id: id(), spine, kind: "paragraph", text: "Text." });
+    }
+  }
+  return blocks;
+}
+
+/** A map with every block anchored, a minute apart, but for blocks `unsynced`. */
+const mapOf = (blocks: ContentBlock[], unsynced: number[] = []): BlockMap => ({
+  blocks: blocks.map((b, i) =>
+    unsynced.includes(i)
+      ? { id: b.id, state: "unresolved", startMs: null }
+      : { id: b.id, state: "anchored", startMs: i * 60_000 },
+  ),
+  anchors: [],
+});
+
+// Cover, title page, Contents, Introduction and its second file, Chapter 1, About the author
+// and a page after it.
+const headed = book(
+  "img",
+  null,
+  "Contents",
+  "Introduction",
+  null,
+  "CHAPTER 1",
+  "About the Author",
+  null,
+);
+
+test("chapters are the headed items; front matter is left out", () => {
+  expect(toc(headed)).toEqual([
+    // Introduction runs on through its untitled second file (blocks 6 and 7).
+    { title: "Introduction", first: 4, last: 6 },
+    { title: "CHAPTER 1", first: 7, last: 8 },
+  ]);
+  // The untitled file takes the chapter's name, not a number of its own.
+  expect(chapterTitle(headed, 6)).toBe("Introduction");
+  expect(chapterTitle(headed, 1)).toBeUndefined();
+});
+
+test("a book without headings numbers its items, past the cover", () => {
+  expect(toc(book("img", null, null)).map((c) => c.title)).toEqual([
+    "Chapter 1",
+    "Chapter 2",
+  ]);
+});
+
+test("front matter that isn't synced doesn't stop the synced count", () => {
+  // The cover, title page and Contents aren't in the audio.
+  const list = chapters(headed, mapOf(headed, [0, 1, 2, 3]));
+  expect(list.map((c) => c.state)).toEqual(["anchored", "anchored"]);
+  expect(syncedThrough(list)).toBe(2);
+});
+
+test("each chapter takes its blocks' most common sync state", () => {
+  expect(chapters(content, map).map((c) => [c.title, c.state])).toEqual([
+    ["I. The River Bank", "anchored"],
+    ["II. The Open Road", "guessed"],
     // Three sure blocks and three not synced: a tie counts as not synced.
-    { spine: 2, title: "III. The Wild Wood", state: "unresolved" },
+    ["III. The Wild Wood", "unresolved"],
   ]);
   const empty = { blocks: [], anchors: [] };
   expect(chapters(content.slice(0, 1), empty)[0]?.state).toBe("unresolved");
@@ -18,30 +83,54 @@ test("each chapter takes its title and its blocks' most common sync state", () =
     undefined,
     undefined,
   ]);
-});
-
-test("sync reaches as far as the first chapter that isn't synced", () => {
   expect(
     syncedThrough([
-      { spine: 1, title: "1", state: "anchored" },
-      { spine: 2, title: "2", state: "guessed" },
-      { spine: 3, title: "3", state: "unresolved" },
-      { spine: 4, title: "4", state: "anchored" },
+      { title: "1", first: 0, last: 0, state: "anchored" },
+      { title: "2", first: 1, last: 1, state: "unresolved" },
     ]),
-  ).toBe(2);
-  expect(syncedThrough([{ spine: 1, title: "1" }])).toBe(0);
+  ).toBe(1);
 });
 
-test("the position in words names the chapter and the time left in it", () => {
-  const block = content[2];
-  if (!block || !map) throw new Error("fixture");
-  const ms = map.blocks[2]?.startMs ?? 0;
-  const at = { blockId: block.id, ms, mode: "read" as const, updatedAt: 1 };
-  expect(positionWords(content, map, at, 10 * 60_000)).toMatch(
-    /^I\. The River Bank · (about \d+ min|less than a minute) left in the chapter$/,
+test("the place names the chapter, and times what's left of all of it", () => {
+  const m = mapOf(headed);
+  // In Introduction's first file: left until CHAPTER 1 (block 7), not until its second file.
+  expect(placeOf(headed, m, [], 4, 4 * 60_000, 10 * 60_000)).toEqual({
+    chapter: "Introduction",
+    chapterLeftMs: 3 * 60_000,
+  });
+  // An untitled item of a book without headings is named as the list names it.
+  const plain = book(null, null);
+  expect(placeOf(plain, mapOf(plain), [], 1, 0, 0).chapter).toBe("Chapter 2");
+  expect(placeOf(headed, null, [], 4, 0, 0)).toEqual({
+    chapter: "Introduction",
+    chapterLeftMs: null,
+  });
+});
+
+test("an audiobook alone is placed by its own chapters", () => {
+  const audio = [
+    { title: "Opening", startMs: 0 },
+    { title: "Two", startMs: 600_000 },
+  ];
+  expect(placeOf([], null, audio, 0, 660_000, 1_800_000)).toEqual({
+    chapter: "Two",
+    chapterLeftMs: 1_140_000,
+  });
+  expect(placeOf([], null, [], 0, 0, 1_800_000)).toEqual({
+    chapter: null,
+    chapterLeftMs: 1_800_000,
+  });
+});
+
+test("a place in words", () => {
+  expect(placeWords({ chapter: "I. Rats", chapterLeftMs: 720_000 })).toBe(
+    "I. Rats · about 12 min left in the chapter",
   );
-  expect(positionWords(content, map, null, 0)).toBe("Not started");
-  expect(positionWords([], null, { ...at, ms: 0 }, 30 * 60_000)).toBe(
+  expect(placeWords({ chapter: null, chapterLeftMs: 1_800_000 })).toBe(
     "about 30 min left",
   );
+  expect(placeWords({ chapter: "I. Rats", chapterLeftMs: null })).toBe(
+    "I. Rats",
+  );
+  expect(placeWords({ chapter: null, chapterLeftMs: null })).toBe("Started");
 });

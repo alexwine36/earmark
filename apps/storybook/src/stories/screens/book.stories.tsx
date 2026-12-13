@@ -83,6 +83,11 @@ async function expectPlayhead(ms: number) {
   });
 }
 
+const noCover = (b: MockBook): MockBook => ({
+  ...b,
+  detail: { ...b.detail, cover: null, tint: null },
+});
+
 const meta = {
   title: "Screens/Book",
   component: BookScreen,
@@ -188,6 +193,51 @@ export const PageFollowsTheme: Story = {
         pageColour(canvasElement, "dusk"),
       ),
     );
+  },
+};
+
+/** Opened from a chapter on the book page: at its start, not at the saved position. */
+export const OpensAtChapter: Story = {
+  args: { block: mockBook.content[17]?.id },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole("heading", {
+        name: "III. The Wild Wood",
+        level: 2,
+      }),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * An audiobook alone (the server has no text for it): the player, named by the audiobook's
+ * own chapters, opened at the chapter tapped on the book page.
+ */
+export const AudiobookOnly: Story = {
+  args: {
+    mode: "listen",
+    ms: 20_000,
+    client: {
+      ...client({
+        ...noCover(mockBook),
+        detail: {
+          ...noCover(mockBook).detail,
+          status: "audiobookOnly",
+          audioMs: [60_000],
+          audioChapters: [
+            { title: "Opening", startMs: 0 },
+            { title: "The Meadow", startMs: 15_000 },
+          ],
+        },
+      }),
+      getContent: () => Promise.reject(new Error("the server answered 404")),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("The Meadow")).toBeInTheDocument();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expectPlayhead(20_000);
   },
 };
 
@@ -373,11 +423,6 @@ export const ListenDark: Story = {
   args: { mode: "listen" },
   globals: { theme: "dark" },
 };
-
-const noCover = (b: MockBook): MockBook => ({
-  ...b,
-  detail: { ...b.detail, cover: null, tint: null },
-});
 
 /** No cover in the files: the generated cover, and the neutral tint. */
 export const ListenNoCover: Story = {

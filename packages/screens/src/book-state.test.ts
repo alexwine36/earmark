@@ -57,8 +57,8 @@ test("chapter, progress and place", () => {
     [0, [0, 1]],
     [1, [2, 3]],
   ]);
-  expect(startIndex(blocks, saved)).toBe(2);
-  expect(startIndex(blocks, null)).toBe(0);
+  expect(startIndex(blocks, saved.blockId)).toBe(2);
+  expect(startIndex(blocks, undefined)).toBe(0);
 });
 
 test("book pages are estimated from the open chapter", () => {

@@ -21,11 +21,11 @@ function Book() {
       key={id}
       client={httpClient}
       bookId={id}
-      onOpen={(mode) =>
+      onOpen={(mode, at) =>
         navigate({
           to: "/books/$id/read",
           params: { id },
-          search: mode === "listen" ? { mode } : {},
+          search: { ...(mode === "listen" && { mode }), ...at },
         })
       }
       onBook={(to) =>

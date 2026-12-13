@@ -30,6 +30,7 @@ import {
   charsPerPage,
   PAGE_CHARS,
   pageAt,
+  toc,
 } from "./book-state";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
@@ -665,19 +666,21 @@ export function Reader(p: ReaderProps) {
             The book's chapters.
           </SheetDescription>
           <ol>
-            {[...ranges].map(([s, [f]], k) => (
-              <li key={s}>
+            {toc(blocks).map((c) => (
+              <li key={c.first}>
                 <Button
                   variant="ghost"
-                  aria-current={s === spine ? "true" : undefined}
+                  aria-current={
+                    c.first <= first && first <= c.last ? "true" : undefined
+                  }
                   onClick={() => {
                     setContents(false);
                     setShown(false);
-                    go(f);
+                    go(c.first);
                   }}
                   className="h-auto w-full justify-start py-2.5 text-left whitespace-normal aria-[current]:font-semibold"
                 >
-                  {chapterTitle(blocks, f) ?? `Part ${k + 1}`}
+                  {c.title}
                 </Button>
               </li>
             ))}

@@ -1,35 +1,27 @@
 // The book page's chapters, sync map and position line, as pure functions of the book's text,
 // map and position (docs/ux.md, "Confidence" and "Core flows").
-import type { State } from "@repo/bindings";
-import { chapterTitle, spineRanges, startIndex } from "./book-state";
-import type { BlockMap, ContentBlock, Position } from "./client";
+import type { AudioChapter, Place, State } from "@repo/bindings";
+import { chapterKeys, chapterTitle, type TocEntry, toc } from "./book-state";
+import type { BlockMap, ContentBlock } from "./client";
 import { minutes } from "./player";
 import { chapterSpan } from "./sync";
 
-type Chapter = {
-  spine: number;
-  title: string;
+type Chapter = TocEntry & {
   /** Its blocks' most common sync state, the weaker on a tie; none without a map. */
   state?: State;
 };
 
-/** Each chapter (spine item) in reading order. */
+/** Each chapter (`toc`) in reading order, with its sync state. */
 export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
-  return [...spineRanges(blocks)].map(([spine, [lo, hi]], n): Chapter => {
-    let state: State | undefined;
-    if (map) {
-      const count = { anchored: 0, guessed: 0, unresolved: 0 };
-      for (const b of map.blocks.slice(lo, hi + 1)) count[b.state]++;
-      // A tie goes to the weaker state (keys run strongest first), and no blocks to unresolved.
-      state = (Object.keys(count) as State[]).reduce((a, b) =>
-        count[b] >= count[a] ? b : a,
-      );
-    }
-    return {
-      spine,
-      title: chapterTitle(blocks, lo) ?? `Chapter ${n + 1}`,
-      state,
-    };
+  return toc(blocks).map((c): Chapter => {
+    if (!map) return c;
+    const count = { anchored: 0, guessed: 0, unresolved: 0 };
+    for (const b of map.blocks.slice(c.first, c.last + 1)) count[b.state]++;
+    // A tie goes to the weaker state (keys run strongest first), and no blocks to unresolved.
+    const state = (Object.keys(count) as State[]).reduce((a, b) =>
+      count[b] >= count[a] ? b : a,
+    );
+    return { ...c, state };
   });
 }
 
@@ -41,24 +33,44 @@ export function syncedThrough(list: Chapter[]) {
   return gap === -1 ? list.length : gap;
 }
 
-/** Where the reader is, in words: "I. The River Bank · about 12 min left in the chapter". */
-export function positionWords(
+/** The audio chapter playing at `ms`: its index, -1 before the first. */
+export const audioChapterAt = (list: AudioChapter[], ms: number) =>
+  list.filter((c) => c.startMs <= ms).length - 1;
+
+/**
+ * Where block `i`, at audio time `ms`, is: its chapter and the audio left in it. Without
+ * text, the audiobook's own chapters (or the whole book) stand in.
+ */
+export function placeOf(
   blocks: ContentBlock[],
   map: BlockMap | null,
-  position: Position | null,
+  audioChapters: AudioChapter[],
+  i: number,
+  ms: number,
   totalMs: number,
-) {
-  if (!position) return "Not started";
-  const i = startIndex(blocks, position);
-  const title = chapterTitle(blocks, i);
+): Place {
+  if (!blocks.length) {
+    const k = audioChapterAt(audioChapters, ms);
+    const end = audioChapters[k + 1]?.startMs ?? totalMs;
+    return {
+      chapter: audioChapters[k]?.title ?? null,
+      chapterLeftMs: totalMs ? Math.max(0, end - ms) : null,
+    };
+  }
+  const end = map && chapterSpan(chapterKeys(blocks), map, i, totalMs)[1];
+  return {
+    chapter: chapterTitle(blocks, i) ?? null,
+    chapterLeftMs: end == null ? null : Math.max(0, end - ms),
+  };
+}
+
+/** A place in words: "I. The River Bank · about 12 min left in the chapter". */
+export function placeWords({ chapter, chapterLeftMs }: Place) {
   // "about 12 min", but plain "less than a minute" (minutes() rounds to whole minutes).
   const about = (ms: number) =>
     ms < 30_000 ? minutes(0) : `about ${minutes(ms)}`;
-  // An audiobook alone has no chapters to name.
-  if (!blocks.length) return `${about(totalMs - position.ms)} left`;
-  if (!map) return title ?? "Started";
-  const spines = blocks.map((b) => b.spine);
-  const end = chapterSpan(spines, map, i, totalMs)[1];
-  const left = `${about(end - position.ms)} left in the chapter`;
-  return title ? `${title} · ${left}` : left;
+  const left =
+    chapterLeftMs != null &&
+    `${about(chapterLeftMs)} left${chapter ? " in the chapter" : ""}`;
+  return [chapter, left].filter(Boolean).join(" · ") || "Started";
 }
