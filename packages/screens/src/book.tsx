@@ -251,9 +251,6 @@ function Book({
   };
 
   const toRead = () => {
-    // shortcut: an audiobook alone has nothing to read, but PlayerView (M's) always shows
-    // Read; hide it there once it takes no handler.
-    if (!blocks.length) return;
     // Decision 1: switching to Read pauses, unless follow-along is on.
     if (!settings.follow) player.pause();
     setAlong(player.playing);
@@ -363,7 +360,7 @@ function Book({
           fontSize={settings.fontSize}
           sleep={sleep}
           onBack={onBack}
-          onRead={toRead}
+          onRead={blocks.length ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
           notice={barEl}
         />

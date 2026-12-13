@@ -340,7 +340,7 @@ mod tests {
         let one = [file("/a/Book.m4b", 9_000)];
         let own = vec![(0, "Opening".into()), (4_000, String::new())];
         assert_eq!(
-            chapters_of(&one, &[own.clone()]),
+            chapters_of(&one, std::slice::from_ref(&own)),
             [chapter("Opening", 0), chapter("Chapter 2", 4_000)]
         );
         assert_eq!(chapters_of(&one, &[Vec::new()]), []);

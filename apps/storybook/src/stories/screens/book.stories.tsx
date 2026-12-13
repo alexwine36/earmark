@@ -211,7 +211,7 @@ export const OpensAtChapter: Story = {
 
 /**
  * An audiobook alone (the server has no text for it): the player, named by the audiobook's
- * own chapters, opened at the chapter tapped on the book page.
+ * own chapters, opened at the chapter tapped on the book page, and without Read.
  */
 export const AudiobookOnly: Story = {
   args: {
@@ -237,6 +237,8 @@ export const AudiobookOnly: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("The Meadow")).toBeInTheDocument();
     await expect(canvas.queryByRole("alert")).toBeNull();
+    // Nothing to read: no Read switch.
+    await expect(canvas.queryByRole("button", { name: "Read" })).toBeNull();
     await expectPlayhead(20_000);
   },
 };
