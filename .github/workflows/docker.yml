@@ -9,11 +9,17 @@ on:
     paths: [Dockerfile, .dockerignore, .github/workflows/docker.yml]
   push:
     branches: [main]
+    # A tag pushed with GITHUB_TOKEN doesn't fire this. Once release-please pushes with an
+    # App token or PAT it will: then drop this or release.yml's call, or a release pushes twice.
     tags: ["v*"]
   workflow_call:
     inputs:
       version:
         description: The release's version, X.Y.Z.
+        type: string
+        required: true
+      sha:
+        description: The commit release-please tagged, which may be older than main's head.
         type: string
         required: true
 
@@ -42,15 +48,17 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/alexwine36/earmark
-          # A release called from main's push must not move `main`: that run tags it.
-          # semver takes the version given, else the pushed v* tag.
+          # A release called from main's push must not move `main` or tag a sha: the release
+          # commit's own push run does both. semver takes the version given, else the v* tag.
           tags: |
             type=ref,event=branch,enable=${{ !inputs.version }}
-            type=sha
+            type=sha,enable=${{ !inputs.version }}
             type=semver,pattern={{version}},value=${{ inputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
       - uses: docker/build-push-action@v6
         with:
+          # Empty: the default, the git context of the run's own commit.
+          context: ${{ inputs.sha && format('{0}/{1}.git#{2}', github.server_url, github.repository, inputs.sha) || '' }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

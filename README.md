@@ -38,7 +38,7 @@ One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs i
 | `latest` | the latest release, including the next minor version's changes              |
 | `main`   | every merge to `main`: the bleeding edge, untested by a release             |
 
-**Releases.** One version covers the whole repo (`package.json`, `Cargo.toml`). [release-please](https://github.com/googleapis/release-please) keeps a release PR open on `main`, updated with each merge; merging it writes `CHANGELOG.md`, bumps the version, tags `vX.Y.Z`, creates the GitHub release and publishes its image. While on 0.x, a `feat` bumps the minor version and a `fix` the patch; the changelog lists Features and Fixes, not chores, CI or docs. `/api/health` reports the server's version, and Settings shows it.
+**Releases.** One version covers the whole repo (`package.json`, `Cargo.toml`). [release-please](https://github.com/googleapis/release-please) keeps a release PR open on `main`, updated with each merge. Its CI doesn't run by itself (it's pushed with the workflow's own token), so approve the CI run on the release PR, or check it by hand, before merging. Merging it writes `CHANGELOG.md`, bumps the version, tags `vX.Y.Z`, creates the GitHub release and publishes its image. While on 0.x, a `feat` bumps the minor version and a `fix` the patch; the changelog lists Features and Fixes, not chores, CI or docs. `/api/health` reports the server's version, and Settings shows it.
 
 To build the image yourself (AVX-512 or Vulkan), build on the NAS, or build on a Mac and copy the image over.
 
