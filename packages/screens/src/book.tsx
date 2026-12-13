@@ -10,7 +10,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
-import { ArrowDown, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
 import {
@@ -299,30 +299,20 @@ function Book({
     </LandingBar>
   );
 
-  const backPill = followAlong && !following && (
-    <Pill
-      onClick={() => {
-        setFollowing(true);
-        setTarget({ index: nowIndex });
-      }}
-    >
-      Back to narrator
-      <ArrowDown className="size-4" />
-    </Pill>
-  );
+  // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
+  const listened = (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1);
+  const coverArt = { title: book.title, author: book.author, tint: book.tint };
 
   if (mode === "listen")
     return (
       <PlayerView
         player={player}
-        title={book.title}
-        author={book.author}
+        {...coverArt}
         cover={cover(client, book, "player")}
-        tint={book.tint}
         chapter={chapterTitle(blocks, nowIndex)}
         now={now}
         span={span}
-        progress={(100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1)}
+        progress={listened}
         fontSize={settings.fontSize}
         sleep={sleep}
         onBack={onBack}
@@ -363,19 +353,32 @@ function Book({
             onSwitch={toListen}
           />
         }
-        notice={
-          (barEl || backPill) && (
-            <>
-              {barEl}
-              {backPill}
-            </>
-          )
+        notice={barEl}
+        onPlayFrom={
+          followAlong && map
+            ? (i) => {
+                player.seek(listenStart(map, i)?.ms ?? player.ms);
+                setFollowing(true);
+              }
+            : undefined
+        }
+        onBackToNarrator={
+          followAlong && !following
+            ? () => {
+                setFollowing(true);
+                setTarget({ index: nowIndex });
+              }
+            : undefined
         }
         bar={
           followAlong && (
             <MiniPlayer
               player={player}
+              {...coverArt}
+              cover={cover(client, book, "grid")}
+              chapter={chapterTitle(blocks, nowIndex)}
               chapterEnd={span[1]}
+              progress={listened}
               onOpen={() => setMode("listen")}
               onParagraph={paragraph}
             />
@@ -390,25 +393,6 @@ function Book({
         onChange={setSettings}
       />
     </div>
-  );
-}
-
-function Pill({
-  onClick,
-  children,
-}: {
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      variant="pill"
-      size="sm"
-      onClick={onClick}
-      className="h-9 bg-page-ink px-3.5 text-page hover:bg-page-ink"
-    >
-      {children}
-    </Button>
   );
 }
 

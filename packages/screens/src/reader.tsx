@@ -9,7 +9,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { Slider } from "@repo/ui/components/slider";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowLeft, List, Search } from "lucide-react";
+import { ArrowDown, ArrowLeft, List, Play, Search } from "lucide-react";
 import {
   memo,
   type PointerEvent,
@@ -29,6 +29,7 @@ import {
   charStarts,
   charsPerPage,
   PAGE_CHARS,
+  pageAt,
 } from "./book-state";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
@@ -61,6 +62,10 @@ type ReaderProps = {
   notice?: ReactNode;
   /** A row at the bottom (the mini player), in place of the page number and progress. */
   bar?: ReactNode;
+  /** Follow-along: a tapped paragraph offers "Play from here", which calls this. */
+  onPlayFrom?: (i: number) => void;
+  /** Set once the reader pages away from the narrator: "Back to the narrator · p. N". */
+  onBackToNarrator?: () => void;
 };
 
 /** The reading line sits about 30% down the page, where the eye rests (ux.md). */
@@ -94,6 +99,9 @@ export function Reader(p: ReaderProps) {
   const [shown, setShown] = useState(false);
   const [contents, setContents] = useState(false);
   const [drag, setDrag] = useState<number>();
+  const [picked, setPicked] = useState<number>();
+  // Only while following along.
+  const pick = p.onPlayFrom ? picked : undefined;
   const back = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -367,12 +375,18 @@ export function Reader(p: ReaderProps) {
     swiped.current = false;
     return s;
   };
-  /** A tap in the middle shows the controls (not on a button, a link or a selection). */
+  /**
+   * A tap in the middle shows the controls (not on a button, a link or a selection). While
+   * following along, a tap on a paragraph picks it instead; a second tap on it shows them.
+   */
   const onClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
     if (t.closest("button, a")) return;
     if (endsSwipe() || getSelection()?.isCollapsed === false) return;
-    setShown(true);
+    const hit = p.onPlayFrom && t.closest<HTMLElement>("[data-i]");
+    const i = hit ? Number(hit.dataset.i) : undefined;
+    setPicked(i === pick ? undefined : i);
+    if (i === undefined || i === pick) setShown(true);
   };
   const hide = () => {
     refocus.current = true;
@@ -384,6 +398,28 @@ export function Reader(p: ReaderProps) {
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
   const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
+  const notice = (p.onBackToNarrator || pick !== undefined || p.notice) && (
+    <>
+      {p.notice}
+      {p.onBackToNarrator && narrator !== undefined && (
+        <Pill onClick={p.onBackToNarrator}>
+          Back to the narrator · p. {pageAt(starts, book, narrator) + 1}
+          <ArrowDown className="size-4" />
+        </Pill>
+      )}
+      {pick !== undefined && (
+        <Pill
+          onClick={() => {
+            p.onPlayFrom?.(pick);
+            setPicked(undefined);
+          }}
+        >
+          <Play className="size-4 fill-current" />
+          Play from here
+        </Pill>
+      )}
+    </>
+  );
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {!shown && (
@@ -454,6 +490,7 @@ export function Reader(p: ReaderProps) {
                   land={land?.kind}
                   mark={i === wash?.index || i === narrator}
                   narrator={i === narrator}
+                  picked={i === pick}
                   maxImage={maxImage}
                 />
               );
@@ -487,15 +524,15 @@ export function Reader(p: ReaderProps) {
           // The mini player carries its own progress.
           <div className="mx-auto w-full max-w-xl px-3 pb-3">
             <div className="flex h-14 flex-col items-center justify-end gap-2 pb-2">
-              {p.notice}
+              {notice}
             </div>
             {p.bar}
           </div>
         ) : (
           <>
-            {p.notice && (
+            {notice && (
               <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
-                {p.notice}
+                {notice}
               </div>
             )}
             <p
@@ -648,6 +685,25 @@ function TopBar({
   );
 }
 
+function Pill({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      variant="pill"
+      size="sm"
+      onClick={onClick}
+      className="h-9 bg-page-ink px-3.5 text-page hover:bg-page-ink"
+    >
+      {children}
+    </Button>
+  );
+}
+
 function ChapterButton({
   onClick,
   children,
@@ -671,6 +727,7 @@ const Block = memo(function Block({
   land,
   mark,
   narrator,
+  picked,
   maxImage,
 }: {
   block: ContentBlock;
@@ -679,6 +736,7 @@ const Block = memo(function Block({
   land?: State;
   mark: boolean;
   narrator: boolean;
+  picked: boolean;
   maxImage?: number;
 }) {
   const attrs = {
@@ -687,6 +745,7 @@ const Block = memo(function Block({
     "data-land": land,
     "data-mark": mark ? "" : undefined,
     "data-narrator": narrator ? "" : undefined,
+    "data-picked": picked ? "" : undefined,
   };
   if (b.kind === "heading")
     return (

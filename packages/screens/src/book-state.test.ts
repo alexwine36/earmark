@@ -5,6 +5,7 @@ import {
   chapterTitle,
   charStarts,
   charsPerPage,
+  pageAt,
   savedMs,
   sentenceAt,
   spineRanges,
@@ -85,6 +86,10 @@ test("book pages are estimated from the open chapter", () => {
   expect(blockAtPage(starts, pages, 0)).toBe(0);
   expect(blockAtPage(starts, pages, 4)).toBe(3);
   expect(blockAtPage(starts, pages, 5)).toBe(3);
+  // Back the other way: the page each block starts on.
+  expect([0, 1, 2, 3].map((i) => pageAt(starts, pages, i))).toEqual([
+    0, 1, 3, 4,
+  ]);
   // A short chapter (a part title) doesn't set the page size: 8 characters on one page
   // would make a 500,000-character book 62,500 pages long.
   expect(charsPerPage([[8, 1]], 1200)).toBe(1200);

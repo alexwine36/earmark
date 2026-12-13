@@ -502,11 +502,19 @@ async function followAlong(root: HTMLElement) {
   // "Pause" shows while the file still loads; wait for the element itself to play.
   await waitFor(() => expect(audio().paused).toBe(false), { timeout: 4000 });
   await userEvent.click(canvas.getByRole("button", { name: "Read" }));
-  await expect(
-    await canvas.findByText("Following the narrator"),
-  ).toBeInTheDocument();
+  await canvas.findByRole("button", { name: /^Open the player/ });
   return canvas;
 }
+
+const BACK = /^Back to the narrator · p\. \d+$/;
+/** Book block `i` on the page. */
+const block = (root: HTMLElement, i: number) => {
+  const b = root.querySelector<HTMLElement>(`[data-i="${i}"]`);
+  if (!b) throw new Error(`block ${i} isn't on the page`);
+  return b;
+};
+const controls = (canvas: ReturnType<typeof within>) =>
+  canvas.queryByRole("dialog", { name: "Reading controls" });
 
 /** "Keep playing while I read": the mini player; paging by hand stops following. */
 export const FollowAlong: Story = {
@@ -518,24 +526,21 @@ export const FollowAlong: Story = {
     // under the text rather than over it.
     await expect(canvas.queryByRole("progressbar")).toBeNull();
     const page = canvas.getByRole("article").parentElement;
-    const mini = canvas.getByText("Following the narrator").closest("div");
+    const mini = canvas.getByRole("button", { name: /^Open the player/ });
     await expect(page?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      mini?.getBoundingClientRect().top ?? 0,
+      mini.getBoundingClientRect().top,
     );
+    await expect(canvasElement.querySelector("[data-page-number]")).toBeNull();
     await expect(audio().paused).toBe(false);
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
-    const back = await canvas.findByRole("button", {
-      name: /Back to narrator/,
-    });
+    const back = await canvas.findByRole("button", { name: BACK });
     await userEvent.click(back);
-    await expect(
-      canvas.queryByRole("button", { name: /Back to narrator/ }),
-    ).toBeNull();
+    await expect(canvas.queryByRole("button", { name: BACK })).toBeNull();
   },
 };
 
 /**
- * Paragraphs that run across page breaks: "Back to narrator" appearing after a turn by
+ * Paragraphs that run across page breaks: "Back to the narrator" appearing after a turn by
  * hand doesn't change the page's height, so the page stays where it was turned to.
  */
 export const FollowAlongPageHolds: Story = {
@@ -557,7 +562,7 @@ export const FollowAlongPageHolds: Story = {
     if (!page) throw new Error("no page");
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     const turned = page.scrollLeft;
-    await canvas.findByRole("button", { name: /Back to narrator/ });
+    await canvas.findByRole("button", { name: BACK });
     await new Promise((r) => setTimeout(r, 300));
     await expect(page.scrollLeft).toBe(turned);
   },
@@ -573,8 +578,98 @@ export const ControlsOverMiniPlayer: Story = {
       canvas.getByRole("button", { name: "Show controls" }),
     );
     await expect(
-      canvas.getByText("Following the narrator").closest("[inert]"),
+      canvas
+        .getByRole("button", { name: /^Open the player/ })
+        .closest("[inert]"),
     ).not.toBeNull();
+    // The keyboard path opens the controls without picking a paragraph.
+    await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
+  },
+};
+
+/** The mini player opens the full player. */
+export const MiniPlayerOpensPlayer: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Open the player/ }),
+    );
+    await expect(
+      await canvas.findByRole("button", { name: /^Sleep timer/ }),
+    ).toBeInTheDocument();
+  },
+};
+
+/**
+ * Follow-along taps: a paragraph is picked and offers "Play from here"; another tap moves
+ * the pick; a second tap on the picked one opens the controls instead.
+ */
+export const PickParagraph: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(block(canvasElement, 3));
+    await expect(block(canvasElement, 3)).toHaveAttribute("data-picked");
+    await expect(
+      canvas.getByRole("button", { name: "Play from here" }),
+    ).toBeVisible();
+    await expect(controls(canvas)).toBeNull();
+    await userEvent.click(block(canvasElement, 4));
+    await expect(block(canvasElement, 3)).not.toHaveAttribute("data-picked");
+    await expect(block(canvasElement, 4)).toHaveAttribute("data-picked");
+    await userEvent.click(block(canvasElement, 4));
+    await expect(controls(canvas)).not.toBeNull();
+    await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
+  },
+};
+
+/** "Play from here" moves the narrator to the picked paragraph. */
+export const PlayFromHere: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(block(canvasElement, 6));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Play from here" }),
+    );
+    await expectPlayhead(start(6) - 1500);
+    await expect(
+      canvas.queryByRole("button", { name: "Play from here" }),
+    ).toBeNull();
+  },
+};
+
+/** Follow-along: a tap off the text opens the controls; an edge tap still turns the page. */
+export const FollowAlongTaps: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await canvas.findByRole("button", { name: BACK });
+    await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
+    await expect(controls(canvas)).toBeNull();
+    await userEvent.click(canvas.getByRole("article"));
+    await expect(controls(canvas)).not.toBeNull();
+    await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
+  },
+};
+
+/** Outside follow-along, a tap on a paragraph opens the controls and never picks it. */
+export const TapOutsideFollowAlong: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("article", { name: "Book text" });
+    await userEvent.click(block(canvasElement, 3));
+    await expect(controls(canvas)).not.toBeNull();
+    await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Play from here" }),
+    ).toBeNull();
   },
 };
 

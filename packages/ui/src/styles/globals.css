@@ -184,6 +184,10 @@
     background-color 300ms,
     box-shadow 300ms;
 }
+[data-block][data-picked] {
+  outline: 1.5px solid var(--page-mark);
+  outline-offset: 6px;
+}
 @keyframes land {
   from {
     background-color: var(--land-color);

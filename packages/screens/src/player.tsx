@@ -54,37 +54,6 @@ function PlayPause({ player, big }: { player: Player; big?: boolean }) {
   );
 }
 
-/** ¶‹ and ›¶ around the controls between them. */
-function ParagraphButtons({
-  onParagraph,
-  children,
-}: {
-  onParagraph: (step: 1 | -1) => void;
-  children: ReactNode;
-}) {
-  return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Previous paragraph"
-        onClick={() => onParagraph(-1)}
-      >
-        <PilcrowLeft className="size-5" />
-      </Button>
-      {children}
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Next paragraph"
-        onClick={() => onParagraph(1)}
-      >
-        <PilcrowRight className="size-5" />
-      </Button>
-    </>
-  );
-}
-
 type PlayerViewProps = {
   player: Player;
   title: string;
@@ -334,37 +303,82 @@ function SleepButton({
   );
 }
 
-/** Compact transport while reading along (follow-along). */
+/** Compact transport while reading along (follow-along), in the cover tint. */
 export function MiniPlayer({
   player,
+  title,
+  author,
+  cover,
+  tint,
+  chapter,
   chapterEnd,
+  progress,
   onOpen,
   onParagraph,
 }: {
   player: Player;
+  title: string;
+  author: string;
+  cover?: string;
+  tint: Tint | null | undefined;
+  chapter?: string;
   /** When the chapter ends, in ms, for the time left in it. */
   chapterEnd: number;
+  /** How far through the book, 0–100: the cover's bar. */
+  progress: number;
   onOpen: () => void;
   onParagraph: (step: 1 | -1) => void;
 }) {
-  const ms = usePlayerState(player, (p) => p.ms);
+  // Minutes change rarely: re-render on those, not on every tick.
+  const left = usePlayerState(player, (p) =>
+    minutes((chapterEnd - p.ms) / (p.rate || 1)),
+  );
+  const rate = usePlayerState(player, (p) => p.rate);
   return (
-    <div className="flex w-full items-center gap-1 rounded-2xl bg-[color-mix(in_oklch,var(--page)_88%,var(--page-ink))] p-1.5 shadow-pill">
+    <div
+      className="tint flex w-full items-center gap-1 rounded-2xl bg-tint p-1.5 text-tint-foreground shadow-pill"
+      style={useTint(tint)}
+    >
       <button
         type="button"
         onClick={onOpen}
-        className="min-w-0 flex-1 pl-2.5 text-left"
+        aria-label={`Open the player: ${chapter ?? title}, ${left} left`}
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
       >
-        <span className="block truncate text-sm font-semibold">
-          Following the narrator
-        </span>
-        <span className="block truncate text-xs opacity-70 tabular-nums">
-          {minutes(chapterEnd - ms)} left in chapter
+        <BookCover
+          title={title}
+          author={author}
+          src={cover}
+          progress={progress}
+          style={tintStyle(tint, true)}
+          className="w-9"
+        />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">
+            {chapter ?? title}
+          </span>
+          <span className="block truncate text-xs text-tint-muted-foreground tabular-nums">
+            {left} left · {rate.toFixed(1)}×
+          </span>
         </span>
       </button>
-      <ParagraphButtons onParagraph={onParagraph}>
-        <PlayPause player={player} />
-      </ParagraphButtons>
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Previous paragraph"
+        onClick={() => onParagraph(-1)}
+      >
+        <PilcrowLeft className="size-5" />
+      </Button>
+      <PlayPause player={player} />
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Next paragraph"
+        onClick={() => onParagraph(1)}
+      >
+        <PilcrowRight className="size-5" />
+      </Button>
     </div>
   );
 }
