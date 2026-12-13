@@ -143,6 +143,8 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
             .filter(|i| i.files.iter().any(under_unread))
             .cloned()
             .collect(),
+        // shortcut: after a restart nothing says which copies were under an unreadable path,
+        // so the scan fails; rebuild them from the stored books if that keeps happening.
         None => {
             for d in &unread {
                 ensure!(

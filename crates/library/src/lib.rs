@@ -191,22 +191,19 @@ pub fn items(files: Vec<File>) -> Vec<Item> {
     for dir in folders.keys() {
         *all_discs.entry(parent(dir)).or_insert(true) &= is_disc(file_name(dir));
     }
-    let keys: Vec<String> = folders
+    let discs: Vec<String> = folders
         .keys()
-        .map(|dir| {
-            let up = parent(dir);
-            if all_discs[up] && !folders.contains_key(up) {
-                up.into()
-            } else {
-                dir.clone()
-            }
-        })
+        .filter(|d| all_discs[parent(d)] && !folders.contains_key(parent(d)))
+        .cloned()
         .collect();
-    let mut books: BTreeMap<String, Vec<File>> = BTreeMap::new();
-    for ((_, files), key) in folders.into_iter().zip(keys) {
-        books.entry(key).or_default().extend(files);
+    for disc in discs {
+        let files = folders.remove(&disc).unwrap_or_default();
+        folders
+            .entry(parent(&disc).into())
+            .or_default()
+            .extend(files);
     }
-    for (dir, mut files) in books {
+    for (dir, mut files) in folders {
         // Full paths, so discs play in order too.
         audio::sort_numeric(&mut files);
         items.push(Item {
