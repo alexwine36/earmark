@@ -1,0 +1,667 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-13T01:57:20Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.1.0",
+    "@repo/screens": "0.1.0",
+    "cli": "0.1.1",
+    "earmark": "0.1.0",
+    "library": "0.1.1",
+    "pipeline": "0.1.1",
+    "resolver": "0.1.1",
+    "server": "0.2.0",
+    "types": "0.2.0",
+    "web": "0.1.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.1.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.1.0",
+      "rendered_title": "@repo/bindings v0.1.0 (2026-12-13)",
+      "rendered_changelog_title": "@repo/bindings [0.1.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.1.0) (2026-12-13)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.1.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.1.0",
+      "rendered_title": "@repo/screens v0.1.0 (2026-12-13)",
+      "rendered_changelog_title": "@repo/screens [0.1.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.1.0) (2026-12-13)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.1",
+      "rendered_title": "cli v0.1.1 (2026-12-13)",
+      "rendered_changelog_title": "cli [0.1.1](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.1) (2026-12-13)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.1.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.1.0",
+      "rendered_title": "v0.1.0 (2026-12-13)",
+      "rendered_changelog_title": "[0.1.0](https://github.com/alexwine36/earmark/releases/tag/v0.1.0) (2026-12-13)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.1.1",
+      "rendered_title": "library v0.1.1 (2026-12-13)",
+      "rendered_changelog_title": "library [0.1.1](https://github.com/alexwine36/earmark/releases/tag/library/v0.1.1) (2026-12-13)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.1.1",
+      "rendered_title": "pipeline v0.1.1 (2026-12-13)",
+      "rendered_changelog_title": "pipeline [0.1.1](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.1.1) (2026-12-13)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.1",
+      "rendered_title": "resolver v0.1.1 (2026-12-13)",
+      "rendered_changelog_title": "resolver [0.1.1](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.1) (2026-12-13)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.2.0",
+      "rendered_title": "server v0.2.0 (2026-12-13)",
+      "rendered_changelog_title": "server [0.2.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.2.0) (2026-12-13)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.2.0",
+      "rendered_title": "types v0.2.0 (2026-12-13)",
+      "rendered_changelog_title": "types [0.2.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.2.0) (2026-12-13)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.1.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.1.0",
+      "rendered_title": "web v0.1.0 (2026-12-13)",
+      "rendered_changelog_title": "web [0.1.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.1.0) (2026-12-13)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/crate-own-versions.md",
+    ".changeset/settings-version.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/crate-own-versions.md",
+      "summary": "Each crate carries its own version instead of the workspace's",
+      "details": null,
+      "targets": [
+        {
+          "id": "audio",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "cli",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "engine",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "index",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "resolver",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "text",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "short_sha": "47c26ad",
+            "url": "https://github.com/alexwine36/earmark/commit/47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "authored_at": "2026-12-12T18:57:09-07:00",
+            "committed_at": "2026-12-12T18:57:09-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#8",
+            "title": "ci: version each package with monochange and publish each release's image",
+            "url": "https://github.com/alexwine36/earmark/pull/8",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "short_sha": "47c26ad",
+            "url": "https://github.com/alexwine36/earmark/commit/47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "authored_at": "2026-12-12T18:57:09-07:00",
+            "committed_at": "2026-12-12T18:57:09-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#8",
+            "title": "ci: version each package with monochange and publish each release's image",
+            "url": "https://github.com/alexwine36/earmark/pull/8",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/settings-version.md",
+      "summary": "Settings shows Earmark's version, from /api/health",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "short_sha": "47c26ad",
+            "url": "https://github.com/alexwine36/earmark/commit/47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "authored_at": "2026-12-12T18:57:09-07:00",
+            "committed_at": "2026-12-12T18:57:09-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#8",
+            "title": "ci: version each package with monochange and publish each release's image",
+            "url": "https://github.com/alexwine36/earmark/pull/8",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "short_sha": "47c26ad",
+            "url": "https://github.com/alexwine36/earmark/commit/47c26ad18ddeaa4a6da944a5119bf2825735ec75",
+            "authored_at": "2026-12-12T18:57:09-07:00",
+            "committed_at": "2026-12-12T18:57:09-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#8",
+            "title": "ci: version each package with monochange and publish each release's image",
+            "url": "https://github.com/alexwine36/earmark/pull/8",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.1.0](https://github.com/alexwine36/earmark/releases/tag/v0.1.0) (2026-12-13)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Settings shows Earmark's version, from /api/health\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #8](https://github.com/alexwine36/earmark/pull/8)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.1.0](https://github.com/alexwine36/earmark/releases/tag/v0.1.0) (2026-12-13)\n\n### Features\n\n#### Settings shows Earmark's version, from /api/health\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #8](https://github.com/alexwine36/earmark/pull/8)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.2.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.2.0) (2026-12-13)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Settings shows Earmark's version, from /api/health\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #8](https://github.com/alexwine36/earmark/pull/8)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.2.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.2.0) (2026-12-13)\n\n### Features\n\n#### Settings shows Earmark's version, from /api/health\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #8](https://github.com/alexwine36/earmark/pull/8)"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.1.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.1.0) (2026-12-13)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Settings shows Earmark's version, from /api/health\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #8](https://github.com/alexwine36/earmark/pull/8)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.1.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.1.0) (2026-12-13)\n\n### Features\n\n#### Settings shows Earmark's version, from /api/health\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #8](https://github.com/alexwine36/earmark/pull/8)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
