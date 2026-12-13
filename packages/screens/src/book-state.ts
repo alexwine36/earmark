@@ -91,20 +91,38 @@ export function charStarts(blocks: ContentBlock[]) {
 }
 
 /**
+ * Characters per page, over the chapters laid out so far that run past one page (a short
+ * chapter, like a part title, says nothing about a full page); `fallback` until there is one.
+ */
+export function charsPerPage(
+  measured: Iterable<[chars: number, pages: number]>,
+  fallback: number,
+) {
+  let chars = 0;
+  let pages = 0;
+  for (const [c, n] of measured)
+    if (n > 1) {
+      chars += c;
+      pages += n;
+    }
+  return Math.max(1, pages ? chars / pages : fallback);
+}
+
+/**
  * Book-wide pages around the open chapter (blocks `first`–`last`, `pages` pages long):
- * the other chapters are counted at its characters per page.
- * shortcut: an estimate, so the total shifts a little between chapters; paginate every
- * chapter if readers notice.
+ * the other chapters are counted at `per` characters a page.
+ * shortcut: an estimate, so the total can shift a little as chapters are measured;
+ * paginate every chapter if readers notice.
  */
 export function bookPages(
   starts: number[],
   first: number,
   last: number,
   pages: number,
+  per: number,
 ) {
   const begin = starts[first] ?? 0;
   const end = starts[last + 1] ?? begin;
-  const per = Math.max(1, (end - begin) / pages);
   const before = Math.round(begin / per);
   const after = Math.round(((starts.at(-1) ?? end) - end) / per);
   return { before, total: before + pages + after, per, end, pages };

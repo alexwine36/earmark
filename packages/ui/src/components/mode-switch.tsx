@@ -8,14 +8,20 @@ type ModeSwitchProps = {
   to: "listen" | "read";
   /** Set when the switch can't happen; a tap explains why instead of switching. */
   unavailable?: { label: string; reason: string };
+  /** The button's text; the mode's name by default. */
+  label?: string;
   onSwitch: () => void;
 };
 
 /** The Read / Listen pill (docs/ux.md, "The switch moment"). */
-export function ModeSwitch({ to, unavailable, onSwitch }: ModeSwitchProps) {
+export function ModeSwitch({
+  to,
+  unavailable,
+  label = to === "listen" ? "Listen" : "Read",
+  onSwitch,
+}: ModeSwitchProps) {
   const [explained, setExplained] = useState(false);
   const Icon = to === "listen" ? Headphones : BookOpen;
-  const label = to === "listen" ? "Listen" : "Read";
 
   return (
     <div className="flex flex-col items-end gap-2">
@@ -37,11 +43,7 @@ export function ModeSwitch({ to, unavailable, onSwitch }: ModeSwitchProps) {
         )}
       >
         <Icon />
-        {unavailable
-          ? `${label} · ${unavailable.label}`
-          : to === "listen"
-            ? "Listen from here"
-            : label}
+        {unavailable ? `${label} · ${unavailable.label}` : label}
       </Button>
     </div>
   );

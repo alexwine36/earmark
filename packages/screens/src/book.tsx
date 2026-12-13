@@ -10,7 +10,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
-import { ArrowDown, ArrowLeft, Play } from "lucide-react";
+import { ArrowDown, ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
 import {
@@ -29,7 +29,7 @@ import type {
   Position,
 } from "./client";
 import { MiniPlayer, minutes, PlayerView, SpeedButton } from "./player";
-import { Reader, type Wash } from "./reader";
+import { Reader, TopBar, type Wash } from "./reader";
 import {
   blockAt,
   chapterSpan,
@@ -158,6 +158,7 @@ function Book({
   const [player] = useState(() => createPlayer(bookId, book.audioMs));
   useEffect(() => () => player.release(), [player]);
   const playing = usePlayerState(player, (p) => p.playing);
+  const rate = usePlayerState(player, (p) => p.rate);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const spines = useMemo(() => blocks.map((b) => b.spine), [blocks]);
   const ranges = useMemo(() => spineRanges(blocks), [blocks]);
@@ -170,7 +171,6 @@ function Book({
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
   const [target, setTarget] = useState({ index: first });
-  const [picked, setPicked] = useState<number>();
   const [wash, setWash] = useState<Wash | null>(null);
   const [bar, setBar] = useState<Bar | null>(null);
   const [following, setFollowing] = useState(true);
@@ -198,13 +198,6 @@ function Book({
       player.seek(position?.ms ?? timeOf(map, first), initialMode === "listen");
   }, []);
 
-  // A tapped paragraph is "here" for 10 s.
-  useEffect(() => {
-    if (picked === undefined) return;
-    const t = setTimeout(() => setPicked(undefined), 10_000);
-    return () => clearTimeout(t);
-  }, [picked]);
-
   // Follow-along: the page follows the narrator until the reader turns it by hand.
   useEffect(() => {
     if (followAlong && following) setTarget({ index: nowIndex });
@@ -228,13 +221,11 @@ function Book({
     mode,
   );
 
-  const here = picked ?? index;
-  const start = map ? listenStart(map, here) : null;
+  const start = map ? listenStart(map, index) : null;
 
   const toListen = () => {
     if (!start) return;
     listenFrom(start);
-    setPicked(undefined);
     setWash(null);
     setMode("listen");
   };
@@ -296,6 +287,18 @@ function Book({
     </LandingBar>
   );
 
+  const backPill = followAlong && !following && (
+    <Pill
+      onClick={() => {
+        setFollowing(true);
+        setTarget({ index: nowIndex });
+      }}
+    >
+      Back to narrator
+      <ArrowDown className="size-4" />
+    </Pill>
+  );
+
   return (
     <div
       data-page={settings.page}
@@ -311,8 +314,6 @@ function Book({
           target={target}
           onIndex={setIndex}
           onManual={onManual}
-          onPick={setPicked}
-          picked={picked}
           wash={wash}
           narrator={followAlong ? nowIndex : undefined}
           title={book.title}
@@ -320,43 +321,24 @@ function Book({
           onSettings={() => setSettingsOpen(true)}
           left={
             map
-              ? `${minutes(span[1] - timeOf(map, index))} left in chapter`
+              ? `${minutes((span[1] - timeOf(map, index)) / rate)} left in chapter`
               : undefined
           }
           listen={
             <ModeSwitch
               to="listen"
-              unavailable={unavailable(book, map, here)}
+              label="Listen from here"
+              unavailable={unavailable(book, map, index)}
               onSwitch={toListen}
             />
           }
           notice={
-            <>
-              {barEl}
-              {followAlong && !following && (
-                <Pill
-                  onClick={() => {
-                    setFollowing(true);
-                    setTarget({ index: nowIndex });
-                  }}
-                >
-                  Back to narrator
-                  <ArrowDown className="size-4" />
-                </Pill>
-              )}
-              {followAlong && picked !== undefined && map && (
-                <Pill
-                  onClick={() => {
-                    player.seek(listenStart(map, picked)?.ms ?? player.ms);
-                    setPicked(undefined);
-                    setFollowing(true);
-                  }}
-                >
-                  <Play className="size-4 fill-current" />
-                  From here
-                </Pill>
-              )}
-            </>
+            (barEl || backPill) && (
+              <>
+                {barEl}
+                {backPill}
+              </>
+            )
           }
           bar={
             followAlong && (
@@ -371,31 +353,18 @@ function Book({
         />
       ) : (
         <>
-          <header className="flex h-14 shrink-0 items-center gap-1 px-2">
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Back to library"
-              onClick={onBack}
-            >
-              <ArrowLeft className="size-5" />
-            </Button>
+          <TopBar
+            onBack={onBack}
+            onSettings={() => setSettingsOpen(true)}
+            className="shrink-0"
+          >
             <div className="min-w-0 flex-1 text-center">
               <h1 className="truncate text-sm font-semibold">{book.title}</h1>
               <div className="truncate text-xs text-page-muted">
                 {chapterTitle(blocks, cur)}
               </div>
             </div>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Reading settings"
-              onClick={() => setSettingsOpen(true)}
-              className="font-reading text-lg"
-            >
-              Aa
-            </Button>
-          </header>
+          </TopBar>
 
           <PlayerView
             player={player}

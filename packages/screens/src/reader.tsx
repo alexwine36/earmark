@@ -14,6 +14,7 @@ import {
   memo,
   type PointerEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -21,7 +22,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { blockAtPage, bookPages, chapterTitle, charStarts } from "./book-state";
+import {
+  blockAtPage,
+  bookPages,
+  chapterTitle,
+  charStarts,
+  charsPerPage,
+} from "./book-state";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
 export type Wash = { kind: State; index: number; lo: number; hi: number };
@@ -39,8 +46,6 @@ type ReaderProps = {
   onIndex: (index: number) => void;
   /** The reader turned or scrolled the page by hand. */
   onManual: () => void;
-  onPick: (index: number) => void;
-  picked?: number;
   wash?: Wash | null;
   /** The block the narrator is reading during follow-along. */
   narrator?: number;
@@ -51,9 +56,9 @@ type ReaderProps = {
   listen: ReactNode;
   /** After the page count in the controls, e.g. "9 min left in chapter". */
   left?: string;
-  /** Above the bottom edge, while the controls are hidden: the landing bar, pills. */
+  /** A row under the page: the landing bar, pills. */
   notice?: ReactNode;
-  /** A bar over the bottom of the page (the mini player); it hides the page number. */
+  /** A row at the bottom (the mini player), in place of the page number and progress. */
   bar?: ReactNode;
 };
 
@@ -79,14 +84,23 @@ export function Reader(p: ReaderProps) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [spine, setSpine] = useState(blocks[target.index]?.spine ?? 0);
   const [page, setPage] = useState(0);
-  const [pages, setPages] = useState(1);
+  // Each chapter laid out at this page size and font: spine → [characters, pages].
+  const [laid, setLaid] = useState({
+    key: "",
+    pages: new Map<number, [number, number]>(),
+  });
+  const pages = laid.pages.get(spine)?.[1] ?? 1;
   const [shown, setShown] = useState(false);
   const [contents, setContents] = useState(false);
   const [drag, setDrag] = useState<number>();
   const back = useRef<HTMLButtonElement>(null);
-  // Opening the controls moves focus into them, so a keyboard lands on Back.
+  const showButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  // Opening the controls moves focus to Back; closing them by keyboard, back to "Show controls".
   useEffect(() => {
     if (shown) back.current?.focus();
+    else if (refocus.current) showButton.current?.focus();
+    refocus.current = false;
   }, [shown]);
   // The block to keep in view across re-layouts (resize, font size).
   const anchor = useRef(target.index);
@@ -94,6 +108,7 @@ export function Reader(p: ReaderProps) {
   // After a chapter turn: open the new chapter at its first or last page.
   const edge = useRef<"first" | "last" | null>(null);
   const [first, last] = ranges.get(spine) ?? [0, -1];
+  const starts = useMemo(() => charStarts(blocks), [blocks]);
 
   useLayoutEffect(() => {
     const el = outer.current;
@@ -162,15 +177,22 @@ export function Reader(p: ReaderProps) {
   );
 
   // Lay out, then go where we should be: a new target, a chapter edge, or the anchor.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a font size change re-lays out
   useLayoutEffect(() => {
     const el = outer.current;
-    if (!el || size.w === 0) return;
-    const n =
+    if (!el || size.w === 0 || size.h === 0) return;
+    const n = Math.max(
+      1,
       layout === "scroll"
         ? Math.ceil(el.scrollHeight / el.clientHeight)
-        : Math.ceil(el.scrollWidth / el.clientWidth);
-    setPages(Math.max(1, n));
+        : Math.ceil(el.scrollWidth / el.clientWidth),
+    );
+    const key = `${size.w}x${size.h}/${p.fontSize}/${layout}`;
+    const chars = (starts[last + 1] ?? 0) - (starts[first] ?? 0);
+    setLaid((l) => {
+      const known = l.key === key ? l.pages : new Map();
+      if (known.get(spine)?.[1] === n) return l;
+      return { key, pages: new Map(known).set(spine, [chars, n]) };
+    });
     if (seen.current !== target) {
       seen.current = target;
       jump(target.index);
@@ -193,6 +215,8 @@ export function Reader(p: ReaderProps) {
     p.fontSize,
     layout,
     first,
+    last,
+    starts,
     jump,
     reveal,
     showPage,
@@ -203,7 +227,7 @@ export function Reader(p: ReaderProps) {
   const settle = useCallback(() => {
     const el = outer.current;
     if (el && layout === "scroll")
-      setPage(Math.floor(el.scrollTop / el.clientHeight));
+      setPage(Math.floor(el.scrollTop / Math.max(1, el.clientHeight)));
     const i = lineBlock();
     if (i === undefined) return;
     anchor.current = i;
@@ -255,8 +279,16 @@ export function Reader(p: ReaderProps) {
     jump(i);
   };
 
-  const starts = useMemo(() => charStarts(blocks), [blocks]);
-  const book = bookPages(starts, first, last, pages);
+  // A page of text at this size and font, until a full chapter is measured.
+  const guess =
+    ((size.w - GAP) / (0.5 * p.fontSize)) * (size.h / (1.6 * p.fontSize));
+  const book = bookPages(
+    starts,
+    first,
+    last,
+    pages,
+    charsPerPage(laid.pages.values(), guess),
+  );
   /** Goes to book page `n` (from 0): the scrubber. */
   const toPage = (n: number) => {
     const k = n - book.before;
@@ -267,8 +299,8 @@ export function Reader(p: ReaderProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.key === "Escape") return setShown(false);
       if (
+        shown ||
         e.defaultPrevented ||
         t.closest("input, [role=slider], [role=dialog]") ||
         // Space on a focused control presses it.
@@ -283,33 +315,44 @@ export function Reader(p: ReaderProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout, turn]);
+  }, [layout, turn, shown]);
 
-  // Swipe to turn; a swipe isn't also a tap on a paragraph.
-  const swipe = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  // Swipe to turn, anywhere on the page; the click that ends a swipe isn't also a tap.
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   const onPointerDown = (e: PointerEvent) => {
-    swipe.current = { x: e.clientX, y: e.clientY, moved: false };
+    swipe.current = { x: e.clientX, y: e.clientY };
   };
   const onPointerUp = (e: PointerEvent) => {
     const s = swipe.current;
+    swipe.current = null;
     if (!s || layout !== "paged") return;
     const dx = e.clientX - s.x;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - s.y)) {
-      s.moved = true;
+      swiped.current = true;
       turn(dx < 0 ? 1 : -1);
     }
   };
-  /** A tap in the middle picks the paragraph under it and shows the controls. */
+  /** Whether this click ends a swipe; it's read once. */
+  const endsSwipe = () => {
+    const s = swiped.current;
+    swiped.current = false;
+    return s;
+  };
+  /** A tap in the middle shows the controls (not on a button, a link or a selection). */
   const onClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
-    if (swipe.current?.moved || t.closest("button, a")) return;
-    const b = t.closest<HTMLElement>("[data-i]");
-    if (b) p.onPick(Number(b.dataset.i));
+    if (t.closest("button, a")) return;
+    if (endsSwipe() || getSelection()?.isCollapsed === false) return;
     setShown(true);
+  };
+  const hide = () => {
+    refocus.current = true;
+    setShown(false);
   };
 
   const paged = layout === "paged";
-  const { wash, narrator, picked } = p;
+  const { wash, narrator } = p;
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
   const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
@@ -317,6 +360,7 @@ export function Reader(p: ReaderProps) {
     <div className="relative flex min-h-0 flex-1 flex-col">
       {!shown && (
         <Button
+          ref={showButton}
           variant="ghost"
           size="sm"
           onClick={() => setShown(true)}
@@ -328,14 +372,17 @@ export function Reader(p: ReaderProps) {
       <p className="truncate px-12 pt-4 pb-2 text-center text-xs text-page-muted">
         {p.title}
       </p>
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: a tap is a pointer shortcut; keyboards use "Show controls" */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above; keyboard picking is deferred (design.md) */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: taps and swipes are pointer shortcuts; keyboards use "Show controls" and the page buttons */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above */}
+      <div
+        inert={shown}
+        onClick={onClick}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        className="relative flex min-h-0 flex-1 flex-col"
+      >
         <div
           ref={outer}
-          onClick={onClick}
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
           onScroll={paged ? undefined : onScroll}
           onWheel={paged ? undefined : onManual}
           onTouchMove={paged ? undefined : onManual}
@@ -379,7 +426,6 @@ export function Reader(p: ReaderProps) {
                   land={land?.kind}
                   mark={i === wash?.index || i === narrator}
                   narrator={i === narrator}
-                  picked={i === picked}
                   maxImage={maxImage}
                 />
               );
@@ -397,7 +443,7 @@ export function Reader(p: ReaderProps) {
               key={label}
               type="button"
               aria-label={label}
-              onClick={() => turn(step)}
+              onClick={() => endsSwipe() || turn(step)}
               className={cn(
                 "absolute inset-y-0 w-1/3 focus-visible:bg-page-ink/5 focus-visible:outline-none",
                 side,
@@ -405,25 +451,28 @@ export function Reader(p: ReaderProps) {
             />
           ))}
       </div>
-      <p
-        data-page-number
-        className="h-10 pt-1 text-center text-xs text-page-muted tabular-nums"
-      >
-        {!p.bar && size.w > 0 && at + 1}
-      </p>
-      {/* The mini player carries its own progress. */}
-      {!p.bar && (
-        <Progress
-          aria-label="Book progress"
-          value={(100 * (at + 1)) / book.total}
-          className="absolute inset-x-0 bottom-0 h-1 rounded-none"
-        />
-      )}
-      {!shown && (p.notice || p.bar) && (
-        <div className="absolute inset-x-3 bottom-3 mx-auto flex max-w-xl flex-col items-center gap-2">
+      {p.notice && (
+        <div className="flex flex-col items-center gap-2 px-3 pt-2">
           {p.notice}
-          {p.bar}
         </div>
+      )}
+      {p.bar ? (
+        // The mini player carries its own progress.
+        <div className="mx-auto w-full max-w-xl px-3 pt-2 pb-3">{p.bar}</div>
+      ) : (
+        <>
+          <p
+            data-page-number
+            className="h-10 pt-1 text-center text-xs text-page-muted tabular-nums"
+          >
+            {size.w > 0 && at + 1}
+          </p>
+          <Progress
+            aria-label="Book progress"
+            value={(100 * (at + 1)) / book.total}
+            className="absolute inset-x-0 bottom-0 h-1 rounded-none"
+          />
+        </>
       )}
 
       {shown && (
@@ -433,64 +482,57 @@ export function Reader(p: ReaderProps) {
             onClick={() => setShown(false)}
             className="absolute inset-0 z-10 bg-black/40"
           />
-          <header className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-1 bg-page px-2 shadow-sm">
-            <Button
-              ref={back}
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Back"
-              onClick={p.onBack}
+          <div
+            role="dialog"
+            aria-label="Reading controls"
+            onKeyDown={(e) => e.key === "Escape" && hide()}
+          >
+            <TopBar
+              backRef={back}
+              onBack={p.onBack}
+              onSettings={p.onSettings}
+              className="absolute inset-x-0 top-0 z-10 bg-page shadow-sm"
             >
-              <ArrowLeft className="size-5" />
-            </Button>
-            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-semibold">
-              {chapter ?? p.title}
-            </h1>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Contents"
-              onClick={() => setContents(true)}
-            >
-              <List className="size-5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              aria-label="Reading settings"
-              onClick={p.onSettings}
-              className="font-reading text-lg"
-            >
-              Aa
-            </Button>
-          </header>
-          <div className="absolute inset-x-3 bottom-3 z-10 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl bg-page p-4 shadow-pill">
-            <Slider
-              aria-label="Page"
-              aria-valuetext={`Page ${at + 1} of ${book.total}`}
-              value={[at]}
-              max={Math.max(0, book.total - 1)}
-              onValueChange={([n]) => setDrag(n)}
-              onValueCommit={([n]) => {
-                setDrag(undefined);
-                if (n !== undefined) toPage(n);
-              }}
-            />
-            <p className="text-center text-xs text-page-muted tabular-nums">
-              p. {at + 1} of {book.total}
-              {p.left && ` · ${p.left}`}
-            </p>
-            <div className="flex items-center justify-between gap-3">
-              {/* shortcut: search doesn't exist yet; wire it up when it does. */}
+              <h1 className="min-w-0 flex-1 truncate text-center text-sm font-semibold">
+                {chapter ?? p.title}
+              </h1>
               <Button
                 variant="ghost"
                 size="icon-lg"
-                aria-label="Search"
-                disabled
+                aria-label="Contents"
+                onClick={() => setContents(true)}
               >
-                <Search className="size-5" />
+                <List className="size-5" />
               </Button>
-              {p.listen}
+            </TopBar>
+            <div className="absolute inset-x-3 bottom-3 z-10 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl bg-page p-4 shadow-pill">
+              <Slider
+                aria-label="Page"
+                aria-valuetext={`Page ${at + 1} of ${book.total}`}
+                value={[at]}
+                max={Math.max(0, book.total - 1)}
+                onValueChange={([n]) => setDrag(n)}
+                onValueCommit={([n]) => {
+                  setDrag(undefined);
+                  if (n !== undefined) toPage(n);
+                }}
+              />
+              <p className="text-center text-xs text-page-muted tabular-nums">
+                p. {at + 1} of {book.total}
+                {p.left && ` · ${p.left}`}
+              </p>
+              <div className="flex items-center justify-between gap-3">
+                {/* shortcut: search doesn't exist yet; wire it up when it does. */}
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label="Search"
+                  disabled
+                >
+                  <Search className="size-5" />
+                </Button>
+                {p.listen}
+              </div>
             </div>
           </div>
         </>
@@ -526,6 +568,45 @@ export function Reader(p: ReaderProps) {
   );
 }
 
+/** The reader's and the player's top bar: Back, then `children`, then Aa. */
+export function TopBar({
+  backRef,
+  onBack,
+  onSettings,
+  className,
+  children,
+}: {
+  backRef?: Ref<HTMLButtonElement>;
+  onBack: () => void;
+  onSettings: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <header className={cn("flex h-14 items-center gap-1 px-2", className)}>
+      <Button
+        ref={backRef}
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Back"
+        onClick={onBack}
+      >
+        <ArrowLeft className="size-5" />
+      </Button>
+      {children}
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Reading settings"
+        onClick={onSettings}
+        className="font-reading text-lg"
+      >
+        Aa
+      </Button>
+    </header>
+  );
+}
+
 function ChapterButton({
   onClick,
   children,
@@ -549,7 +630,6 @@ const Block = memo(function Block({
   land,
   mark,
   narrator,
-  picked,
   maxImage,
 }: {
   block: ContentBlock;
@@ -558,7 +638,6 @@ const Block = memo(function Block({
   land?: State;
   mark: boolean;
   narrator: boolean;
-  picked: boolean;
   maxImage?: number;
 }) {
   const attrs = {
@@ -567,7 +646,6 @@ const Block = memo(function Block({
     "data-land": land,
     "data-mark": mark ? "" : undefined,
     "data-narrator": narrator ? "" : undefined,
-    "data-picked": picked ? "" : undefined,
   };
   if (b.kind === "heading")
     return (
