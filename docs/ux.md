@@ -299,6 +299,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 - **Tapping a paragraph** outlines it and offers **Play from here**, Highlight and Copy. Highlight and Copy are suggestions from the canvas; neither has been planned.
 
 **Player:** tinted from the cover. From top to bottom:
+- a top bar: back and Aa (the reading settings, so text size and "Keep playing while I read" are reachable while listening);
 - a large cover;
 - the chapter and title;
 - the sentence being read now, in italics (tap it to open the reader there);

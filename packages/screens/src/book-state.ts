@@ -40,6 +40,18 @@ export function through(map: BlockMap | null, i: number, ms: number) {
   return Math.min(1, Math.max(0, (ms - start) / Math.max(1, next - start)));
 }
 
+const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+/** The sentence `through` (0–1) of the way into `text`, at an even pace: the narrator's. */
+export function sentenceAt(text: string, through: number) {
+  let found = "";
+  for (const s of sentences.segment(text)) {
+    found = s.segment;
+    if (s.index + s.segment.length > through * text.length) break;
+  }
+  return found.trim();
+}
+
 /** The heading of the chapter holding block `i`. */
 export function chapterTitle(blocks: ContentBlock[], i: number) {
   const spine = blocks[i]?.spine;
@@ -124,6 +136,23 @@ export function bookPages(
   const before = Math.round(begin / per);
   const after = Math.round(((starts.at(-1) ?? end) - end) / per);
   return { before, total: before + pages + after, per, end, pages };
+}
+
+/**
+ * The book page (from 0) holding block `i` outside the open chapter: `blockAtPage` reversed.
+ * Kept to the book's pages, which rounding around a short chapter can leave one short.
+ */
+export function pageAt(
+  starts: number[],
+  book: ReturnType<typeof bookPages>,
+  i: number,
+) {
+  const at = starts[i] ?? 0;
+  const p =
+    at < book.end
+      ? Math.min(book.before - 1, Math.floor(at / book.per))
+      : book.before + book.pages + Math.floor((at - book.end) / book.per);
+  return Math.min(book.total - 1, Math.max(0, p));
 }
 
 /** The block at book page `p` (from 0), a page outside the open chapter. */

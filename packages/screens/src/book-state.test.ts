@@ -5,7 +5,9 @@ import {
   chapterTitle,
   charStarts,
   charsPerPage,
+  pageAt,
   savedMs,
+  sentenceAt,
   spineRanges,
   startIndex,
   through,
@@ -84,6 +86,19 @@ test("book pages are estimated from the open chapter", () => {
   expect(blockAtPage(starts, pages, 0)).toBe(0);
   expect(blockAtPage(starts, pages, 4)).toBe(3);
   expect(blockAtPage(starts, pages, 5)).toBe(3);
+  // Back the other way, for the blocks outside the open chapter.
+  expect(pageAt(starts, pages, 0)).toBe(0);
+  expect(pageAt(starts, pages, 3)).toBe(4);
+  for (const i of [0, 3])
+    expect(blockAtPage(starts, pages, pageAt(starts, pages, i))).toBe(i);
+  // Short chapters either side of the open one round to no pages; their blocks still get
+  // one of the book's pages, never p. 0 or one past the end.
+  const short = [text(40, 0), text(1000, 1), text(40, 2)];
+  const s2 = charStarts(short);
+  const p2 = bookPages(s2, 1, 1, 10, 100);
+  expect(p2).toMatchObject({ before: 0, total: 10 });
+  expect(pageAt(s2, p2, 0)).toBe(0);
+  expect(pageAt(s2, p2, 2)).toBe(9);
   // A short chapter (a part title) doesn't set the page size: 8 characters on one page
   // would make a 500,000-character book 62,500 pages long.
   expect(charsPerPage([[8, 1]], 1200)).toBe(1200);
@@ -101,4 +116,12 @@ test("book pages are estimated from the open chapter", () => {
   expect(
     charStarts([{ id: "i", spine: 0, kind: "image", text: "", href: "a.png" }]),
   ).toEqual([0, 1000]);
+});
+
+test("the sentence being read now", () => {
+  const text = "Mole had been working. Spring was moving! Up we go.";
+  expect(sentenceAt(text, 0)).toBe("Mole had been working.");
+  expect(sentenceAt(text, 0.5)).toBe("Spring was moving!");
+  expect(sentenceAt(text, 1)).toBe("Up we go.");
+  expect(sentenceAt("", 0.5)).toBe("");
 });

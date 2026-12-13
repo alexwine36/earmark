@@ -83,6 +83,9 @@
   --tint-button-foreground: oklch(
     0.98 calc(0.01 * var(--tint-c)) var(--tint-h)
   );
+  /* Ghost buttons' hover; --primary stays moss: progress fills don't take the tint. */
+  --accent: color-mix(in oklch, var(--tint-foreground) 10%, transparent);
+  --accent-foreground: var(--tint-foreground);
 }
 .dark .tint {
   --tint: oklch(0.26 calc(0.05 * var(--tint-c)) var(--tint-h));
@@ -180,6 +183,10 @@
   transition:
     background-color 300ms,
     box-shadow 300ms;
+}
+[data-block][data-picked] {
+  outline: 1.5px solid var(--page-mark);
+  outline-offset: 6px;
 }
 @keyframes land {
   from {

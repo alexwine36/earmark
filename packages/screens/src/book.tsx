@@ -10,26 +10,29 @@ import {
 } from "@repo/ui/components/sheet";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
-import { ArrowDown, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
 import {
   chapterTitle,
+  charStarts,
   savedMs,
+  sentenceAt,
   spineRanges,
   startIndex,
   through,
   unavailable,
 } from "./book-state";
-import type {
-  BlockMap,
-  BookDetail,
-  ContentBlock,
-  DataClient,
-  Position,
+import {
+  type BlockMap,
+  type BookDetail,
+  type ContentBlock,
+  cover,
+  type DataClient,
+  type Position,
 } from "./client";
-import { MiniPlayer, minutes, PlayerView, SpeedButton } from "./player";
-import { Reader, TopBar, type Wash } from "./reader";
+import { leftMs, MiniPlayer, minutes, PlayerView, useSleep } from "./player";
+import { Reader, type Wash } from "./reader";
 import {
   blockAt,
   chapterSpan,
@@ -157,11 +160,11 @@ function Book({
 
   const [player] = useState(() => createPlayer(bookId, book.audioMs));
   useEffect(() => () => player.release(), [player]);
-  const playing = usePlayerState(player, (p) => p.playing);
   const rate = usePlayerState(player, (p) => p.rate);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const spines = useMemo(() => blocks.map((b) => b.spine), [blocks]);
   const ranges = useMemo(() => spineRanges(blocks), [blocks]);
+  const starts = useMemo(() => charStarts(blocks), [blocks]);
   const assetUrl = useCallback(
     (href: string) => client.assetUrl(bookId, href),
     [client, bookId],
@@ -179,7 +182,9 @@ function Book({
   const nowIndex = usePlayerState(player, (p) =>
     map ? Math.max(0, blockAt(map, p.ms)) : index,
   );
-  const followAlong = mode === "read" && settings.follow && playing;
+  // Set by a switch to Read while playing: the mini player stays up through a pause.
+  const [along, setAlong] = useState(false);
+  const followAlong = mode === "read" && settings.follow && along;
 
   const listenFrom = (start: { ms: number; kind: State; index: number }) => {
     player.seek(start.ms, true);
@@ -233,6 +238,7 @@ function Book({
   const toRead = () => {
     // Decision 1: switching to Read pauses, unless follow-along is on.
     if (!settings.follow) player.pause();
+    setAlong(player.playing);
     const l = map && readLanding(map, player.ms);
     if (l) {
       setTarget({ index: l.index });
@@ -262,17 +268,29 @@ function Book({
     setFollowing(false);
   }, []);
 
+  /** ‹¶ or ¶›: the next synced paragraph that way, if there is one. */
   const paragraph = (step: 1 | -1) => {
-    if (!map) return;
-    const i = timedStep(map, nowIndex, step);
-    player.seek(Math.max(0, timeOf(map, i) - LEAD_MS));
-    setFollowing(true);
+    const i = map ? timedStep(map, nowIndex, step) : nowIndex;
+    if (!map || i === nowIndex) return undefined;
+    return () => {
+      player.seek(Math.max(0, timeOf(map, i) - LEAD_MS));
+      setFollowing(true);
+    };
   };
 
-  const cur = mode === "read" ? index : nowIndex;
-  const span = map
-    ? chapterSpan(spines, map, cur, totalMs)
-    : ([0, totalMs] as [number, number]);
+  const spanOf = (i: number): [number, number] =>
+    map ? chapterSpan(spines, map, i, totalMs) : [0, totalMs];
+  // The narrator's chapter: the player's, the mini player's and the sleep timer's.
+  const span = spanOf(nowIndex);
+  const sleep = useSleep(player, map ? span[1] : undefined);
+  // Past the last synced block, where the narrator is isn't known: no sentence then.
+  const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
+  // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
+  const now = usePlayerState(player, (p) =>
+    mode === "listen" && !lost
+      ? sentenceAt(blocks[nowIndex]?.text ?? "", through(map, nowIndex, p.ms))
+      : "",
+  );
 
   const barEl = bar && (
     <LandingBar
@@ -287,130 +305,117 @@ function Book({
     </LandingBar>
   );
 
-  const backPill = followAlong && !following && (
-    <Pill
-      onClick={() => {
-        setFollowing(true);
-        setTarget({ index: nowIndex });
-      }}
-    >
-      Back to narrator
-      <ArrowDown className="size-4" />
-    </Pill>
+  // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
+  const listened = (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1);
+  const coverArt = {
+    title: book.title,
+    author: book.author,
+    tint: book.tint,
+    chapter: chapterTitle(blocks, nowIndex),
+  };
+
+  const settingsSheet = (
+    <ReaderSettings
+      open={settingsOpen}
+      onOpenChange={setSettingsOpen}
+      settings={settings}
+      onChange={setSettings}
+    />
   );
+
+  if (mode === "listen")
+    return (
+      <>
+        <PlayerView
+          player={player}
+          {...coverArt}
+          cover={cover(client, book, "player")}
+          now={now}
+          span={span}
+          progress={listened}
+          fontSize={settings.fontSize}
+          sleep={sleep}
+          onBack={onBack}
+          onRead={toRead}
+          onSettings={() => setSettingsOpen(true)}
+          notice={barEl}
+        />
+        {settingsSheet}
+      </>
+    );
 
   return (
     <div
       data-page={settings.page}
       className="flex h-dvh flex-col bg-page text-page-ink"
     >
-      {mode === "read" ? (
-        <Reader
-          blocks={blocks}
-          ranges={ranges}
-          assetUrl={assetUrl}
-          layout={settings.layout}
-          fontSize={settings.fontSize}
-          target={target}
-          onIndex={setIndex}
-          onManual={onManual}
-          wash={wash}
-          narrator={followAlong ? nowIndex : undefined}
-          title={book.title}
-          onBack={onBack}
-          onSettings={() => setSettingsOpen(true)}
-          left={
-            map
-              ? `${minutes((span[1] - timeOf(map, index)) / (rate || 1))} left in chapter`
-              : undefined
-          }
-          listen={
-            <ModeSwitch
-              to="listen"
-              label="Listen from here"
-              unavailable={unavailable(book, map, index)}
-              onSwitch={toListen}
-            />
-          }
-          notice={
-            (barEl || backPill) && (
-              <>
-                {barEl}
-                {backPill}
-              </>
-            )
-          }
-          bar={
-            followAlong && (
-              <MiniPlayer
-                player={player}
-                chapterEnd={span[1]}
-                onOpen={() => setMode("listen")}
-                onParagraph={paragraph}
-              />
-            )
-          }
-        />
-      ) : (
-        <>
-          <TopBar
-            onBack={onBack}
-            onSettings={() => setSettingsOpen(true)}
-            className="shrink-0"
-          >
-            <div className="min-w-0 flex-1 text-center">
-              <h1 className="truncate text-sm font-semibold">{book.title}</h1>
-              <div className="truncate text-xs text-page-muted">
-                {chapterTitle(blocks, cur)}
-              </div>
-            </div>
-          </TopBar>
-
-          <PlayerView
-            player={player}
-            prev={blocks[nowIndex - 1]?.text}
-            now={blocks[nowIndex]?.text}
-            next={blocks[nowIndex + 1]?.text}
-            through={(ms) => through(map, nowIndex, ms)}
-            span={span}
-            fontSize={settings.fontSize}
-            onParagraph={paragraph}
-            onRead={toRead}
-            notice={barEl}
+      <Reader
+        blocks={blocks}
+        ranges={ranges}
+        assetUrl={assetUrl}
+        layout={settings.layout}
+        fontSize={settings.fontSize}
+        target={target}
+        onIndex={setIndex}
+        onManual={onManual}
+        wash={wash}
+        narrator={followAlong ? nowIndex : undefined}
+        title={book.title}
+        onBack={onBack}
+        onSettings={() => setSettingsOpen(true)}
+        left={
+          map
+            ? `${minutes(leftMs(spanOf(index)[1], timeOf(map, index), rate))} left in chapter`
+            : undefined
+        }
+        listen={
+          <ModeSwitch
+            to="listen"
+            label="Listen from here"
+            unavailable={unavailable(book, map, index)}
+            onSwitch={toListen}
           />
-          <footer className="mx-auto flex w-full max-w-xl shrink-0 items-center justify-between gap-3 px-3 pt-2 pb-5">
-            <SpeedButton player={player} />
-            <ModeSwitch to="read" onSwitch={toRead} />
-          </footer>
-        </>
-      )}
-
-      <ReaderSettings
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        settings={settings}
-        onChange={setSettings}
+        }
+        notice={barEl}
+        playFrom={
+          followAlong && map
+            ? (i) => {
+                const s = listenStart(map, i);
+                return (
+                  s &&
+                  (() => {
+                    listenFrom(s);
+                    setFollowing(true);
+                  })
+                );
+              }
+            : undefined
+        }
+        onBackToNarrator={
+          followAlong && !following
+            ? () => {
+                setFollowing(true);
+                setTarget({ index: nowIndex });
+              }
+            : undefined
+        }
+        bar={
+          followAlong && (
+            <MiniPlayer
+              player={player}
+              {...coverArt}
+              cover={cover(client, book, "grid")}
+              chapterEnd={span[1]}
+              progress={listened}
+              onOpen={() => setMode("listen")}
+              onPrev={paragraph(-1)}
+              onNext={paragraph(1)}
+            />
+          )
+        }
       />
+      {settingsSheet}
     </div>
-  );
-}
-
-function Pill({
-  onClick,
-  children,
-}: {
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      variant="pill"
-      size="sm"
-      onClick={onClick}
-      className="h-9 bg-page-ink px-3.5 text-page hover:bg-page-ink"
-    >
-      {children}
-    </Button>
   );
 }
 

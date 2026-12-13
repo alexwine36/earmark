@@ -1,8 +1,13 @@
+import type { Tint } from "@repo/bindings";
+import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
+import { ModeSwitch } from "@repo/ui/components/mode-switch";
+import { Progress } from "@repo/ui/components/progress";
 import { Slider } from "@repo/ui/components/slider";
 import { cn } from "@repo/ui/lib/utils";
 import {
-  BookOpen,
+  ArrowLeft,
+  Moon,
   Pause,
   PilcrowLeft,
   PilcrowRight,
@@ -10,7 +15,9 @@ import {
   RotateCcw,
   RotateCw,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useReducer, useState } from "react";
+import { tintStyle, useTint } from "./appearance";
+import { SettingsButton } from "./reader";
 import { type Player, usePlayerState } from "./use-player";
 
 /** 1:05 or 1:02:05. */
@@ -28,6 +35,15 @@ export function minutes(ms: number) {
   return m < 1 ? "less than a minute" : `${m} min`;
 }
 
+/** Real time from audio time `ms` to `end`, at playback `rate`. */
+export function leftMs(end: number, ms: number, rate: number) {
+  return Math.max(0, (end - ms) / (rate || 1));
+}
+
+/** The strong button on the tint (docs/ux.md, "Cover tint"). */
+const TINT_BUTTON =
+  "bg-tint-button text-tint-button-foreground hover:bg-tint-button/90";
+
 function PlayPause({ player, big }: { player: Player; big?: boolean }) {
   const playing = usePlayerState(player, (p) => p.playing);
   const Icon = playing ? Pause : Play;
@@ -37,138 +53,91 @@ function PlayPause({ player, big }: { player: Player; big?: boolean }) {
       size="icon-lg"
       aria-label={playing ? "Pause" : "Play"}
       onClick={playing ? player.pause : player.play}
-      className={cn(
-        big &&
-          "size-[72px] bg-page-ink text-page shadow-none hover:bg-page-ink",
-      )}
+      className={cn(big && ["size-[72px] shadow-none", TINT_BUTTON])}
     >
       <Icon className={cn("fill-current", big ? "size-8" : "size-5")} />
     </Button>
   );
 }
 
-/** ¶‹ and ›¶ around the controls between them. */
-function ParagraphButtons({
-  onParagraph,
-  children,
-}: {
-  onParagraph: (step: 1 | -1) => void;
-  children: ReactNode;
-}) {
-  return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Previous paragraph"
-        onClick={() => onParagraph(-1)}
-      >
-        <PilcrowLeft className="size-5" />
-      </Button>
-      {children}
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Next paragraph"
-        onClick={() => onParagraph(1)}
-      >
-        <PilcrowRight className="size-5" />
-      </Button>
-    </>
-  );
-}
-
 type PlayerViewProps = {
   player: Player;
-  prev?: string;
-  now?: string;
-  next?: string;
-  /** How far the narrator at `ms` is into the "now" block, 0–1. */
-  through: (ms: number) => number;
+  title: string;
+  author: string;
+  /** The cover image's URL; without one, the generated cover. */
+  cover?: string;
+  tint: Tint | null | undefined;
+  chapter?: string;
+  /** The sentence being read now. */
+  now: string;
   /** The chapter's [start, end) in ms. */
   span: [number, number];
+  /** How far through the book, 0–100: the bar along the bottom edge (the cover's, mini). */
+  progress: number;
   fontSize: number;
-  onParagraph: (step: 1 | -1) => void;
+  onBack: () => void;
   onRead: () => void;
+  onSettings: () => void;
+  sleep: ReturnType<typeof useSleep>;
   /** The landing bar, above the scrubber so it never covers the transport. */
   notice?: ReactNode;
 };
 
-/** Listen mode: the "now" text, the scrubber and the transport (docs/ux.md). */
+/** Listen mode, tinted from the cover (docs/ux.md, "Design push decisions"). */
 export function PlayerView(p: PlayerViewProps) {
   const { player, span } = p;
-  const [start, end] = span;
-  const ms = usePlayerState(player, (pl) => pl.ms);
   const error = usePlayerState(player, (pl) => pl.error);
-  const [drag, setDrag] = useState<number | null>(null);
-  const at = Math.min(Math.max(drag ?? ms, start), end);
-  const box = useRef<HTMLDivElement>(null);
-  const nowEl = useRef<HTMLParagraphElement>(null);
-  const through = p.through(ms);
-
-  // Follow the narrator through a paragraph taller than the view.
-  useEffect(() => {
-    const b = box.current;
-    const n = nowEl.current;
-    if (!b || !n) return;
-    const room = Math.max(0, n.offsetHeight - b.clientHeight * 0.6);
-    // Start the paragraph below the top fade, with the end of the last one above it.
-    b.scrollTop = n.offsetTop - b.clientHeight * 0.2 + room * through;
-  }, [through]);
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
-      {/* Tapping the text is a pointer shortcut for the "Read from here" button below. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the button below is the accessible control */}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the button below is the accessible control */}
-      <div
-        ref={box}
-        onClick={p.onRead}
-        className="relative flex min-h-0 flex-1 cursor-pointer flex-col gap-5 overflow-hidden px-7 pt-6 pb-10 font-reading [mask-image:linear-gradient(transparent,#000_14%,#000_80%,transparent)]"
-      >
-        <p className="line-clamp-1 text-page-muted opacity-60">{p.prev}</p>
-        <p
-          ref={nowEl}
-          className="leading-normal text-pretty"
+    <div
+      className="tint relative flex h-dvh flex-col bg-tint text-tint-foreground"
+      style={useTint(p.tint)}
+    >
+      <header className="flex h-14 shrink-0 items-center justify-between px-2">
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Back to the book"
+          onClick={p.onBack}
+        >
+          <ArrowLeft className="size-5" />
+        </Button>
+        <SettingsButton onClick={p.onSettings} />
+      </header>
+      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-7 pb-7">
+        <div className="flex min-h-0 flex-1 justify-center py-2">
+          <BookCover
+            title={p.title}
+            author={p.author}
+            src={p.cover}
+            style={tintStyle(p.tint, true)}
+            className="max-h-96 shadow-xl"
+          />
+        </div>
+        <div className="mt-5 text-center">
+          <div className="truncate text-sm text-tint-muted-foreground">
+            {p.chapter}
+          </div>
+          <h1 className="truncate font-reading text-xl">{p.title}</h1>
+        </div>
+        <button
+          type="button"
+          title="Read from here"
+          onClick={p.onRead}
+          className="mt-4 line-clamp-3 min-h-[3lh] font-reading leading-snug text-pretty italic"
           style={{ fontSize: p.fontSize * 1.25 }}
         >
           {p.now}
-        </p>
-        <p className="line-clamp-2 text-page-muted opacity-60">{p.next}</p>
-      </div>
-      <div className="flex justify-center pb-1">
-        <Button variant="ghost" size="sm" onClick={p.onRead}>
-          <BookOpen />
-          Read from here
-        </Button>
-      </div>
-      {error && (
-        <p role="alert" className="px-7 pb-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {p.notice && <div className="px-3 pb-2">{p.notice}</div>}
-      <div className="px-7 pt-3">
-        <Slider
-          aria-label="Position in chapter"
-          aria-valuetext={`${clock(at - start)} of ${clock(end - start)}`}
-          min={start}
-          max={Math.max(end, start + 1)}
-          step={1000}
-          value={[at]}
-          onValueChange={([v]) => setDrag(v ?? null)}
-          onValueCommit={([v]) => {
-            setDrag(null);
-            if (v !== undefined) player.seek(v);
-          }}
-        />
-        <div className="mt-2 flex justify-between text-xs text-page-muted tabular-nums">
-          <span>{clock(at - start)}</span>
-          <span>−{clock(end - at)}</span>
-        </div>
-      </div>
-      <div className="flex items-center justify-between px-5 pt-3">
-        <ParagraphButtons onParagraph={p.onParagraph}>
+        </button>
+        {error && (
+          <p role="alert" className="pt-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {p.notice && <div className="pt-2">{p.notice}</div>}
+        <Scrubber player={player} span={span} />
+        <div className="mt-3 flex items-center justify-between">
+          <SpeedButton player={player} />
           <Button
             variant="ghost"
             size="icon-lg"
@@ -186,7 +155,54 @@ export function PlayerView(p: PlayerViewProps) {
           >
             <RotateCw className="size-5" />
           </Button>
-        </ParagraphButtons>
+          <SleepButton
+            player={player}
+            sleep={p.sleep.sleep}
+            onCycle={p.sleep.cycle}
+          />
+        </div>
+        <div className="mt-4 flex justify-end">
+          <ModeSwitch to="read" onSwitch={p.onRead} className={TINT_BUTTON} />
+        </div>
+      </div>
+      <Progress
+        aria-label="Through the book"
+        value={p.progress}
+        className="absolute inset-x-0 bottom-0 h-1 rounded-none"
+      />
+    </div>
+  );
+}
+
+/** The chapter slider and its times: the only part that changes on every tick. */
+function Scrubber({
+  player,
+  span: [start, end],
+}: {
+  player: Player;
+  span: [number, number];
+}) {
+  const ms = usePlayerState(player, (pl) => pl.ms);
+  const [drag, setDrag] = useState<number | null>(null);
+  const at = Math.min(Math.max(drag ?? ms, start), end);
+  return (
+    <div className="mt-5">
+      <Slider
+        aria-label="Position in chapter"
+        aria-valuetext={`${clock(at - start)} of ${clock(end - start)}`}
+        min={start}
+        max={Math.max(end, start + 1)}
+        step={1000}
+        value={[at]}
+        onValueChange={([v]) => setDrag(v ?? null)}
+        onValueCommit={([v]) => {
+          setDrag(null);
+          if (v !== undefined) player.seek(v);
+        }}
+      />
+      <div className="mt-2 flex justify-between text-xs text-tint-muted-foreground tabular-nums">
+        <span>{clock(at - start)}</span>
+        <span>−{clock(end - at)}</span>
       </div>
     </div>
   );
@@ -194,7 +210,7 @@ export function PlayerView(p: PlayerViewProps) {
 
 const SPEEDS = [1, 1.2, 1.5, 2, 0.8];
 
-export function SpeedButton({ player }: { player: Player }) {
+function SpeedButton({ player }: { player: Player }) {
   const rate = usePlayerState(player, (p) => p.rate);
   const next = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length] ?? 1;
   return (
@@ -202,44 +218,179 @@ export function SpeedButton({ player }: { player: Player }) {
       variant="ghost"
       aria-label={`Speed ${rate}×, change to ${next}×`}
       onClick={() => player.setRate(next)}
-      className="tabular-nums"
+      className="h-10 tabular-nums"
     >
       {rate.toFixed(1)}×
     </Button>
   );
 }
 
-/** Compact transport while reading along (follow-along). */
-export function MiniPlayer({
+const SLEEP = [15, 30, 60, "chapter"] as const;
+
+/** `until`: wall-clock ms for minutes; audio ms for the end of the chapter. */
+type Sleep = { i: number; until: number } | null;
+
+/**
+ * The sleep timer, kept by the book screen so it outlives the player: switching to Read with
+ * follow-along keeps the narrator going, and the timer with it. Pauses when it runs out.
+ * `chapterEnd`: the narrator's chapter's end; with none (no sync map), no "end of chapter".
+ */
+export function useSleep(player: Player, chapterEnd: number | undefined) {
+  const [sleep, setSleep] = useState<Sleep>(null);
+  const chapter = sleep !== null && SLEEP[sleep.i] === "chapter";
+  // Past the chapter's end: 1 when playback just got there, 2 when a skip jumped over it.
+  const past = usePlayerState(player, (p) =>
+    !chapter || !sleep || p.ms < sleep.until
+      ? 0
+      : p.ms - sleep.until < 2000
+        ? 1
+        : 2,
+  );
+
+  useEffect(() => {
+    if (!sleep) return;
+    const stop = () => {
+      player.pause();
+      setSleep(null);
+    };
+    if (!chapter) {
+      const t = setTimeout(stop, sleep.until - Date.now());
+      return () => clearTimeout(t);
+    }
+    // A skip into the next chapter stops at its end instead.
+    if (past === 2 && chapterEnd !== undefined && chapterEnd > sleep.until)
+      setSleep({ ...sleep, until: chapterEnd });
+    else if (past) stop();
+  }, [sleep, chapter, past, chapterEnd, player]);
+
+  const cycle = () => {
+    const i = (sleep?.i ?? -1) + 1;
+    const s = SLEEP[i];
+    if (s === "chapter" && chapterEnd !== undefined)
+      setSleep({ i, until: chapterEnd });
+    else if (typeof s === "number")
+      setSleep({ i, until: Date.now() + s * 60_000 });
+    else setSleep(null);
+  };
+  return { sleep, cycle };
+}
+
+/** Off → 15 → 30 → 60 min → end of chapter → off, with the time left while it's set. */
+function SleepButton({
   player,
-  chapterEnd,
-  onOpen,
-  onParagraph,
+  sleep,
+  onCycle,
 }: {
   player: Player;
+  sleep: Sleep;
+  onCycle: () => void;
+}) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  const chapter = sleep !== null && SLEEP[sleep.i] === "chapter";
+  // To the chapter's end: audio time at the playback speed.
+  const audioLeft = usePlayerState(player, (pl) =>
+    chapter && sleep ? leftMs(sleep.until, pl.ms, pl.rate) : 0,
+  );
+  const left = sleep ? (chapter ? audioLeft : sleep.until - Date.now()) : 0;
+
+  useEffect(() => {
+    if (!sleep || chapter) return;
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [sleep, chapter]);
+
+  const label = sleep
+    ? `Sleep timer, ${chapter ? "end of chapter" : `${SLEEP[sleep.i]} min`}, ${clock(left)} left`
+    : "Sleep timer off";
+  return (
+    <Button
+      variant="ghost"
+      aria-label={`${label}. Change it.`}
+      onClick={onCycle}
+      className="h-10 min-w-10 tabular-nums"
+    >
+      <Moon className={cn("size-5", sleep && "fill-current")} />
+      {sleep && clock(Math.max(0, left))}
+    </Button>
+  );
+}
+
+/** Compact transport while reading along (follow-along), in the cover tint. */
+export function MiniPlayer({
+  player,
+  title,
+  author,
+  cover,
+  tint,
+  chapter,
+  chapterEnd,
+  progress,
+  onOpen,
+  onPrev,
+  onNext,
+}: Pick<
+  PlayerViewProps,
+  "player" | "title" | "author" | "cover" | "tint" | "chapter" | "progress"
+> & {
   /** When the chapter ends, in ms, for the time left in it. */
   chapterEnd: number;
   onOpen: () => void;
-  onParagraph: (step: 1 | -1) => void;
+  /** ‹¶ and ¶›; disabled when missing (the first or last synced paragraph, or no sync). */
+  onPrev?: () => void;
+  onNext?: () => void;
 }) {
-  const ms = usePlayerState(player, (p) => p.ms);
+  // Minutes change rarely: re-render on those, not on every tick.
+  const left = usePlayerState(player, (p) =>
+    minutes(leftMs(chapterEnd, p.ms, p.rate)),
+  );
+  const rate = usePlayerState(player, (p) => p.rate);
   return (
-    <div className="flex w-full items-center gap-1 rounded-2xl bg-[color-mix(in_oklch,var(--page)_88%,var(--page-ink))] p-1.5 shadow-pill">
+    <div
+      className="tint flex w-full items-center gap-1 rounded-2xl bg-tint p-1.5 text-tint-foreground shadow-pill"
+      style={useTint(tint)}
+    >
       <button
         type="button"
         onClick={onOpen}
-        className="min-w-0 flex-1 pl-2.5 text-left"
+        aria-label={`Open the player: ${chapter ?? title}, ${left} left`}
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
       >
-        <span className="block truncate text-sm font-semibold">
-          Following the narrator
-        </span>
-        <span className="block truncate text-xs opacity-70 tabular-nums">
-          {minutes(chapterEnd - ms)} left in chapter
+        <BookCover
+          title={title}
+          author={author}
+          src={cover}
+          progress={progress}
+          style={tintStyle(tint, true)}
+          className="w-9"
+        />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">
+            {chapter ?? title}
+          </span>
+          <span className="block truncate text-xs text-tint-muted-foreground tabular-nums">
+            {left} left · {rate.toFixed(1)}×
+          </span>
         </span>
       </button>
-      <ParagraphButtons onParagraph={onParagraph}>
-        <PlayPause player={player} />
-      </ParagraphButtons>
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Previous paragraph"
+        disabled={!onPrev}
+        onClick={onPrev}
+      >
+        <PilcrowLeft className="size-5" />
+      </Button>
+      <PlayPause player={player} />
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label="Next paragraph"
+        disabled={!onNext}
+        onClick={onNext}
+      >
+        <PilcrowRight className="size-5" />
+      </Button>
     </div>
   );
 }

@@ -11,6 +11,7 @@ type ModeSwitchProps = {
   /** The button's text; the mode's name by default. */
   label?: string;
   onSwitch: () => void;
+  className?: string;
 };
 
 /** The Read / Listen pill (docs/ux.md, "The switch moment"). */
@@ -19,6 +20,7 @@ export function ModeSwitch({
   unavailable,
   label = to === "listen" ? "Listen" : "Read",
   onSwitch,
+  className,
 }: ModeSwitchProps) {
   const [explained, setExplained] = useState(false);
   const Icon = to === "listen" ? Headphones : BookOpen;
@@ -39,6 +41,7 @@ export function ModeSwitch({
         variant="pill"
         className={cn(
           "h-12 pr-5 pl-4 [&_svg:not([class*='size-'])]:size-[22px]",
+          className,
           unavailable && "bg-muted text-muted-foreground hover:bg-muted",
         )}
       >
