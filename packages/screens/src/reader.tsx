@@ -72,7 +72,7 @@ const HIT_ZONES = [
  * scrolling the clipped container a page at a time. Scroll: a plain scrolling column.
  * Text first: the controls show on a tap in the middle (docs/ux.md, "Design push decisions").
  */
-export const Reader = memo(function Reader(p: ReaderProps) {
+export function Reader(p: ReaderProps) {
   const { blocks, ranges, target, layout, onIndex, onManual } = p;
   const outer = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -114,12 +114,16 @@ export const Reader = memo(function Reader(p: ReaderProps) {
     return undefined;
   }, []);
 
-  const showPage = useCallback((n: number) => {
-    const el = outer.current;
-    if (!el) return;
-    el.scrollLeft = n * el.clientWidth;
-    setPage(n);
-  }, []);
+  const showPage = useCallback(
+    (n: number) => {
+      const el = outer.current;
+      if (!el) return;
+      if (layout === "scroll") el.scrollTop = n * el.clientHeight;
+      else el.scrollLeft = n * el.clientWidth;
+      setPage(n);
+    },
+    [layout],
+  );
 
   /** Brings block `i` to the reading line (scroll) or shows its page (paged). */
   const reveal = useCallback(
@@ -139,6 +143,18 @@ export const Reader = memo(function Reader(p: ReaderProps) {
     [layout, showPage],
   );
 
+  /** Goes to block `i`, in this chapter or the one holding it. */
+  const jump = useCallback(
+    (i: number) => {
+      anchor.current = i;
+      onIndex(i);
+      const s = blocks[i]?.spine;
+      if (s !== undefined && s !== spine) setSpine(s);
+      else reveal(i);
+    },
+    [blocks, spine, onIndex, reveal],
+  );
+
   // Lay out, then go where we should be: a new target, a chapter edge, or the anchor.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a font size change re-lays out
   useLayoutEffect(() => {
@@ -151,14 +167,7 @@ export const Reader = memo(function Reader(p: ReaderProps) {
     setPages(Math.max(1, n));
     if (seen.current !== target) {
       seen.current = target;
-      anchor.current = target.index;
-      const s = blocks[target.index]?.spine;
-      if (s !== undefined && s !== spine) {
-        setSpine(s);
-        return;
-      }
-      reveal(target.index);
-      onIndex(target.index);
+      jump(target.index);
       return;
     }
     if (edge.current) {
@@ -177,8 +186,8 @@ export const Reader = memo(function Reader(p: ReaderProps) {
     size,
     p.fontSize,
     layout,
-    blocks,
     first,
+    jump,
     reveal,
     showPage,
     lineBlock,
@@ -215,40 +224,38 @@ export const Reader = memo(function Reader(p: ReaderProps) {
     [ranges, spine, onManual],
   );
 
+  /** Page `k` of this chapter, by hand. */
+  const toPageHere = useCallback(
+    (k: number) => {
+      showPage(k);
+      onManual();
+      settle();
+    },
+    [showPage, onManual, settle],
+  );
+
   const turn = useCallback(
     (step: 1 | -1) => {
       const next = page + step;
       if (next < 0 || next >= pages) return toChapter(step);
-      showPage(next);
-      onManual();
-      settle();
+      toPageHere(next);
     },
-    [page, pages, showPage, toChapter, onManual, settle],
+    [page, pages, toChapter, toPageHere],
   );
 
-  /** Goes to block `i`, in this chapter or another. */
+  /** Goes to block `i` by hand: Contents. */
   const go = (i: number) => {
-    anchor.current = i;
     onManual();
-    onIndex(i);
-    const s = blocks[i]?.spine;
-    if (s !== undefined && s !== spine) setSpine(s);
-    else reveal(i);
+    jump(i);
   };
 
   const starts = useMemo(() => charStarts(blocks), [blocks]);
   const book = bookPages(starts, first, last, pages);
-  /** Goes to book page `n` (from 0), from the scrubber. */
+  /** Goes to book page `n` (from 0): the scrubber. */
   const toPage = (n: number) => {
-    const el = outer.current;
     const k = n - book.before;
-    if (k < 0 || k >= pages)
-      return go(blockAtPage(starts, last, pages, book, n));
-    if (!el) return;
-    if (layout === "scroll") el.scrollTop = k * el.clientHeight;
-    else showPage(k);
-    onManual();
-    settle();
+    if (k < 0 || k >= pages) go(blockAtPage(starts, book, n));
+    else toPageHere(k);
   };
 
   useEffect(() => {
@@ -298,7 +305,7 @@ export const Reader = memo(function Reader(p: ReaderProps) {
   const { wash, narrator, picked } = p;
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
-  const chapter = chapterTitle(blocks, first);
+  const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {!shown && (
@@ -501,7 +508,7 @@ export const Reader = memo(function Reader(p: ReaderProps) {
       </Sheet>
     </div>
   );
-});
+}
 
 function ChapterButton({
   onClick,

@@ -107,21 +107,19 @@ export function bookPages(
   const per = Math.max(1, (end - begin) / pages);
   const before = Math.round(begin / per);
   const after = Math.round(((starts.at(-1) ?? end) - end) / per);
-  return { before, total: before + pages + after, per };
+  return { before, total: before + pages + after, per, end, pages };
 }
 
 /** The block at book page `p` (from 0), a page outside the open chapter. */
 export function blockAtPage(
   starts: number[],
-  last: number,
-  pages: number,
   book: ReturnType<typeof bookPages>,
   p: number,
 ) {
   const at =
     p < book.before
       ? p * book.per
-      : (starts[last + 1] ?? 0) + (p - book.before - pages) * book.per;
+      : book.end + (p - book.before - book.pages) * book.per;
   let i = 0;
   while (i + 2 < starts.length && (starts[i + 1] ?? 0) <= at) i++;
   return i;
