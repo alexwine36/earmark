@@ -98,7 +98,9 @@
 }
 
 /* Reader page themes, set on the reader root. */
-[data-page="day"] {
+/* "theme": no page picked in Aa yet, so Day, or Dusk in the dark theme (below). */
+[data-page="day"],
+[data-page="theme"] {
   --page: oklch(1 0 0);
   --page-ink: oklch(0.21 0.012 110);
   --page-muted: oklch(0.47 0.012 110);
@@ -113,7 +115,8 @@
   --page-now: oklch(0.86 0.05 85);
   --page-mark: oklch(0.5 0.08 100);
 }
-[data-page="dusk"] {
+[data-page="dusk"],
+.dark [data-page="theme"] {
   --page: oklch(0.17 0.006 110);
   --page-ink: oklch(0.88 0.008 100);
   --page-muted: oklch(0.68 0.01 105);

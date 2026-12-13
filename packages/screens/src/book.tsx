@@ -12,7 +12,12 @@ import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
+import {
+  pageColor,
+  type Settings,
+  usePositionSaver,
+  useSettings,
+} from "./book-hooks";
 import {
   chapterTitle,
   charStarts,
@@ -358,7 +363,7 @@ function Book({
 
   return (
     <div
-      data-page={settings.page}
+      data-page={pageColor(settings)}
       className="flex h-dvh flex-col bg-page text-page-ink"
     >
       <Reader
@@ -475,9 +480,9 @@ function ReaderSettings({
           <ToggleGroup
             type="single"
             aria-label="Page"
-            value={settings.page}
+            value={pageColor(settings)}
             onValueChange={(v) =>
-              v && onChange({ page: v as Settings["page"] })
+              v && onChange({ page: v as Settings["page"], pagePicked: true })
             }
           >
             {PAGES.map((p) => (

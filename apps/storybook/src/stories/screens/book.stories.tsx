@@ -99,8 +99,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Text first (on the default Dusk page): the title, the page and its number; no controls until a tap. */
+/** Text first (on Dusk, the page in a dark theme): the title, the page and its number; no controls until a tap. */
 export const Read: Story = {
+  globals: { theme: "dark" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
@@ -122,6 +123,66 @@ export const Read: Story = {
 };
 
 export const ReadLight: Story = { beforeEach: settings({ page: "day" }) };
+
+/** The page colour `page` stands for, from a probe element. */
+function pageColour(root: HTMLElement, page: string) {
+  const probe = document.createElement("div");
+  probe.dataset.page = page;
+  probe.className = "bg-page";
+  root.append(probe);
+  const colour = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return colour;
+}
+
+/** The reader's page, the element the book screen colours. */
+const readerPage = async (root: HTMLElement) =>
+  (
+    await within(root).findByRole("article", { name: "Book text" })
+  ).closest<HTMLElement>(".bg-page");
+
+/**
+ * No page picked in Aa (here a Dusk saved as the old default, with another setting): the
+ * page follows the app theme, Day in light. A pick sticks, whatever the theme.
+ */
+export const PageFollowsTheme: Story = {
+  beforeEach: () => {
+    // As stored before `pagePicked` existed.
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ page: "dusk", fontSize: 23 }),
+    );
+    return () => localStorage.removeItem(SETTINGS_KEY);
+  },
+  play: async ({ canvasElement }) => {
+    const page = await readerPage(canvasElement);
+    if (!page) throw new Error("no reader page");
+    await expect(getComputedStyle(page).backgroundColor).toBe(
+      pageColour(canvasElement, "day"),
+    );
+    document.documentElement.classList.add("dark");
+    try {
+      await expect(getComputedStyle(page).backgroundColor).toBe(
+        pageColour(canvasElement, "dusk"),
+      );
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+    // Picking Dusk in Aa keeps it in the light theme.
+    await userEvent.click(
+      await showControls(canvasElement).then((c) =>
+        c.getByRole("button", { name: "Reading settings" }),
+      ),
+    );
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole("radio", { name: /Dusk/ }));
+    await waitFor(() =>
+      expect(getComputedStyle(page).backgroundColor).toBe(
+        pageColour(canvasElement, "dusk"),
+      ),
+    );
+  },
+};
 
 const pageNumber = (root: HTMLElement) =>
   Number(root.querySelector("[data-page-number]")?.textContent);
@@ -145,6 +206,7 @@ async function showControls(root: HTMLElement) {
 
 /** A tap in the middle (on Dusk): the top bar and the bottom panel over the dimmed page. */
 export const Controls: Story = {
+  globals: { theme: "dark" },
   play: async ({ canvasElement }) => {
     const canvas = await showControls(canvasElement);
     await expect(
