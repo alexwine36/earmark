@@ -124,16 +124,23 @@ export const Read: Story = {
 
 export const ReadLight: Story = { beforeEach: settings({ page: "day" }) };
 
-/** The page colour `page` stands for, from a probe element. */
-function pageColour(root: HTMLElement, page: string) {
+/** The background an element with these data attributes and class gets, from a probe. */
+function probeBackground(
+  root: HTMLElement,
+  data: Record<string, string>,
+  className = "",
+) {
   const probe = document.createElement("div");
-  probe.dataset.page = page;
-  probe.className = "bg-page";
+  Object.assign(probe.dataset, data);
+  probe.className = className;
   root.append(probe);
   const colour = getComputedStyle(probe).backgroundColor;
   probe.remove();
   return colour;
 }
+
+const pageColour = (root: HTMLElement, page: string) =>
+  probeBackground(root, { page }, "bg-page");
 
 /** The reader's page, the element the book screen colours. */
 const readerPage = async (root: HTMLElement) =>
@@ -645,12 +652,10 @@ export const NarratorWashAfterSwitch: Story = {
     });
     for (const a of b.getAnimations()) a.finish();
     // The narrator's wash, on a block with no landing.
-    const plain = document.createElement("p");
-    plain.dataset.block = "";
-    plain.dataset.narrator = "";
-    b.after(plain);
-    const wash = getComputedStyle(plain).backgroundColor;
-    plain.remove();
+    const wash = probeBackground(b.parentElement ?? b, {
+      block: "",
+      narrator: "",
+    });
     await expect(getComputedStyle(b).backgroundColor).toBe(wash);
   },
 };

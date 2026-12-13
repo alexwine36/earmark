@@ -26,8 +26,8 @@ import {
   spineRanges,
   startIndex,
   through,
+  unavailable,
 } from "./book-state";
-import { unavailable } from "./chapters";
 import {
   type BlockMap,
   type BookDetail,

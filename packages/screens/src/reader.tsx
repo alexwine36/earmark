@@ -452,6 +452,8 @@ export function Reader(p: ReaderProps) {
       )}
     </>
   );
+  // Under the page; above the controls' panel while they're open.
+  const pageNotice = !shown && notice;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {!shown && (
@@ -562,7 +564,7 @@ export function Reader(p: ReaderProps) {
           <div className="mx-auto w-full max-w-xl px-3 pb-3">
             {/* Tall enough for two pills: Back to the narrator and Play from here. */}
             <div className="flex h-22 flex-col items-center justify-end gap-2 pb-2">
-              {!shown && notice}
+              {pageNotice}
             </div>
             <p aria-live="polite" className="sr-only">
               {pick !== undefined &&
@@ -572,7 +574,7 @@ export function Reader(p: ReaderProps) {
           </div>
         ) : (
           <>
-            {notice && !shown && (
+            {pageNotice && (
               <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
                 {notice}
               </div>
