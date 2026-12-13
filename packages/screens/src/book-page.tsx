@@ -43,15 +43,17 @@ export function BookPage({
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
-    const position = client.getPosition(bookId);
-    const book = await client.getBook(bookId);
+    const [book, position] = await Promise.all([
+      client.getBook(bookId),
+      client.getPosition(bookId),
+    ]);
     // An audiobook alone has no text, so no chapters or map.
     const text = formats(book).ebook;
     const [blocks, map] = await Promise.all([
       text ? client.getContent(bookId) : [],
       text ? client.getMap(bookId) : null,
     ]);
-    return { book, blocks, map, position: await position };
+    return { book, blocks, map, position };
   }, [client, bookId]);
 
   const reload = useCallback(
