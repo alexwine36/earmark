@@ -301,7 +301,12 @@ function Book({
 
   // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
   const listened = (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1);
-  const coverArt = { title: book.title, author: book.author, tint: book.tint };
+  const coverArt = {
+    title: book.title,
+    author: book.author,
+    tint: book.tint,
+    chapter: chapterTitle(blocks, nowIndex),
+  };
 
   if (mode === "listen")
     return (
@@ -309,7 +314,6 @@ function Book({
         player={player}
         {...coverArt}
         cover={cover(client, book, "player")}
-        chapter={chapterTitle(blocks, nowIndex)}
         now={now}
         span={span}
         progress={listened}
@@ -376,7 +380,6 @@ function Book({
               player={player}
               {...coverArt}
               cover={cover(client, book, "grid")}
-              chapter={chapterTitle(blocks, nowIndex)}
               chapterEnd={span[1]}
               progress={listened}
               onOpen={() => setMode("listen")}

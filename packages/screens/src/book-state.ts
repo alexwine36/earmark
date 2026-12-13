@@ -135,27 +135,19 @@ export function bookPages(
   const end = starts[last + 1] ?? begin;
   const before = Math.round(begin / per);
   const after = Math.round(((starts.at(-1) ?? end) - end) / per);
-  return { before, total: before + pages + after, per, begin, end, pages };
+  return { before, total: before + pages + after, per, end, pages };
 }
 
-/**
- * The book page (from 0) holding block `i`: the inverse of `blockAtPage`. Inside the open
- * chapter it spreads the chapter's characters evenly over its pages.
- */
+/** The book page (from 0) holding block `i` outside the open chapter: `blockAtPage` reversed. */
 export function pageAt(
   starts: number[],
   book: ReturnType<typeof bookPages>,
   i: number,
 ) {
   const at = starts[i] ?? 0;
-  if (at < book.begin)
-    return Math.min(book.before - 1, Math.floor(at / book.per));
-  if (at >= book.end)
-    return book.before + book.pages + Math.floor((at - book.end) / book.per);
-  return (
-    book.before +
-    Math.floor(((at - book.begin) / (book.end - book.begin)) * book.pages)
-  );
+  return at < book.end
+    ? Math.min(book.before - 1, Math.floor(at / book.per))
+    : book.before + book.pages + Math.floor((at - book.end) / book.per);
 }
 
 /** The block at book page `p` (from 0), a page outside the open chapter. */

@@ -66,7 +66,7 @@ type PlayerViewProps = {
   now: string;
   /** The chapter's [start, end) in ms. */
   span: [number, number];
-  /** How far through the book, 0–100: the bar along the bottom edge. */
+  /** How far through the book, 0–100: the bar along the bottom edge (the cover's, mini). */
   progress: number;
   fontSize: number;
   onBack: () => void;
@@ -315,17 +315,12 @@ export function MiniPlayer({
   progress,
   onOpen,
   onParagraph,
-}: {
-  player: Player;
-  title: string;
-  author: string;
-  cover?: string;
-  tint: Tint | null | undefined;
-  chapter?: string;
+}: Pick<
+  PlayerViewProps,
+  "player" | "title" | "author" | "cover" | "tint" | "chapter" | "progress"
+> & {
   /** When the chapter ends, in ms, for the time left in it. */
   chapterEnd: number;
-  /** How far through the book, 0–100: the cover's bar. */
-  progress: number;
   onOpen: () => void;
   onParagraph: (step: 1 | -1) => void;
 }) {

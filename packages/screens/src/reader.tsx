@@ -176,22 +176,36 @@ export function Reader(p: ReaderProps) {
     [layout],
   );
 
+  /** The page of this chapter that `reveal(i)` goes to, from the layout; none off it. */
+  const pageOf = useCallback(
+    (i: number) => {
+      const el = outer.current;
+      const b = el?.querySelector<HTMLElement>(`[data-i="${i}"]`);
+      if (!el || !b) return undefined;
+      if (layout === "scroll")
+        return Math.max(0, Math.floor(b.offsetTop / el.clientHeight - LINE));
+      const first = b.getClientRects()[0];
+      const inner = el.firstElementChild?.getBoundingClientRect();
+      if (!first || !inner) return undefined;
+      return Math.floor((first.left - inner.left + 1) / el.clientWidth);
+    },
+    [layout],
+  );
+
   /** Brings block `i` to the reading line (scroll) or shows its page (paged). */
   const reveal = useCallback(
     (i: number) => {
       const el = outer.current;
       const b = el?.querySelector<HTMLElement>(`[data-i="${i}"]`);
       if (!el || !b) return;
-      if (layout === "scroll") {
+      if (layout === "scroll")
         el.scrollTop = b.offsetTop - el.clientHeight * LINE;
-        return;
+      else {
+        const k = pageOf(i);
+        if (k !== undefined) showPage(k);
       }
-      const first = b.getClientRects()[0];
-      const inner = el.firstElementChild?.getBoundingClientRect();
-      if (!first || !inner) return;
-      showPage(Math.floor((first.left - inner.left + 1) / el.clientWidth));
     },
-    [layout, showPage],
+    [layout, showPage, pageOf],
   );
 
   /** Goes to block `i`, in this chapter or the one holding it. */
@@ -398,12 +412,19 @@ export function Reader(p: ReaderProps) {
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
   const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
-  const notice = (p.onBackToNarrator || pick !== undefined || p.notice) && (
+  // The narrator's page, where "Back to the narrator" goes: measured in this chapter.
+  const backPage =
+    p.onBackToNarrator && narrator !== undefined
+      ? narrator >= first && narrator <= last
+        ? book.before + (pageOf(narrator) ?? 0)
+        : pageAt(starts, book, narrator)
+      : undefined;
+  const notice = (backPage !== undefined || pick !== undefined || p.notice) && (
     <>
       {p.notice}
-      {p.onBackToNarrator && narrator !== undefined && (
-        <Pill onClick={p.onBackToNarrator}>
-          Back to the narrator · p. {pageAt(starts, book, narrator) + 1}
+      {backPage !== undefined && (
+        <Pill onClick={() => p.onBackToNarrator?.()}>
+          Back to the narrator · p. {backPage + 1}
           <ArrowDown className="size-4" />
         </Pill>
       )}

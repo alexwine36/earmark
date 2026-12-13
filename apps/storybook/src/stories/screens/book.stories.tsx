@@ -26,6 +26,12 @@ import {
 // matches between two anchors), chapter III 17–22 (20–22 not synced yet).
 const blocks = mockBook.map?.blocks ?? [];
 const start = (i: number) => blocks[i]?.startMs ?? 0;
+/** Book block `i` on the page. */
+const block = (root: HTMLElement, i: number) => {
+  const b = root.querySelector<HTMLElement>(`[data-i="${i}"]`);
+  if (!b) throw new Error(`block ${i} isn't on the page`);
+  return b;
+};
 
 function book(position: Partial<Position> & { index: number }): MockBook {
   return {
@@ -250,8 +256,7 @@ export const SelectText: Story = {
     await laidOut(canvasElement);
     const page = canvas.getByRole("article").parentElement;
     const before = page?.scrollLeft;
-    const text = canvasElement.querySelector<HTMLElement>('[data-i="2"]');
-    if (!text) throw new Error("block 2 isn't on the page");
+    const text = block(canvasElement, 2);
     // What a drag across a line sends: pointer down and up 120 px apart, a selection,
     // then the click.
     const r = text.getBoundingClientRect();
@@ -393,8 +398,7 @@ export const TapListensFromReadingLine: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await laidOut(canvasElement);
-    const third = canvasElement.querySelector<HTMLElement>('[data-i="3"]');
-    if (!third) throw new Error("block 3 isn't on the page");
+    const third = block(canvasElement, 3);
     // The tap only shows the controls; it doesn't pick the paragraph.
     await userEvent.click(third);
     await userEvent.click(
@@ -507,12 +511,6 @@ async function followAlong(root: HTMLElement) {
 }
 
 const BACK = /^Back to the narrator · p\. \d+$/;
-/** Book block `i` on the page. */
-const block = (root: HTMLElement, i: number) => {
-  const b = root.querySelector<HTMLElement>(`[data-i="${i}"]`);
-  if (!b) throw new Error(`block ${i} isn't on the page`);
-  return b;
-};
 const controls = (canvas: ReturnType<typeof within>) =>
   canvas.queryByRole("dialog", { name: "Reading controls" });
 
