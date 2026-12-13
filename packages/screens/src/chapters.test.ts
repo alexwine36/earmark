@@ -60,6 +60,11 @@ test("a book without headings numbers its items, past the cover", () => {
     "Chapter 1",
     "Chapter 2",
   ]);
+  // Only front matter is headed: the untitled items are still the chapters.
+  expect(toc(book("img", "Contents", null, null)).map((c) => c.title)).toEqual([
+    "Chapter 1",
+    "Chapter 2",
+  ]);
 });
 
 test("front matter that isn't synced doesn't stop the synced count", () => {

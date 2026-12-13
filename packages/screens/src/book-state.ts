@@ -75,7 +75,8 @@ export function toc(blocks: ContentBlock[]) {
     const title = own.find((b) => b.kind === "heading")?.text.trim();
     return { first, last, title, images: own.every((b) => b.kind === "image") };
   });
-  const headed = items.some((it) => it.title);
+  // Headed by chapters: front matter's headings don't count.
+  const headed = items.some((it) => it.title && !FRONT.test(it.title));
   const out: TocEntry[] = [];
   for (const { first, last, title, images } of items) {
     const prev = out.at(-1);
