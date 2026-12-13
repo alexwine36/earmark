@@ -24,7 +24,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
-use library::Item;
+use library::{Book, Item};
 use rusqlite::Connection;
 use tokio::sync::Notify;
 use tower_http::services::{ServeDir, ServeFile};
@@ -102,6 +102,8 @@ struct AppState {
     covers: PathBuf,
     /// Held while covers are updated, so a review's update and the scan's don't overlap.
     covering: Mutex<()>,
+    /// The books as last matched, with their ids: what `covers::update` looks at.
+    matched: Mutex<Arc<Vec<(db::BookId, Book)>>>,
 }
 
 impl AppState {
@@ -114,7 +116,17 @@ impl AppState {
             content: tokio::sync::Mutex::default(),
             covers,
             covering: Mutex::default(),
+            matched: Mutex::default(),
         })
+    }
+
+    fn matched(&self) -> Arc<Vec<(db::BookId, Book)>> {
+        self.matched.lock().expect("matched lock poisoned").clone()
+    }
+
+    fn set_matched(&self, ids: Vec<db::BookId>, books: Vec<Book>) {
+        *self.matched.lock().expect("matched lock poisoned") =
+            Arc::new(ids.into_iter().zip(books).collect());
     }
 
     fn items(&self) -> MutexGuard<'_, Option<Vec<Item>>> {
@@ -648,6 +660,10 @@ mod tests {
     /// A tree laid out like Shelfmark's, with no metadata (the audio isn't real), so books
     /// are matched by their names; then the review endpoints and rescans.
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_lock,
+        reason = "holds `covering` to show a review doesn't wait on a cover pass"
+    )]
     async fn scans_folders_and_takes_review_decisions() {
         use types::{MatchState, Source};
         let root = std::env::temp_dir().join(format!("earmark-scan-{}", std::process::id()));
@@ -750,10 +766,17 @@ mod tests {
         );
         assert_eq!(find(franklin).matched.state, MatchState::NeedsReview);
         let shown = serde_json::json!({ "seen": seen(franklin) });
+        // Answered while a cover pass runs: covers are updated after, in the background.
+        let pass = state.covering.lock().unwrap();
+        let answer = tokio::time::timeout(
+            Duration::from_secs(5),
+            call("POST", url(&id, "confirm"), Some(shown)),
+        );
         assert_eq!(
-            call("POST", url(&id, "confirm"), Some(shown)).await,
+            answer.await.expect("the review waited on covers"),
             StatusCode::NO_CONTENT
         );
+        drop(pass);
         assert_eq!(find(franklin).status, LibraryStatus::Queued);
 
         // Split the pairing: the ebook keeps the id.

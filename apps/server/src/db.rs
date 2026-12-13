@@ -503,10 +503,11 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
     }))
 }
 
-/// The files each book's cover was last looked for in, for books whose cover was.
-pub fn cover_sigs(conn: &Connection) -> rusqlite::Result<HashMap<BookId, String>> {
-    conn.prepare("SELECT id, cover_sig FROM books WHERE cover_sig IS NOT NULL")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+/// The files each book's cover was last looked for in, and whether one was found, for books
+/// whose cover was.
+pub fn cover_sigs(conn: &Connection) -> rusqlite::Result<HashMap<BookId, (String, bool)>> {
+    conn.prepare("SELECT id, cover_sig, tint IS NOT NULL FROM books WHERE cover_sig IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
         .collect()
 }
 
