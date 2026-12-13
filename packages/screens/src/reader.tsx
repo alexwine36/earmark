@@ -409,7 +409,7 @@ export function Reader(p: ReaderProps) {
         data-page-number
         className="h-10 pt-1 text-center text-xs text-page-muted tabular-nums"
       >
-        {!p.bar && at + 1}
+        {!p.bar && size.w > 0 && at + 1}
       </p>
       {/* The mini player carries its own progress. */}
       {!p.bar && (

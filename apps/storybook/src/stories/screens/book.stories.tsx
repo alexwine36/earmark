@@ -160,7 +160,11 @@ export const TurnPage: Story = {
     await canvas.findByRole("article", { name: "Book text" });
     const number = () =>
       Number(canvasElement.querySelector("[data-page-number]")?.textContent);
-    const before = number();
+    // The number shows once the pages are laid out.
+    const before = await waitFor(() => {
+      expect(number()).toBeGreaterThan(0);
+      return number();
+    });
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(number()).toBe(before + 1));
     const bar = canvas.getByRole("progressbar", { name: "Book progress" });
