@@ -255,8 +255,11 @@ async fn book(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<Json<types::BookDetail>, ApiError> {
-    // Probes the audio if nothing has yet; the book still shows without it.
-    let probed = reader::audio_files(&s, id).await;
+    // Probes the audio and its chapters if nothing has yet; the book still shows without.
+    let probed = match reader::audio_files(&s, id).await {
+        Ok(files) if !files.is_empty() => reader::audio_chapters(&s, id, files).await.map(drop),
+        other => other.map(drop),
+    };
     let detail = db::book(&s.db(), id)
         .map_err(internal)?
         .ok_or_else(not_found)?;
@@ -428,7 +431,7 @@ mod tests {
 
     #[tokio::test]
     async fn reader_endpoints() {
-        use types::{BlockKind, ContentBlock, Mode, Position};
+        use types::{BlockKind, ContentBlock, Mode, Place, Position};
         let dir = std::env::temp_dir().join(format!("earmark-reader-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (epub, mp3) = (dir.join("b.epub"), dir.join("b.mp3"));
@@ -563,6 +566,10 @@ mod tests {
             ms: 15_000,
             mode: Mode::Read,
             updated_at: 1_765_000_000_000,
+            place: Some(Place {
+                chapter: Some("One".into()),
+                chapter_left_ms: Some(60_000),
+            }),
         };
         let put = |uri: &str| {
             Request::put(uri)
@@ -581,10 +588,10 @@ mod tests {
         let (_, _, body, _) = call(get("/api/books/1/position")).await;
         assert_eq!(serde_json::from_slice::<Position>(&body).unwrap(), p);
         let (_, _, body, _) = call(get("/api/library")).await;
-        assert_eq!(
-            serde_json::from_slice::<Vec<LibraryBook>>(&body).unwrap()[0].progress,
-            25
-        );
+        let listed = &serde_json::from_slice::<Vec<LibraryBook>>(&body).unwrap()[0];
+        assert_eq!(listed.progress, 25);
+        // The place the client saved, for the library's words.
+        assert_eq!(listed.place, p.place);
         // How far through the text, kept for when there's no audio to time it.
         let text_pct: Option<usize> = state
             .db()

@@ -14,8 +14,8 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState, Mode, Position,
-    Tint,
+    AudioChapter, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState,
+    Mode, Position, Tint,
 };
 
 /// A book's stable id.
@@ -192,6 +192,11 @@ const MIGRATIONS: &[&str] = &[
     // v8: how far through the text a position is, 0–100, for books without audio, whose
     // progress can't come from audio time. NULL where it isn't known (older positions).
     "ALTER TABLE positions ADD COLUMN text_pct INTEGER;",
+    // v9: where a position is (`Place` as JSON, from the client), for the library's words;
+    // and the audiobook's chapters (`[AudioChapter]` as JSON), probed when first needed.
+    // NULL where they aren't known yet.
+    "ALTER TABLE positions ADD COLUMN place TEXT;
+     ALTER TABLE books ADD COLUMN audio_chapters TEXT;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -285,12 +290,13 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         if let Some((_, into)) = merged.iter().find(|(from, _)| from == id) {
             // Its position moves to the book it became part of, unless that one's is newer.
             tx.prepare_cached(
-                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct)
-                 SELECT ?2, block_id, ms, mode, updated_at, text_pct FROM positions
+                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct, place)
+                 SELECT ?2, block_id, ms, mode, updated_at, text_pct, place FROM positions
                  WHERE book_id = ?1
                  ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
                    ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
-                   text_pct = coalesce(excluded.text_pct, positions.text_pct)
+                   text_pct = coalesce(excluded.text_pct, positions.text_pct),
+                   place = excluded.place
                  WHERE excluded.updated_at > positions.updated_at",
             )?
             .execute([id, into])?;
@@ -350,13 +356,13 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     Ok(out)
 }
 
-/// Drops a book's jobs, plan, map and probed audio, and sets its processing state.
+/// Drops a book's jobs, plan, map, probed audio and chapters, and sets its processing state.
 fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::Result<()> {
     tx.prepare_cached("DELETE FROM jobs WHERE book_id = ?1")?
         .execute([id])?;
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
-           map = NULL, audio = NULL
+           map = NULL, audio = NULL, audio_chapters = NULL
          WHERE id = ?1",
     )?
     .execute(params![id, process])?;
@@ -404,7 +410,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct
+  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters
 FROM books LEFT JOIN positions p ON p.book_id = books.id";
 
 /// Nullable stored JSON.
@@ -458,6 +464,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         tint,
         mode: mode_at(r, 13)?,
         opened_at: r.get(14)?,
+        place: json_opt(r, 16)?,
     })
 }
 
@@ -471,12 +478,13 @@ pub fn library(conn: &Connection) -> rusqlite::Result<Vec<LibraryBook>> {
 }
 
 pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
-    let Some((book, error, audio)) = conn
+    let Some((book, error, audio, audio_chapters)) = conn
         .query_row(&format!("{BOOKS} WHERE id = ?1"), [id], |r| {
             Ok((
                 library_book(r)?,
                 r.get(7)?,
                 json_opt::<Vec<AudioFile>>(r, 8)?,
+                json_opt(r, 17)?,
             ))
         })
         .optional()?
@@ -512,6 +520,7 @@ pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail
         round,
         jobs,
         audio_ms,
+        audio_chapters: audio_chapters.unwrap_or_default(),
     }))
 }
 
@@ -640,14 +649,18 @@ pub struct StoredAudio {
     pub files: Option<Vec<AudioFile>>,
     /// The audiobook's paths, to probe when there are no files yet.
     pub paths: Vec<String>,
+    /// The chapters, once probed.
+    pub chapters: Option<Vec<AudioChapter>>,
 }
 
 /// `None` if there's no such book.
 pub fn audio(conn: &Connection, id: BookId) -> rusqlite::Result<Option<StoredAudio>> {
-    let Some(files) = conn
-        .query_row("SELECT audio FROM books WHERE id = ?1", [id], |r| {
-            json_opt(r, 0)
-        })
+    let Some((files, chapters)) = conn
+        .query_row(
+            "SELECT audio, audio_chapters FROM books WHERE id = ?1",
+            [id],
+            |r| Ok((json_opt(r, 0)?, json_opt(r, 1)?)),
+        )
         .optional()?
     else {
         return Ok(None);
@@ -656,7 +669,26 @@ pub fn audio(conn: &Connection, id: BookId) -> rusqlite::Result<Option<StoredAud
         .prepare_cached("SELECT path FROM files WHERE book_id = ?1 AND media_type = 'audiobook'")?
         .query_map([id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(Some(StoredAudio { files, paths }))
+    Ok(Some(StoredAudio {
+        files,
+        paths,
+        chapters,
+    }))
+}
+
+/// Stores the probed chapters of the audio in `files` (as JSON), unless the book's audio
+/// has changed since.
+pub fn save_audio_chapters(
+    conn: &Connection,
+    id: BookId,
+    files: &[AudioFile],
+    chapters: &[AudioChapter],
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE books SET audio_chapters = ?3 WHERE id = ?1 AND audio = ?2",
+        params![id, to_json(&files)?, to_json(&chapters)?],
+    )?;
+    Ok(())
 }
 
 /// Stores probed audio, unless the book got some meanwhile.
@@ -694,7 +726,7 @@ fn mode_at(r: &Row, i: usize) -> rusqlite::Result<Option<Mode>> {
 /// The book's position; outer `None` if there's no such book.
 pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<Position>>> {
     conn.query_row(
-        "SELECT p.block_id, p.ms, p.mode, p.updated_at
+        "SELECT p.block_id, p.ms, p.mode, p.updated_at, p.place
          FROM books b LEFT JOIN positions p ON p.book_id = b.id WHERE b.id = ?1",
         [id],
         |r| {
@@ -712,6 +744,7 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
                 ms: r.get(1)?,
                 mode,
                 updated_at: r.get(3)?,
+                place: json_opt(r, 4)?,
             }))
         },
     )
@@ -732,11 +765,12 @@ pub fn save_position(
         .is_some();
     if exists {
         conn.execute(
-            "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct, place)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
                ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
-               text_pct = coalesce(excluded.text_pct, positions.text_pct)
+               text_pct = coalesce(excluded.text_pct, positions.text_pct),
+               place = excluded.place
              WHERE excluded.updated_at >= positions.updated_at",
             params![
                 id,
@@ -744,7 +778,8 @@ pub fn save_position(
                 p.ms,
                 mode_str(p.mode),
                 p.updated_at,
-                text_pct
+                text_pct,
+                p.place.as_ref().map(to_json).transpose()?
             ],
         )?;
     }
@@ -1221,6 +1256,7 @@ mod tests {
             ms: 5,
             mode,
             updated_at,
+            place: None,
         };
         save_position(&conn, e, &at("b1", Mode::Read, 1), None).unwrap();
         // Listened to later: the audiobook's position is the one to keep, with how far
@@ -1253,6 +1289,7 @@ mod tests {
             ms: 5,
             mode: Mode::Listen,
             updated_at: 42,
+            place: None,
         };
         // An ebook alone: progress is how far through the text, with no audio to time it. A
         // later save that doesn't know (the text wasn't parsed) keeps it.
@@ -1409,6 +1446,7 @@ mod tests {
             ms,
             mode: Mode::Listen,
             updated_at,
+            place: None,
         };
         assert!(save_position(&conn, id, &at(30_000, 10), None).unwrap());
         assert!(!save_position(&conn, BookId(9), &at(1, 10), None).unwrap());

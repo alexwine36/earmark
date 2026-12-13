@@ -93,6 +93,33 @@ pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
         .collect())
 }
 
+/// The file's embedded chapters (M4B, some MP3s) in order: start in ms and title, `""` for
+/// an untitled one. Empty for a file without chapters.
+pub fn probe_chapters(path: &Path) -> Result<Vec<(u64, String)>> {
+    Ok(ffprobe(
+        path,
+        "chapter=start_time:chapter_tags=title",
+        "compact=p=0:nk=1",
+    )?
+    .lines()
+    .filter_map(|l| {
+        let (start, title) = l.split_once('|').unwrap_or((l, ""));
+        let secs: f64 = start.trim().parse().ok()?;
+        // The compact format escapes `\` and `|` with a backslash.
+        let mut chars = title.trim().chars();
+        let mut name = String::new();
+        while let Some(c) = chars.next() {
+            name.push(if c == '\\' {
+                chars.next().unwrap_or(c)
+            } else {
+                c
+            });
+        }
+        Some(((secs * 1000.0) as u64, name))
+    })
+    .collect())
+}
+
 fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -333,6 +360,48 @@ mod tests {
                 "L (36).mp3"
             ]
         );
+    }
+
+    #[test]
+    fn probes_embedded_chapters() {
+        let dir = std::env::temp_dir().join(format!("earmark-chapters-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (meta, path) = (dir.join("meta.txt"), dir.join("book.m4b"));
+        std::fs::write(
+            &meta,
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=100\ntitle=Opening\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=100\nEND=200\ntitle=Rats | mice\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=200\nEND=300\n",
+        )
+        .unwrap();
+        let ok = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=8000:cl=mono",
+            ])
+            .arg("-i")
+            .arg(&meta)
+            .args(["-map_metadata", "1", "-map_chapters", "1", "-t", "0.3"])
+            .args(["-f", "mp4"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        assert_eq!(
+            probe_chapters(&path).unwrap(),
+            [
+                (0, "Opening".into()),
+                (100, "Rats | mice".into()),
+                (200, String::new())
+            ]
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
