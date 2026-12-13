@@ -3,7 +3,12 @@
 //! same image. Looked for after the scan matches books, once per book and again only when
 //! its files change; the images live under `DATA_DIR/covers/<book id>/`.
 
-use std::{collections::HashSet, f32::consts::PI, path::Path};
+use std::{
+    collections::HashSet,
+    f32::consts::PI,
+    path::Path,
+    sync::{PoisonError, atomic::Ordering},
+};
 
 use anyhow::{Result, ensure};
 use axum::{
@@ -50,11 +55,15 @@ const MAX_PIXELS: &str = "50000000";
 
 /// Looks for the cover of each book last matched (`AppState::matched`) whose files changed
 /// since it was last looked for, or whose images are gone, then deletes the covers of books
-/// that are gone. A file with no cover isn't looked in again until it changes; one that
-/// fails (ffmpeg, a share, a full disk) is logged and tried again on the next update.
-/// Nothing here fails the scan.
+/// that are gone. A file with no cover, or one that fails (logged), isn't looked in again
+/// until it changes, so a broken file isn't redone every scan. Nothing here fails the scan.
 pub fn update(state: &Shared) {
-    let _one_at_a_time = state.covering.lock().expect("covering lock poisoned");
+    // A pass that panicked leaves nothing the next one doesn't redo.
+    let _one_at_a_time = state
+        .covering
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    state.cover_waiting.store(false, Ordering::SeqCst);
     // Taken after the lock: an update that waited sees the books a review matched since.
     let books = state.matched();
     let seen = match db::cover_sigs(&state.db()) {
@@ -63,15 +72,12 @@ pub fn update(state: &Shared) {
     };
     for (id, b) in books.iter() {
         let (sig, dir) = (sig(b), state.covers.join(id.to_string()));
-        if seen
-            .get(id)
-            .is_some_and(|(seen, has)| *seen == sig && (!has || dir.is_dir()))
-        {
+        if seen.get(id).is_some_and(|(seen, has)| {
+            *seen == sig && (!has || SIZES.iter().all(|(s, _)| dir.join(file_of(*s)).is_file()))
+        }) {
             continue;
         }
-        let (tint, failed) = extract(b, &dir);
-        // A sig no scan computes, so the book is looked at again next time.
-        let sig = if failed { sig + "\nretry" } else { sig };
+        let tint = extract(b, &dir);
         if let Err(e) = db::save_cover(&state.db(), *id, &sig, tint) {
             eprintln!("cover: {:?}: {e:#}", b.title);
         }
@@ -94,16 +100,26 @@ fn sig(b: &Book) -> String {
         .join("\n")
 }
 
+/// Runs `update` on a thread, unless one is already waiting to: it reads the books once it
+/// runs, so it covers every review before it.
+pub fn update_soon(state: &Shared) {
+    if !state.cover_waiting.swap(true, Ordering::SeqCst) {
+        let s = state.clone();
+        std::thread::spawn(move || update(&s));
+    }
+}
+
 /// Renders the book's cover into `dir` from the first of its files that has one, and
-/// returns its tint; with none, empties `dir`. A file that fails is logged and skipped, and
-/// the second value says one did.
-fn extract(b: &Book, dir: &Path) -> (Option<Tint>, bool) {
+/// returns its tint; with none, empties `dir`. A file that fails is logged and skipped. If
+/// the images can't be swapped in, the tint is still returned, so the next update sees
+/// them missing and renders them again.
+fn extract(b: &Book, dir: &Path) -> Option<Tint> {
     let new = dir.with_extension("new");
     let sources: [(_, Render); 2] = [
         (b.ebook.first(), epub_cover),
         (b.audiobook.first(), audio_art),
     ];
-    let (mut tint, mut failed) = (None, false);
+    let mut tint = None;
     for (f, render_from) in sources {
         let Some(f) = f else { continue };
         let tried = remove(&new)
@@ -115,10 +131,7 @@ fn extract(b: &Book, dir: &Path) -> (Option<Tint>, bool) {
                 break;
             }
             Ok(None) => {}
-            Err(e) => {
-                eprintln!("cover: {}: {e:#}", f.path);
-                failed = true;
-            }
+            Err(e) => eprintln!("cover: {}: {e:#}", f.path),
         }
     }
     // Swapped in whole, so a request never sees half the sizes written.
@@ -126,13 +139,10 @@ fn extract(b: &Book, dir: &Path) -> (Option<Tint>, bool) {
         Some(_) => Ok(std::fs::rename(&new, dir)?),
         None => remove(&new),
     });
-    match swapped {
-        Ok(()) => (tint, failed),
-        Err(e) => {
-            eprintln!("cover: {}: {e:#}", dir.display());
-            (None, true)
-        }
+    if let Err(e) = swapped {
+        eprintln!("cover: {}: {e:#}", dir.display());
     }
+    tint
 }
 
 /// Removes a folder of covers, if it's there.
@@ -299,7 +309,7 @@ pub async fn cover(
         .ok_or_else(crate::not_found)?
         .ok_or((StatusCode::NOT_FOUND, "the book has no cover".into()))?;
     let path = s.covers.join(id.to_string()).join(file_of(size));
-    // Missing while a new cover is swapped in, or if the folder was lost (the next update
+    // Missing while a new cover is swapped in, or if it was lost (the next update
     // renders it again).
     let bytes = match tokio::fs::read(path).await {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -427,10 +437,12 @@ mod tests {
             // No declared cover: the audiobook's art.
             test_book("art", &[&p("bare.epub")], &[&p("b.m4a")]),
             test_book("none", &[&p("bare.epub2")], &[]),
-            // Not an EPUB yet (a failed read): tried again next time.
+            // Not an EPUB: not read again until it changes.
             test_book("broken", &[&p("broken.epub")], &[]),
             // Transparent: on white, not black.
             test_book("clear", &[&p("clear.epub")], &[]),
+            // The EPUB fails, the audio's art renders.
+            test_book("broken art", &[&p("broken.epub")], &[&p("b.m4a")]),
         ];
         std::fs::write(p("broken.epub"), "not a zip").unwrap();
         std::fs::copy(p("bare.epub"), p("bare.epub2")).unwrap();
@@ -457,6 +469,7 @@ mod tests {
         assert!(near(hue(1), 264.1, 2.0), "blue, from the M4A: {found:?}");
         assert_eq!(found[2], (false, None));
         assert_eq!(found[3], (false, None));
+        assert!(near(hue(5), 264.1, 2.0), "blue, from the M4A: {found:?}");
         let clear = state.covers.join(ids[4].to_string()).join("grid.jpg");
         let px = audio::ffmpeg(|c| {
             c.arg("-i").arg(&clear).args([
@@ -501,15 +514,19 @@ mod tests {
             StatusCode::BAD_REQUEST
         );
 
-        // Unchanged files: not looked at again (the deleted image stays deleted).
-        std::fs::remove_file(&grid).unwrap();
+        // Unchanged files: not looked at again. A render swaps in a new folder, so a file
+        // left in the old one shows it wasn't rendered again.
+        let mark = |i: usize| state.covers.join(ids[i].to_string()).join("mark");
+        for i in [0, 5] {
+            std::fs::write(mark(i), "").unwrap();
+        }
         let before = library();
         update(&state);
-        assert!(!grid.exists());
-        // Its folder lost: rendered again, same version.
-        std::fs::remove_dir_all(grid.parent().unwrap()).unwrap();
+        assert!(mark(0).exists() && mark(5).exists());
+        // An image lost: rendered again, same version.
+        std::fs::remove_file(&grid).unwrap();
         update(&state);
-        assert!(grid.exists());
+        assert!(grid.exists() && !mark(0).exists());
         assert_eq!(library(), before);
         // The EPUB changed: looked at again, with a new version.
         std::fs::remove_file(&grid).unwrap();
@@ -519,8 +536,12 @@ mod tests {
         assert!(grid.exists());
         assert_ne!(library()[0].cover, before[0].cover);
         assert_eq!(library()[1], before[1]);
-        // The broken file reads now (same size and mtime): the retry finds its cover.
+        // A broken file is read again once it changes.
         std::fs::copy(p("red.epub"), p("broken.epub")).unwrap();
+        update(&state);
+        assert!(library()[3].tint.is_none());
+        books[3].ebook[0].mtime = 1;
+        store(&books);
         update(&state);
         assert!(library()[3].tint.is_some());
 

@@ -223,12 +223,15 @@ fn output(cmd: &mut Command, limit: Duration) -> Result<Output> {
     let stderr = read(child.stderr.take().map(|p| Box::new(p) as _));
     let start = Instant::now();
     let status = loop {
-        if let Some(status) = child.try_wait()? {
+        let done = child.try_wait();
+        if let Ok(Some(status)) = done {
             break status;
         }
-        if start.elapsed() > limit {
+        // Killed and reaped either way, so no child outlives the call.
+        if done.is_err() || start.elapsed() > limit {
             child.kill().ok();
             child.wait().ok();
+            done?;
             bail!("timed out after {}s", limit.as_secs_f32());
         }
         std::thread::sleep(Duration::from_millis(20));

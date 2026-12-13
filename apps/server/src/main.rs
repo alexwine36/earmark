@@ -11,7 +11,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -102,6 +102,8 @@ struct AppState {
     covers: PathBuf,
     /// Held while covers are updated, so a review's update and the scan's don't overlap.
     covering: Mutex<()>,
+    /// Whether an update of covers is already waiting on `covering` (`covers::update_soon`).
+    cover_waiting: AtomicBool,
     /// The books as last matched, with their ids: what `covers::update` looks at.
     matched: Mutex<Arc<Vec<(db::BookId, Book)>>>,
 }
@@ -116,6 +118,7 @@ impl AppState {
             content: tokio::sync::Mutex::default(),
             covers,
             covering: Mutex::default(),
+            cover_waiting: AtomicBool::default(),
             matched: Mutex::default(),
         })
     }

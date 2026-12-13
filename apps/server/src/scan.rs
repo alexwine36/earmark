@@ -298,7 +298,7 @@ async fn review(
         drop(items);
         // A pairing or split can change where a book's cover comes from. In the background:
         // the scan may be rendering the whole library.
-        std::thread::spawn(move || covers::update(&s));
+        covers::update_soon(&s);
         Ok(Json(now.unwrap_or(id).to_string()))
     })
     .await
