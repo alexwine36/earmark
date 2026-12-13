@@ -294,6 +294,7 @@ export function Reader(p: ReaderProps) {
       if (next === undefined) return;
       edge.current = step > 0 ? "first" : "last";
       setSpine(next);
+      setPicked(undefined);
       onManual();
     },
     [ranges, spine, onManual],
@@ -303,6 +304,7 @@ export function Reader(p: ReaderProps) {
   const toPageHere = useCallback(
     (k: number) => {
       showPage(k);
+      setPicked(undefined);
       onManual();
       settle();
     },

@@ -585,6 +585,37 @@ export const ControlsOverMiniPlayer: Story = {
   },
 };
 
+/** Pausing in the mini player keeps it up, so play resumes from it. */
+export const MiniPlayerPause: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(audio().paused).toBe(true));
+    await userEvent.click(canvas.getByRole("button", { name: "Play" }));
+    await waitFor(() => expect(audio().paused).toBe(false));
+    await expect(
+      canvas.getByRole("button", { name: /^Open the player/ }),
+    ).toBeVisible();
+  },
+};
+
+/** A pick doesn't outlive a page turn. */
+export const PickClearsOnTurn: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(block(canvasElement, 3));
+    await canvas.findByRole("button", { name: "Play from here" });
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await expect(
+      canvas.queryByRole("button", { name: "Play from here" }),
+    ).toBeNull();
+  },
+};
+
 /** The mini player opens the full player. */
 export const MiniPlayerOpensPlayer: Story = {
   beforeEach: settings({ follow: true }),

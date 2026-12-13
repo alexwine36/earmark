@@ -160,7 +160,6 @@ function Book({
 
   const [player] = useState(() => createPlayer(bookId, book.audioMs));
   useEffect(() => () => player.release(), [player]);
-  const playing = usePlayerState(player, (p) => p.playing);
   const rate = usePlayerState(player, (p) => p.rate);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const spines = useMemo(() => blocks.map((b) => b.spine), [blocks]);
@@ -183,7 +182,9 @@ function Book({
   const nowIndex = usePlayerState(player, (p) =>
     map ? Math.max(0, blockAt(map, p.ms)) : index,
   );
-  const followAlong = mode === "read" && settings.follow && playing;
+  // Set by a switch to Read while playing: the mini player stays up through a pause.
+  const [along, setAlong] = useState(false);
+  const followAlong = mode === "read" && settings.follow && along;
 
   const listenFrom = (start: { ms: number; kind: State; index: number }) => {
     player.seek(start.ms, true);
@@ -237,6 +238,7 @@ function Book({
   const toRead = () => {
     // Decision 1: switching to Read pauses, unless follow-along is on.
     if (!settings.follow) player.pause();
+    setAlong(player.playing);
     const l = map && readLanding(map, player.ms);
     if (l) {
       setTarget({ index: l.index });
