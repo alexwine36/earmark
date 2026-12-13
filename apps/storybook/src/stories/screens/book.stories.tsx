@@ -108,9 +108,20 @@ export const Read: Story = {
 
 export const ReadLight: Story = { beforeEach: settings({ page: "day" }) };
 
+const pageNumber = (root: HTMLElement) =>
+  Number(root.querySelector("[data-page-number]")?.textContent);
+
+/** Waits until the reader has laid out its pages (the number shows then); returns it. */
+const laidOut = (root: HTMLElement) =>
+  waitFor(() => {
+    expect(pageNumber(root)).toBeGreaterThan(0);
+    return pageNumber(root);
+  });
+
 /** Shows the controls the way a keyboard does; a tap in the middle does the same. */
 async function showControls(root: HTMLElement) {
   const canvas = within(root);
+  await laidOut(root);
   await userEvent.click(
     await canvas.findByRole("button", { name: "Show controls" }),
   );
@@ -157,16 +168,9 @@ export const Contents: Story = {
 export const TurnPage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByRole("article", { name: "Book text" });
-    const number = () =>
-      Number(canvasElement.querySelector("[data-page-number]")?.textContent);
-    // The number shows once the pages are laid out.
-    const before = await waitFor(() => {
-      expect(number()).toBeGreaterThan(0);
-      return number();
-    });
+    const before = await laidOut(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
-    await waitFor(() => expect(number()).toBe(before + 1));
+    await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 1));
     const bar = canvas.getByRole("progressbar", { name: "Book progress" });
     await expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
   },
@@ -179,8 +183,9 @@ export const ScrollingNextChapter: Story = {
   beforeEach: settings({ layout: "scroll" }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await laidOut(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: "Next chapter ›" }),
+      canvas.getByRole("button", { name: "Next chapter ›" }),
     );
     await expect(
       await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
