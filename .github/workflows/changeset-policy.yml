@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - run: npm install --global @monochange/cli@11.18.0
+      - run: npm install --global @monochange/cli@0.26.0 # the CLI 11.18.0
       - env:
           BASE: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
