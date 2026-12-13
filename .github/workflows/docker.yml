@@ -60,6 +60,7 @@ jobs:
           # Empty: the default, the git context of the run's own commit.
           context: ${{ inputs.sha && format('{0}/{1}.git#{2}', github.server_url, github.repository, inputs.sha) || '' }}
           push: ${{ github.event_name != 'pull_request' }}
+          build-args: EARMARK_VERSION=${{ inputs.version || 'main' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

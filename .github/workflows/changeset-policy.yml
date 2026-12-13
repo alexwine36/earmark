@@ -20,14 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          fetch-depth: 2 # the PR's merge commit and its base parent
       - run: npm install --global @monochange/cli@0.26.0 # the CLI 11.18.0
       - env:
-          BASE: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
           args=(step affected-packages --format json --verify)
-          while read -r path; do args+=(--changed-paths "$path"); done < <(git diff --name-only "$BASE"...HEAD)
+          while read -r path; do args+=(--changed-paths "$path"); done < <(git diff --name-only HEAD^1 HEAD)
           while read -r label; do args+=(--label "$label"); done < <(jq -r '.[]' <<<"$LABELS")
           monochange "${args[@]}" > policy.json || true # it exits 1 on a failed check; jq reports it
           jq '{status, summary: (.summary // empty)}' policy.json

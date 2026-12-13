@@ -1,15 +1,18 @@
 #:schema https://monochange.github.io/monochange/schemas/monochange.schema.json
-# One version for the whole repo, tagged vX.Y.Z. The root package.json carries it, and
-# versioned_files copy it to the Cargo workspace, so every crate keeps `version.workspace = true`
-# (listing the crates as packages would replace that with a literal version in each).
-# How to add a changeset: README, "Releases".
+# Every crate and package has its own version; a change bumps its package and, through the
+# dependency graph, the packages that depend on it (ui → screens → web, types → … → server).
+# Tagged and released: the server (server/vX.Y.Z), the web app (web/vX.Y.Z) and the image
+# (vX.Y.Z). How to add a changeset: README, "Releases".
 
 [defaults]
-include_private = true # the package is private: without this it never bumps
+include_private = true # every package is private: without this none would bump
 
+# The Docker image (server + web app), carried by the root package.json. It owns everything
+# that goes into the image, so a change there needs an `earmark` changeset as well.
 [package.earmark]
 path = "."
 type = "npm"
+additional_paths = ["apps/server/**", "apps/web/**", "crates/**", "packages/**", "Dockerfile"]
 # The version comes from the latest vX.Y.Z tag; with none yet, the first feat releases 0.1.0.
 version_source = "tag"
 initial_version = "0.0.0"
@@ -17,11 +20,68 @@ tag = true
 release = true
 version_format = "primary"
 changelog = "CHANGELOG.md"
-versioned_files = [
-  { path = "Cargo.toml", type = "cargo", fields = ["workspace.package.version"], prefix = "" },
-  # The workspace crates' entries: no `source` line follows their version.
-  { path = "Cargo.lock", regex = '(?m)^version = "(?<version>\d+\.\d+\.\d+)"\n(?:dependencies = \[|$)' },
-]
+
+[package.server]
+path = "apps/server"
+type = "cargo"
+tag = true
+release = true
+changelog = true
+
+[package.web]
+path = "apps/web"
+type = "npm"
+tag = true
+release = true
+changelog = true
+
+[package.audio]
+path = "crates/audio"
+type = "cargo"
+
+[package.cli]
+path = "crates/cli"
+type = "cargo"
+
+[package.engine]
+path = "crates/engine"
+type = "cargo"
+
+[package.index]
+path = "crates/index"
+type = "cargo"
+
+[package.library]
+path = "crates/library"
+type = "cargo"
+
+[package.pipeline]
+path = "crates/pipeline"
+type = "cargo"
+
+[package.resolver]
+path = "crates/resolver"
+type = "cargo"
+
+[package.text]
+path = "crates/text"
+type = "cargo"
+
+[package.types]
+path = "crates/types"
+type = "cargo"
+
+[package."@repo/bindings"]
+path = "packages/bindings"
+type = "npm"
+
+[package."@repo/screens"]
+path = "packages/screens"
+type = "npm"
+
+[package."@repo/ui"]
+path = "packages/ui"
+type = "npm"
 
 [changelog.types]
 # Below 1.0 monochange shifts each bump down a level (major → minor, minor → patch), so feat asks
@@ -40,4 +100,4 @@ title = "chore(release): prepare release"
 required = true
 skip_labels = ["no-changeset-required"]
 comment_on_failure = true
-ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**"]
+ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/**", ".agents/**"]

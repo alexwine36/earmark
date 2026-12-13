@@ -49,6 +49,7 @@ export type Format = "ebook" | "audiobook";
 /**  The server's health, as `/api/health` serves it. */
 export type Health = {
 	ok: boolean,
+	/**  Earmark's version: the image's when it runs in one. */
 	version: string,
 	scan: ScanStatus,
 };

@@ -1,5 +1,6 @@
 # monochange keeps one release PR open on main, committed through the monochange GitHub App
-# (so its CI runs). Merging it tags vX.Y.Z, creates the GitHub release and publishes the image.
+# (so its CI runs). Merging it tags each released package (server/vX.Y.Z, web/vX.Y.Z, and
+# vX.Y.Z for the image), creates their GitHub releases and publishes the image.
 name: Release
 
 on:
@@ -7,6 +8,7 @@ on:
     branches: [main]
 
 # Not `${{ github.workflow }}-${{ github.ref }}`: docker.yml, called below, uses that group.
+# A run this replaces loses nothing: the next one tags the newest release commit it finds.
 concurrency: release
 
 permissions: {}
@@ -15,12 +17,12 @@ jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # the tag and the GitHub release
+      contents: write # the tags and the GitHub releases
       pull-requests: read
       id-token: write # signs in to the monochange App; no secret or PAT
     outputs:
       version: ${{ steps.tag.outputs.version }}
-      sha: ${{ steps.tag.outputs.sha }}
+      sha: ${{ steps.tag.outputs.record }}
     env:
       MONOCHANGE_RELEASE_BACKEND: hosted
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -31,32 +33,35 @@ jobs:
           fetch-depth: 0
       - run: npm install --global @monochange/cli@0.26.0 # the CLI 11.18.0
       - run: git fetch --force --tags origin
-      # A merged release PR adds its release record.
-      - id: record
-        run: |
-          if git diff-tree --no-commit-id --name-only -r HEAD | grep -q '^\.monochange/releases/.*/release\.json$'; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          fi
-      # prepare-release fails with no changesets, e.g. after a release or a docs-only merge.
-      - name: Open or update the release PR
-        if: steps.record.outputs.release != 'true' && hashFiles('.changeset/*.md') != ''
-        run: |
-          monochange step prepare-release --format markdown
-          monochange step open-release-request --format markdown
-      - name: Tag the release
+      # The newest release commit: on a merge commit the merged branch's, else in the first
+      # parent's history. tag-release is a no-op for one already tagged.
+      - name: Tag the latest release
         id: tag
-        if: steps.record.outputs.release == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          monochange step tag-release --from HEAD --format json > tag.json
-          echo "version=$(jq -r '.tags.earmark | ltrimstr("v")' tag.json)" >> "$GITHUB_OUTPUT"
-          echo "sha=$(jq -r .record_commit tag.json)" >> "$GITHUB_OUTPUT"
-      - name: Create the GitHub release
-        if: steps.record.outputs.release == 'true'
-        run: monochange step publish-release --from-ref HEAD
+          from=HEAD
+          git rev-parse -q --verify HEAD^2 > /dev/null && from=HEAD^2
+          record=$(monochange step release-record --from "$from" --sha) || exit 0 # none yet
+          monochange step tag-release --from "$record" --format json > tag.json
+          jq -c '{status, tags}' tag.json
+          if [ "$(jq -r .status tag.json)" = completed ]; then
+            echo "record=$record" >> "$GITHUB_OUTPUT"
+            echo "version=$(jq -r '.tags.earmark // "" | ltrimstr("v")' tag.json)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create the GitHub releases
+        if: steps.tag.outputs.record
+        run: monochange step publish-release --from-ref "${{ steps.tag.outputs.record }}"
+      # prepare-release fails with no changesets, e.g. after a release or a docs-only merge.
+      - name: Open or update the release PR
+        if: hashFiles('.changeset/*.md') != ''
+        run: |
+          monochange step prepare-release --format markdown
+          monochange step commit-release --format markdown
+          monochange step open-release-request --format markdown
 
-  # The tag is pushed with GITHUB_TOKEN, which starts no workflow: build the image from here.
+  # The tags are pushed with GITHUB_TOKEN, which starts no workflow: build the image from here,
+  # when the release includes it.
   image:
     needs: release
     if: needs.release.outputs.version != ''

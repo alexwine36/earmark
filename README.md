@@ -69,17 +69,17 @@ New books show up at the next scan (5 minutes by default); `curl -X POST http://
 
 ## Releases
 
-One version covers the whole repo, kept in the root `package.json` and copied to the Cargo workspace; tags are `vX.Y.Z`. [monochange](https://monochange.dev) builds each release from changesets.
+Every crate and package has its own version, managed by [monochange](https://monochange.dev) from changesets. A change bumps its package and, through the dependency graph, the packages that use it: a `packages/ui` change bumps screens and the web app, not the server; a `crates/types` change bumps the server, not the web app. Three things get tags and GitHub releases: the **image** (`vX.Y.Z`, the root `package.json`), the **server** (`server/vX.Y.Z`) and the **web app** (`web/vX.Y.Z`). The image's version is what `/api/health` reports and Settings shows.
 
-**A changeset per PR.** A PR that changes code adds a changeset saying what changed for someone using Earmark:
+**A changeset per PR.** A PR that changes code adds a changeset naming the packages it changed and saying what changed for someone using Earmark. Anything that goes into the image (the server, the web app, `crates/`, `packages/`, the `Dockerfile`) also names `earmark`, the image:
 
 ```sh
-monochange create --package earmark --type feat --reason "Settings shows the server's version"
+monochange create --package server --package earmark --type fix --reason "Scans no longer skip M4B files with uppercase extensions"
 ```
 
-`--type fix` for a fix, `breaking` for a change that breaks something. While on 0.x, `feat` and `breaking` bump the minor version and `fix` the patch. CI's "Changeset" check fails a code PR without one. A PR that changes code but nothing anyone would notice in a release (CI, tooling, a refactor, tests) gets the `no-changeset-required` label instead. Docs, Markdown, `LICENSE` and `.github/` need neither.
+`--type feat` for a feature, `breaking` for a change that breaks something. While on 0.x, `feat` and `breaking` bump the minor version and `fix` the patch. CI's "Changeset" check fails a PR whose changesets don't cover every package it changed, and says which ones are missing. A PR that changes code but nothing anyone would notice in a release (CI, tooling, a refactor, tests) gets the `no-changeset-required` label instead. Docs, Markdown, `LICENSE`, `.github/` and Storybook need neither.
 
-**How a release happens.** On each merge, monochange's GitHub App updates one release PR, `chore(release): prepare release`, which bumps the version and writes `CHANGELOG.md` from the changesets. Merging it tags `vX.Y.Z`, creates the GitHub release and publishes the image's `X.Y.Z`, `X.Y` and `latest` tags. `/api/health` reports the server's version, and Settings shows it.
+**How a release happens.** On each merge, monochange's GitHub App updates one release PR, `chore(release): prepare release`, which bumps the versions and writes the changelogs (`CHANGELOG.md` for the image, `apps/server/CHANGELOG.md`, `apps/web/CHANGELOG.md`). Merging it tags each released package, creates their GitHub releases and, when the image is among them, publishes its `X.Y.Z`, `X.Y` and `latest` tags.
 
 ## Quality gates
 
