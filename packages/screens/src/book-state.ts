@@ -55,11 +55,11 @@ export function sentenceAt(text: string, through: number) {
   return found.trim();
 }
 
-/** A heading that marks front matter, before the first chapter: a word or two it starts with. */
+/** A front-matter heading, the whole of it: "Contents", "Title Page", not "Cover Story". */
 const FRONT =
-  /^(cover|half[- ]title|title|copyright|(table of )?contents|dedication|epigraph|praise|maps?|cast of characters|dramatis personae)\b/i;
-/** Or the matter at the back that isn't the book's: the author's note. */
-const BACK = /^(also by|about the authors?)\b/i;
+  /^(cover|half[- ]title( page)?|title( page)?|copyright( page)?|(table of )?contents|dedication|epigraph|praise( for .+)?|maps?|cast of characters|dramatis personae)\.?$/i;
+/** Matter anywhere, the back included, that isn't the book's: copyright, the author's note. */
+const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 
 /** A chapter of the book: its name and its first and last block index. */
@@ -68,7 +68,7 @@ export type TocEntry = { title: string; first: number; last: number };
 /**
  * The book's chapters, named one way for the book page and the reader's Contents. Front
  * matter runs to its last heading before the first chapter's. After it, a spine item with a
- * heading is a chapter (unless the heading names matter like the author's note). When most
+ * heading is a chapter (unless it's copyright or the author's note). When most
  * items have a heading, an untitled item continues the chapter before it; else headings
  * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
  * leaving out image-only ones.
@@ -81,11 +81,19 @@ export function toc(blocks: ContentBlock[]) {
     return { first, last, title, images: own.every((b) => b.kind === "image") };
   });
   const firstChapter = items.findIndex((it) => it.title && !matter(it.title));
-  const lead = firstChapter < 0 ? items : items.slice(0, firstChapter);
-  const frontEnd = lead.map((it) => !!it.title && FRONT.test(it.title));
-  const body = items.slice(frontEnd.lastIndexOf(true) + 1);
+  // Front matter: up to its last heading before the first chapter's. With no chapter
+  // headings, only one in the first half counts, so a Copyright at the back cuts nothing.
+  let cut = -1;
+  for (const [i, it] of items.entries())
+    if (
+      it.title &&
+      matter(it.title) &&
+      (firstChapter < 0 ? i * 2 <= items.length : i < firstChapter)
+    )
+      cut = i;
+  const body = items.slice(cut + 1);
   const text = body.filter(
-    (it) => !it.images && !(it.title && matter(it.title)),
+    (it) => !it.images && !(it.title && BACK.test(it.title)),
   );
   const titled = text.filter((it) => it.title).length;
   const headed = titled > 0 && titled * 2 >= text.length;
@@ -94,7 +102,7 @@ export function toc(blocks: ContentBlock[]) {
   for (const { first, last, title, images } of body) {
     const prev = out.at(-1);
     if (title) {
-      if (!matter(title)) out.push({ title, first, last });
+      if (!BACK.test(title)) out.push({ title, first, last });
     } else if (headed) {
       if (prev?.last === first - 1) prev.last = last;
     } else if (!images) out.push({ title: `Chapter ${++n}`, first, last });

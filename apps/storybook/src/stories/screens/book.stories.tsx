@@ -224,18 +224,29 @@ export const AudioTimeInRead: Story = {
   },
 };
 
-/** Both formats, but the text didn't load: an error, not the player saving a blockless place. */
+const saved = fn(async () => {});
+/**
+ * Both formats, but the text didn't load: the audio still plays, with a word on the ebook,
+ * and no position is saved over the reading one.
+ */
 export const TextFailedToLoad: Story = {
   args: {
     client: {
       ...client(book({ index: 2 })),
       getContent: () => Promise.reject(new Error("the server answered 500")),
+      savePosition: saved,
     },
   },
+  beforeEach: () => saved.mockClear(),
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await expect(
-      await within(canvasElement).findByRole("alert"),
-    ).toHaveTextContent("Couldn't open this book");
+      await canvas.findByText("The ebook couldn't be opened."),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    // Past the saver's 2 s debounce.
+    await new Promise((r) => setTimeout(r, 2500));
+    await expect(saved).not.toHaveBeenCalled();
   },
 };
 

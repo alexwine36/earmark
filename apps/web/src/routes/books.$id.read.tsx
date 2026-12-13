@@ -10,6 +10,9 @@ type Search = {
   ms?: number;
 };
 
+/** The search once the book has opened where it said: the mode stays, the place goes. */
+export const spent = ({ mode }: Search): Search => (mode ? { mode } : {});
+
 export const Route = createFileRoute("/books/$id/read")({
   validateSearch: (s: Record<string, unknown>): Search => ({
     ...(s.mode === "listen" && { mode: "listen" }),
@@ -33,7 +36,7 @@ function Book() {
       block={block}
       ms={ms}
       // Applied: off the URL, so a reload or Back opens at the saved position instead.
-      onOpened={() => navigate({ search: mode ? { mode } : {}, replace: true })}
+      onOpened={() => navigate({ search: spent, replace: true })}
       onBack={() => navigate({ to: "/books/$id", params: { id } })}
     />
   );

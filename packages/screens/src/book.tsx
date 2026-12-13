@@ -85,10 +85,8 @@ export function BookScreen({
     loadBook(client, bookId).then(
       (d) => {
         if (!live) return;
-        // A book with text that came back without any can't open: not even to listen, which
-        // would save a position without a block.
-        if (formats(d.book).ebook ? d.blocks.length : d.book.audioMs.length)
-          setData(d);
+        // Without text (none, or the EPUB failed), the audio alone still opens.
+        if (d.blocks.length || d.book.audioMs.length) setData(d);
         else setError("the server couldn't read this book");
       },
       (e: unknown) => live && setError(String(e)),
@@ -248,8 +246,9 @@ function Book({
     bookId,
     () => {
       const b = blocks[at];
-      // Text, but no block there: nothing to save.
-      if (hasText && !b) return null;
+      // The book has text but no block is here (the EPUB failed): saving would wipe the
+      // reading position.
+      if (formats(book).ebook && !b) return null;
       const ms = Math.round(savedMs(mode, map, at, player.ms, position));
       return {
         // No text, no block: "".
@@ -380,7 +379,14 @@ function Book({
           onBack={onBack}
           onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
-          notice={barEl}
+          notice={
+            barEl ??
+            (formats(book).ebook && !hasText && (
+              <p role="status" className="text-sm text-muted-foreground">
+                The ebook couldn't be opened.
+              </p>
+            ))
+          }
         />
         {settingsSheet}
       </>

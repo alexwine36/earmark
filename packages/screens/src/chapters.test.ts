@@ -85,6 +85,49 @@ test("front matter is known by how its heading starts", () => {
   expect(toc(front).map((c) => c.title)).toEqual(["One", "Two"]);
 });
 
+test("front matter at the back doesn't cut the chapters before it", () => {
+  const titles = (...items: (string | null)[]) =>
+    toc(book(...items)).map((c) => c.title);
+  expect(titles("img", "Title Page", null, null, null, "Copyright")).toEqual([
+    "Chapter 1",
+    "Chapter 2",
+    "Chapter 3",
+  ]);
+  expect(titles("Dedication", null, null, null, null, "Maps")).toEqual([
+    "Chapter 1",
+    "Chapter 2",
+    "Chapter 3",
+    "Chapter 4",
+    "Maps",
+  ]);
+});
+
+test("a chapter named like front matter is still a chapter", () => {
+  const titles = (...items: (string | null)[]) =>
+    toc(book(...items)).map((c) => c.title);
+  expect(
+    titles(
+      "Copyright",
+      "One",
+      "Cover Story",
+      "Maps and Legends",
+      "Praise Be",
+      "Contents of the Heart",
+      "Title Fight",
+      "Dedication",
+    ),
+  ).toEqual([
+    "One",
+    "Cover Story",
+    "Maps and Legends",
+    "Praise Be",
+    "Contents of the Heart",
+    "Title Fight",
+    "Dedication",
+  ]);
+  expect(titles("Cover Story", null, "Two")).toEqual(["Cover Story", "Two"]);
+});
+
 test("a few headings among untitled chapters don't swallow or drop them", () => {
   const untitled = Array<null>(5).fill(null);
   expect(toc(book("Prologue", ...untitled)).map((c) => c.title)).toEqual([
