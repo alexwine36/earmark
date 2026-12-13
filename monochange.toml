@@ -3,6 +3,8 @@
 # dependency graph, the packages that depend on it (ui → screens → web, types → … → server).
 # Tagged and released: the server (server/vX.Y.Z), the web app (web/vX.Y.Z) and the image
 # (vX.Y.Z). How to add a changeset: README, "Releases".
+# No manifest links crates/types to packages/bindings (generated from it): a types change that
+# regenerates the bindings changes packages/bindings too, so the check asks for its changeset.
 
 [defaults]
 include_private = true # every package is private: without this none would bump
@@ -99,5 +101,4 @@ title = "chore(release): prepare release"
 [changesets.affected]
 required = true
 skip_labels = ["no-changeset-required"]
-comment_on_failure = true
 ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/**", ".agents/**"]

@@ -77,7 +77,7 @@ Every crate and package has its own version, managed by [monochange](https://mon
 monochange create --package server --package earmark --type fix --reason "Scans no longer skip M4B files with uppercase extensions"
 ```
 
-`--type feat` for a feature, `breaking` for a change that breaks something. While on 0.x, `feat` and `breaking` bump the minor version and `fix` the patch. CI's "Changeset" check fails a PR whose changesets don't cover every package it changed, and says which ones are missing. A PR that changes code but nothing anyone would notice in a release (CI, tooling, a refactor, tests) gets the `no-changeset-required` label instead. Docs, Markdown, `LICENSE`, `.github/` and Storybook need neither.
+`--type feat` for a feature, `breaking` for a change that breaks something. While on 0.x, `feat` and `breaking` bump the minor version and `fix` the patch. CI's "Changeset" check fails a PR whose changesets don't cover every package it changed, and says which ones are missing. A PR that changes code but nothing anyone would notice in a release (CI, tooling, a refactor, tests) gets the `no-changeset-required` label instead. Docs, Markdown, `LICENSE`, `.github/` and Storybook need neither. A lockfile-only PR (`Cargo.lock`, `bun.lock`) needs one of the two: a changeset if the update ships in a release, else the label.
 
 **How a release happens.** On each merge, monochange's GitHub App updates one release PR, `chore(release): prepare release`, which bumps the versions and writes the changelogs (`CHANGELOG.md` for the image, `apps/server/CHANGELOG.md`, `apps/web/CHANGELOG.md`). Merging it tags each released package, creates their GitHub releases and, when the image is among them, publishes its `X.Y.Z`, `X.Y` and `latest` tags.
 
