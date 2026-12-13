@@ -31,7 +31,7 @@ import {
   type DataClient,
   type Position,
 } from "./client";
-import { MiniPlayer, minutes, PlayerView, useSleep } from "./player";
+import { leftMs, MiniPlayer, minutes, PlayerView, useSleep } from "./player";
 import { Reader, type Wash } from "./reader";
 import {
   blockAt,
@@ -268,22 +268,26 @@ function Book({
     setFollowing(false);
   }, []);
 
+  /** ‹¶ or ¶›: the next synced paragraph that way, if there is one. */
   const paragraph = (step: 1 | -1) => {
-    if (!map) return;
-    const i = timedStep(map, nowIndex, step);
-    player.seek(Math.max(0, timeOf(map, i) - LEAD_MS));
-    setFollowing(true);
+    const i = map ? timedStep(map, nowIndex, step) : nowIndex;
+    if (!map || i === nowIndex) return undefined;
+    return () => {
+      player.seek(Math.max(0, timeOf(map, i) - LEAD_MS));
+      setFollowing(true);
+    };
   };
 
-  const cur = mode === "read" ? index : nowIndex;
-  const span = map
-    ? chapterSpan(spines, map, cur, totalMs)
-    : ([0, totalMs] as [number, number]);
-
-  const sleep = useSleep(player, span[1]);
+  const spanOf = (i: number): [number, number] =>
+    map ? chapterSpan(spines, map, i, totalMs) : [0, totalMs];
+  // The narrator's chapter: the player's, the mini player's and the sleep timer's.
+  const span = spanOf(nowIndex);
+  const sleep = useSleep(player, map ? span[1] : undefined);
+  // Past the last synced block, where the narrator is isn't known: no sentence then.
+  const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
   // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
   const now = usePlayerState(player, (p) =>
-    mode === "listen"
+    mode === "listen" && !lost
       ? sentenceAt(blocks[nowIndex]?.text ?? "", through(map, nowIndex, p.ms))
       : "",
   );
@@ -310,21 +314,34 @@ function Book({
     chapter: chapterTitle(blocks, nowIndex),
   };
 
+  const settingsSheet = (
+    <ReaderSettings
+      open={settingsOpen}
+      onOpenChange={setSettingsOpen}
+      settings={settings}
+      onChange={setSettings}
+    />
+  );
+
   if (mode === "listen")
     return (
-      <PlayerView
-        player={player}
-        {...coverArt}
-        cover={cover(client, book, "player")}
-        now={now}
-        span={span}
-        progress={listened}
-        fontSize={settings.fontSize}
-        sleep={sleep}
-        onBack={onBack}
-        onRead={toRead}
-        notice={barEl}
-      />
+      <>
+        <PlayerView
+          player={player}
+          {...coverArt}
+          cover={cover(client, book, "player")}
+          now={now}
+          span={span}
+          progress={listened}
+          fontSize={settings.fontSize}
+          sleep={sleep}
+          onBack={onBack}
+          onRead={toRead}
+          onSettings={() => setSettingsOpen(true)}
+          notice={barEl}
+        />
+        {settingsSheet}
+      </>
     );
 
   return (
@@ -348,7 +365,7 @@ function Book({
         onSettings={() => setSettingsOpen(true)}
         left={
           map
-            ? `${minutes((span[1] - timeOf(map, index)) / (rate || 1))} left in chapter`
+            ? `${minutes(leftMs(spanOf(index)[1], timeOf(map, index), rate))} left in chapter`
             : undefined
         }
         listen={
@@ -360,11 +377,17 @@ function Book({
           />
         }
         notice={barEl}
-        onPlayFrom={
+        playFrom={
           followAlong && map
             ? (i) => {
-                player.seek(listenStart(map, i)?.ms ?? player.ms);
-                setFollowing(true);
+                const s = listenStart(map, i);
+                return (
+                  s &&
+                  (() => {
+                    listenFrom(s);
+                    setFollowing(true);
+                  })
+                );
               }
             : undefined
         }
@@ -385,18 +408,13 @@ function Book({
               chapterEnd={span[1]}
               progress={listened}
               onOpen={() => setMode("listen")}
-              onParagraph={paragraph}
+              onPrev={paragraph(-1)}
+              onNext={paragraph(1)}
             />
           )
         }
       />
-
-      <ReaderSettings
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        settings={settings}
-        onChange={setSettings}
-      />
+      {settingsSheet}
     </div>
   );
 }

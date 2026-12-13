@@ -62,8 +62,11 @@ type ReaderProps = {
   notice?: ReactNode;
   /** A row at the bottom (the mini player), in place of the page number and progress. */
   bar?: ReactNode;
-  /** Follow-along: a tapped paragraph offers "Play from here", which calls this. */
-  onPlayFrom?: (i: number) => void;
+  /**
+   * Follow-along: what "Play from here" on block `i` does, or null where it can't play
+   * (nothing before it is synced). A tapped paragraph that can play offers it.
+   */
+  playFrom?: (i: number) => (() => void) | null;
   /** Set once the reader pages away from the narrator: "Back to the narrator · p. N". */
   onBackToNarrator?: () => void;
 };
@@ -99,9 +102,11 @@ export function Reader(p: ReaderProps) {
   const [shown, setShown] = useState(false);
   const [contents, setContents] = useState(false);
   const [drag, setDrag] = useState<number>();
-  const [picked, setPicked] = useState<number>();
-  // Only while following along.
-  const pick = p.onPlayFrom ? picked : undefined;
+  // The picked paragraph and the page it was picked on: any page turn clears it.
+  const [picked, setPicked] = useState<{ i: number; on: string }>();
+  const here = `${spine}/${page}`;
+  const play = picked?.on === here ? p.playFrom?.(picked.i) : undefined;
+  const pick = play ? picked?.i : undefined;
   const back = useRef<HTMLButtonElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -294,7 +299,6 @@ export function Reader(p: ReaderProps) {
       if (next === undefined) return;
       edge.current = step > 0 ? "first" : "last";
       setSpine(next);
-      setPicked(undefined);
       onManual();
     },
     [ranges, spine, onManual],
@@ -304,7 +308,6 @@ export function Reader(p: ReaderProps) {
   const toPageHere = useCallback(
     (k: number) => {
       showPage(k);
-      setPicked(undefined);
       onManual();
       settle();
     },
@@ -399,10 +402,11 @@ export function Reader(p: ReaderProps) {
     const t = e.target as HTMLElement;
     if (t.closest("button, a")) return;
     if (endsSwipe() || getSelection()?.isCollapsed === false) return;
-    const hit = p.onPlayFrom && t.closest<HTMLElement>("[data-i]");
+    const hit = t.closest<HTMLElement>("[data-i]");
     const i = hit ? Number(hit.dataset.i) : undefined;
-    setPicked(i === pick ? undefined : i);
-    if (i === undefined || i === pick) setShown(true);
+    const pickIt = i !== undefined && i !== pick && !!p.playFrom?.(i);
+    setPicked(pickIt ? { i, on: here } : undefined);
+    if (!pickIt) setShown(true);
   };
   const hide = () => {
     refocus.current = true;
@@ -421,7 +425,7 @@ export function Reader(p: ReaderProps) {
         ? book.before + (pageOf(narrator) ?? 0)
         : pageAt(starts, book, narrator)
       : undefined;
-  const notice = (backPage !== undefined || pick !== undefined || p.notice) && (
+  const notice = (backPage !== undefined || play || p.notice) && (
     <>
       {p.notice}
       {backPage !== undefined && (
@@ -430,10 +434,11 @@ export function Reader(p: ReaderProps) {
           <ArrowDown className="size-4" />
         </Pill>
       )}
-      {pick !== undefined && (
+      {play && (
         <Pill
+          label={`Play from here: ${opening(blocks[pick ?? 0]?.text ?? "")}`}
           onClick={() => {
-            p.onPlayFrom?.(pick);
+            play();
             setPicked(undefined);
           }}
         >
@@ -546,9 +551,14 @@ export function Reader(p: ReaderProps) {
         {p.bar ? (
           // The mini player carries its own progress.
           <div className="mx-auto w-full max-w-xl px-3 pb-3">
-            <div className="flex h-14 flex-col items-center justify-end gap-2 pb-2">
+            {/* Tall enough for two pills: Back to the narrator and Play from here. */}
+            <div className="flex h-22 flex-col items-center justify-end gap-2 pb-2">
               {notice}
             </div>
+            <p aria-live="polite" className="sr-only">
+              {pick !== undefined &&
+                `Picked the paragraph “${opening(blocks[pick]?.text ?? "")}”`}
+            </p>
             {p.bar}
           </div>
         ) : (
@@ -695,30 +705,43 @@ function TopBar({
         <ArrowLeft className="size-5" />
       </Button>
       {children}
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label="Reading settings"
-        onClick={onSettings}
-        className="font-reading text-lg"
-      >
-        Aa
-      </Button>
+      <SettingsButton onClick={onSettings} />
     </header>
   );
 }
 
+/** Aa: the reading settings, in the reader's top bar and the player's. */
+export function SettingsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-lg"
+      aria-label="Reading settings"
+      onClick={onClick}
+      className="font-reading text-lg"
+    >
+      Aa
+    </Button>
+  );
+}
+
+/** A paragraph's first few words, to name it. */
+const opening = (text: string) => `${text.split(/\s+/).slice(0, 6).join(" ")}…`;
+
 function Pill({
   onClick,
+  label,
   children,
 }: {
   onClick: () => void;
+  label?: string;
   children: ReactNode;
 }) {
   return (
     <Button
       variant="pill"
       size="sm"
+      aria-label={label}
       onClick={onClick}
       className="h-9 bg-page-ink px-3.5 text-page hover:bg-page-ink"
     >

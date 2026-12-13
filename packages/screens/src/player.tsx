@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useReducer, useState } from "react";
 import { tintStyle, useTint } from "./appearance";
+import { SettingsButton } from "./reader";
 import { type Player, usePlayerState } from "./use-player";
 
 /** 1:05 or 1:02:05. */
@@ -32,6 +33,11 @@ function clock(ms: number) {
 export function minutes(ms: number) {
   const m = Math.round(ms / 60_000);
   return m < 1 ? "less than a minute" : `${m} min`;
+}
+
+/** Real time from audio time `ms` to `end`, at playback `rate`. */
+export function leftMs(end: number, ms: number, rate: number) {
+  return Math.max(0, (end - ms) / (rate || 1));
 }
 
 /** The strong button on the tint (docs/ux.md, "Cover tint"). */
@@ -71,6 +77,7 @@ type PlayerViewProps = {
   fontSize: number;
   onBack: () => void;
   onRead: () => void;
+  onSettings: () => void;
   sleep: ReturnType<typeof useSleep>;
   /** The landing bar, above the scrubber so it never covers the transport. */
   notice?: ReactNode;
@@ -86,7 +93,7 @@ export function PlayerView(p: PlayerViewProps) {
       className="tint relative flex h-dvh flex-col bg-tint text-tint-foreground"
       style={useTint(p.tint)}
     >
-      <header className="flex h-14 shrink-0 items-center px-2">
+      <header className="flex h-14 shrink-0 items-center justify-between px-2">
         <Button
           variant="ghost"
           size="icon-lg"
@@ -95,6 +102,7 @@ export function PlayerView(p: PlayerViewProps) {
         >
           <ArrowLeft className="size-5" />
         </Button>
+        <SettingsButton onClick={p.onSettings} />
       </header>
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-7 pb-7">
         <div className="flex min-h-0 flex-1 justify-center py-2">
@@ -225,8 +233,9 @@ type Sleep = { i: number; until: number } | null;
 /**
  * The sleep timer, kept by the book screen so it outlives the player: switching to Read with
  * follow-along keeps the narrator going, and the timer with it. Pauses when it runs out.
+ * `chapterEnd`: the narrator's chapter's end; with none (no sync map), no "end of chapter".
  */
-export function useSleep(player: Player, chapterEnd: number) {
+export function useSleep(player: Player, chapterEnd: number | undefined) {
   const [sleep, setSleep] = useState<Sleep>(null);
   const chapter = sleep !== null && SLEEP[sleep.i] === "chapter";
   // Past the chapter's end: 1 when playback just got there, 2 when a skip jumped over it.
@@ -249,7 +258,7 @@ export function useSleep(player: Player, chapterEnd: number) {
       return () => clearTimeout(t);
     }
     // A skip into the next chapter stops at its end instead.
-    if (past === 2 && chapterEnd > sleep.until)
+    if (past === 2 && chapterEnd !== undefined && chapterEnd > sleep.until)
       setSleep({ ...sleep, until: chapterEnd });
     else if (past) stop();
   }, [sleep, chapter, past, chapterEnd, player]);
@@ -257,11 +266,11 @@ export function useSleep(player: Player, chapterEnd: number) {
   const cycle = () => {
     const i = (sleep?.i ?? -1) + 1;
     const s = SLEEP[i];
-    setSleep(
-      s === undefined
-        ? null
-        : { i, until: s === "chapter" ? chapterEnd : Date.now() + s * 60_000 },
-    );
+    if (s === "chapter" && chapterEnd !== undefined)
+      setSleep({ i, until: chapterEnd });
+    else if (typeof s === "number")
+      setSleep({ i, until: Date.now() + s * 60_000 });
+    else setSleep(null);
   };
   return { sleep, cycle };
 }
@@ -278,8 +287,11 @@ function SleepButton({
 }) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const chapter = sleep !== null && SLEEP[sleep.i] === "chapter";
-  const audioMs = usePlayerState(player, (pl) => (chapter ? pl.ms : 0));
-  const left = sleep ? sleep.until - (chapter ? audioMs : Date.now()) : 0;
+  // To the chapter's end: audio time at the playback speed.
+  const audioLeft = usePlayerState(player, (pl) =>
+    chapter && sleep ? leftMs(sleep.until, pl.ms, pl.rate) : 0,
+  );
+  const left = sleep ? (chapter ? audioLeft : sleep.until - Date.now()) : 0;
 
   useEffect(() => {
     if (!sleep || chapter) return;
@@ -314,7 +326,8 @@ export function MiniPlayer({
   chapterEnd,
   progress,
   onOpen,
-  onParagraph,
+  onPrev,
+  onNext,
 }: Pick<
   PlayerViewProps,
   "player" | "title" | "author" | "cover" | "tint" | "chapter" | "progress"
@@ -322,11 +335,13 @@ export function MiniPlayer({
   /** When the chapter ends, in ms, for the time left in it. */
   chapterEnd: number;
   onOpen: () => void;
-  onParagraph: (step: 1 | -1) => void;
+  /** ‹¶ and ¶›; disabled when missing (the first or last synced paragraph, or no sync). */
+  onPrev?: () => void;
+  onNext?: () => void;
 }) {
   // Minutes change rarely: re-render on those, not on every tick.
   const left = usePlayerState(player, (p) =>
-    minutes((chapterEnd - p.ms) / (p.rate || 1)),
+    minutes(leftMs(chapterEnd, p.ms, p.rate)),
   );
   const rate = usePlayerState(player, (p) => p.rate);
   return (
@@ -361,7 +376,8 @@ export function MiniPlayer({
         variant="ghost"
         size="icon-lg"
         aria-label="Previous paragraph"
-        onClick={() => onParagraph(-1)}
+        disabled={!onPrev}
+        onClick={onPrev}
       >
         <PilcrowLeft className="size-5" />
       </Button>
@@ -370,7 +386,8 @@ export function MiniPlayer({
         variant="ghost"
         size="icon-lg"
         aria-label="Next paragraph"
-        onClick={() => onParagraph(1)}
+        disabled={!onNext}
+        onClick={onNext}
       >
         <PilcrowRight className="size-5" />
       </Button>

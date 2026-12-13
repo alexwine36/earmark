@@ -138,16 +138,21 @@ export function bookPages(
   return { before, total: before + pages + after, per, end, pages };
 }
 
-/** The book page (from 0) holding block `i` outside the open chapter: `blockAtPage` reversed. */
+/**
+ * The book page (from 0) holding block `i` outside the open chapter: `blockAtPage` reversed.
+ * Kept to the book's pages, which rounding around a short chapter can leave one short.
+ */
 export function pageAt(
   starts: number[],
   book: ReturnType<typeof bookPages>,
   i: number,
 ) {
   const at = starts[i] ?? 0;
-  return at < book.end
-    ? Math.min(book.before - 1, Math.floor(at / book.per))
-    : book.before + book.pages + Math.floor((at - book.end) / book.per);
+  const p =
+    at < book.end
+      ? Math.min(book.before - 1, Math.floor(at / book.per))
+      : book.before + book.pages + Math.floor((at - book.end) / book.per);
+  return Math.min(book.total - 1, Math.max(0, p));
 }
 
 /** The block at book page `p` (from 0), a page outside the open chapter. */
