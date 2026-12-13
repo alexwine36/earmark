@@ -231,7 +231,12 @@ fn output(cmd: &mut Command, limit: Duration) -> Result<Output> {
                 child.kill().ok();
                 child.wait().ok();
                 done?;
-                bail!("timed out after {}s", limit.as_secs_f32());
+                // An I/O error, so callers can tell it passes from a broken file.
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("timed out after {}s", limit.as_secs_f32()),
+                )
+                .into());
             }
         }
         std::thread::sleep(Duration::from_millis(20));

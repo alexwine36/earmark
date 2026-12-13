@@ -55,8 +55,10 @@ const MAX_PIXELS: &str = "50000000";
 
 /// Looks for the cover of each book last matched (`AppState::matched`) whose files changed
 /// since it was last looked for, or whose images are gone, then deletes the covers of books
-/// that are gone. A file with no cover, or one that fails (logged), isn't looked in again
-/// until it changes, so a broken file isn't redone every scan. Nothing here fails the scan.
+/// that are gone. A file with no cover, or a broken one (logged), isn't looked in again
+/// until it changes, so it isn't redone every scan. An I/O error or a timeout (a share that
+/// dropped, a full disk) keeps the old cover and is tried again next time. Nothing here
+/// fails the scan.
 pub fn update(state: &Shared) {
     // A pass that panicked leaves nothing the next one doesn't redo.
     let _one_at_a_time = state
@@ -77,7 +79,13 @@ pub fn update(state: &Shared) {
         }) {
             continue;
         }
-        let tint = extract(b, &dir);
+        let tint = match extract(b, &dir) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("cover: {:?}: {e:#}; trying again next time", b.title);
+                continue;
+            }
+        };
         if let Err(e) = db::save_cover(&state.db(), *id, &sig, tint) {
             eprintln!("cover: {:?}: {e:#}", b.title);
         }
@@ -110,10 +118,9 @@ pub fn update_soon(state: &Shared) {
 }
 
 /// Renders the book's cover into `dir` from the first of its files that has one, and
-/// returns its tint; with none, empties `dir`. A file that fails is logged and skipped. If
-/// the images can't be swapped in, the tint is still returned, so the next update sees
-/// them missing and renders them again.
-fn extract(b: &Book, dir: &Path) -> Option<Tint> {
+/// returns its tint; with none, empties `dir`. A broken file is logged and skipped. An I/O
+/// error or a timeout is returned, with `dir` left as it was.
+fn extract(b: &Book, dir: &Path) -> Result<Option<Tint>> {
     let new = dir.with_extension("new");
     let sources: [(_, Render); 2] = [
         (b.ebook.first(), epub_cover),
@@ -122,27 +129,28 @@ fn extract(b: &Book, dir: &Path) -> Option<Tint> {
     let mut tint = None;
     for (f, render_from) in sources {
         let Some(f) = f else { continue };
-        let tried = remove(&new)
-            .and_then(|()| Ok(std::fs::create_dir_all(&new)?))
-            .and_then(|()| render_from(Path::new(&f.path), &new));
-        match tried {
+        remove(&new)?;
+        std::fs::create_dir_all(&new)?;
+        match render_from(Path::new(&f.path), &new) {
             Ok(Some(t)) => {
                 tint = Some(t);
                 break;
             }
             Ok(None) => {}
+            Err(e) if e.chain().any(|c| c.is::<std::io::Error>()) => {
+                remove(&new).ok();
+                return Err(e.context(f.path.clone()));
+            }
             Err(e) => eprintln!("cover: {}: {e:#}", f.path),
         }
     }
     // Swapped in whole, so a request never sees half the sizes written.
-    let swapped = remove(dir).and_then(|()| match tint {
-        Some(_) => Ok(std::fs::rename(&new, dir)?),
-        None => remove(&new),
-    });
-    if let Err(e) = swapped {
-        eprintln!("cover: {}: {e:#}", dir.display());
+    remove(dir)?;
+    match tint {
+        Some(_) => std::fs::rename(&new, dir)?,
+        None => remove(&new)?,
     }
-    tint
+    Ok(tint)
 }
 
 /// Removes a folder of covers, if it's there.
@@ -338,7 +346,11 @@ mod tests {
     use types::LibraryBook;
 
     use super::*;
-    use crate::{AppState, db::test_book, tests::write_zip};
+    use crate::{
+        AppState,
+        db::test_book,
+        tests::{Lock, write_zip},
+    };
 
     fn near(x: f32, want: f32, by: f32) -> bool {
         (x - want).abs() <= by
@@ -528,6 +540,19 @@ mod tests {
         update(&state);
         assert!(grid.exists() && !mark(0).exists());
         assert_eq!(library(), before);
+        // The EPUB changed but can't be read (a share that dropped): the cover and its version
+        // stay, and it's tried again next time.
+        books[0].ebook[0].mtime = 2;
+        store(&books);
+        let lock = Lock::new(Path::new(&p("red.epub")), 0o000);
+        if lock.locked() {
+            update(&state);
+            assert!(grid.exists());
+            assert_eq!(library(), before);
+            drop(lock);
+            update(&state);
+            assert_ne!(library()[0].cover, before[0].cover);
+        }
         // The EPUB changed: looked at again, with a new version.
         std::fs::remove_file(&grid).unwrap();
         books[0].ebook[0].mtime = 1;
