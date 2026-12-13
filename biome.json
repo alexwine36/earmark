@@ -12,7 +12,9 @@
       "!.agents",
       "!.claude",
       "!packages/bindings/src/index.ts",
-      "!apps/web/src/routeTree.gen.ts"
+      "!apps/web/src/routeTree.gen.ts",
+      "!.changeset",
+      "!CHANGELOG.md"
     ]
   },
   "formatter": {
