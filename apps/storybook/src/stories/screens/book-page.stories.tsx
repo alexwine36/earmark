@@ -8,6 +8,7 @@ import {
   mockDuplicates,
 } from "@repo/screens/mock-client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 /** The fixture book, as `b`; `opened`: read up to block 2. Unopened, it's not synced either. */
@@ -219,6 +220,7 @@ export const UnreadableEbook: Story = {
     client: {
       ...mockClient(undefined, as({})),
       getContent: () => Promise.reject(new Error("the server answered 500")),
+      getMap: () => Promise.reject(new Error("the server answered 500")),
     },
   },
   play: async ({ canvasElement }) => {
@@ -227,5 +229,70 @@ export const UnreadableEbook: Story = {
       await canvas.findByRole("button", { name: "Listen" }),
     ).toBeEnabled();
     await expect(canvas.queryByRole("alert")).toBeNull();
+  },
+};
+
+/** A reload that fails once the book is shown keeps the page, and says so in it. */
+export const ReloadFails: Story = {
+  args: (() => {
+    const base = mockClient(undefined, as(dracula, false));
+    let loads = 0;
+    return {
+      client: {
+        ...base,
+        getBook: (id: string) =>
+          loads++ === 0
+            ? base.getBook(id)
+            : Promise.reject(new Error("the server answered 503")),
+      },
+      bookId: "dracula",
+    };
+  })(),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Looks right" }),
+    );
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("503");
+    await expect(
+      canvas.getByRole("heading", { name: "Dracula" }),
+    ).toBeInTheDocument();
+  },
+};
+
+/** Moving on while a slow book loads: its answer, when it comes, doesn't land on the next. */
+export const SwitchingBooks: Story = {
+  args: (() => {
+    const base = mockClient(undefined, as({}));
+    return {
+      client: {
+        ...base,
+        getBook: async (id: string) => {
+          const b = await base.getBook(id);
+          if (id !== "slow") return b;
+          await new Promise((r) => setTimeout(r, 300));
+          return { ...b, title: "The Slow Book" };
+        },
+      },
+      bookId: "slow",
+    };
+  })(),
+  render: function Render(args) {
+    const [id, setId] = useState(args.bookId);
+    return (
+      <>
+        <button type="button" onClick={() => setId("willows")}>
+          Next book
+        </button>
+        <BookPage {...args} bookId={id} />
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Next book" }));
+    await canvas.findByRole("heading", { name: "The Wind in the Willows" });
+    await new Promise((r) => setTimeout(r, 500));
+    await expect(canvas.queryByText("The Slow Book")).toBeNull();
   },
 };

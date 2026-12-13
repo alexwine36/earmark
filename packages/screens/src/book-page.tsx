@@ -44,16 +44,18 @@ export function BookPage({
 }) {
   const [data, setData] = useState<Loaded>();
   const [error, setError] = useState<string>();
-  const live = useRef(true);
+  // The book on show, none once unmounted: a load lands only on the book it's for.
+  const shown = useRef<string | null>(bookId);
   useEffect(() => {
-    live.current = true;
+    shown.current = bookId;
     return () => {
-      live.current = false;
+      shown.current = null;
     };
-  }, []);
+  }, [bookId]);
 
   /** Loads the book; a failure after the first load keeps what's shown and says so. */
   const load = useCallback(async () => {
+    const live = () => shown.current === bookId;
     try {
       const [book, position] = await Promise.all([
         client.getBook(bookId),
@@ -66,15 +68,18 @@ export function BookPage({
         text ? client.getContent(bookId).catch(() => []) : [],
         text ? client.getMap(bookId).catch(() => null) : null,
       ]);
-      if (!live.current) return;
+      if (!live()) return;
       setData({ book, blocks, map, position });
       setError(undefined);
     } catch (e) {
-      if (live.current) setError(String(e));
+      if (live()) setError(String(e));
     }
   }, [client, bookId]);
 
   useEffect(() => {
+    // Another book: nothing of the last one shows while it loads.
+    setData(undefined);
+    setError(undefined);
     load();
   }, [load]);
 
@@ -85,12 +90,16 @@ export function BookPage({
     const seen = match.sources.map((s) => s.key);
     try {
       const now = await client.review(id, action, { seen, ...extra });
-      if (now !== id) return onBook(now);
+      if (now !== id) {
+        // The files moved to another book: show Loading, not this book's panel, until it's up.
+        setData(undefined);
+        return onBook(now);
+      }
     } catch (e) {
       // A 409: the library changed since this was shown. Show it as it is now, and say so
       // (after load(), which clears errors).
       await load();
-      if (live.current)
+      if (shown.current === id)
         setError(`Couldn't save that (${e}). Here's the book as it is now.`);
       return;
     }
