@@ -100,6 +100,9 @@ export const Read: Story = {
     await expect(
       canvas.queryByRole("button", { name: "Listen from here" }),
     ).toBeNull();
+    await expect(
+      canvas.getByRole("progressbar", { name: "Book progress" }),
+    ).toBeVisible();
   },
 };
 
@@ -160,6 +163,8 @@ export const TurnPage: Story = {
     const before = number();
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(number()).toBe(before + 1));
+    const bar = canvas.getByRole("progressbar", { name: "Book progress" });
+    await expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
   },
 };
 
@@ -322,6 +327,8 @@ export const FollowAlong: Story = {
     await expect(
       await canvas.findByText("Following the narrator"),
     ).toBeInTheDocument();
+    // The mini player replaces the page number and the page's progress bar.
+    await expect(canvas.queryByRole("progressbar")).toBeNull();
     await expect(audio().paused).toBe(false);
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     const back = await canvas.findByRole("button", {

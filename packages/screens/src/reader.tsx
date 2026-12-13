@@ -1,5 +1,6 @@
 import type { ContentBlock, State } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
+import { Progress } from "@repo/ui/components/progress";
 import {
   Sheet,
   SheetContent,
@@ -410,6 +411,14 @@ export function Reader(p: ReaderProps) {
       >
         {!p.bar && at + 1}
       </p>
+      {/* The mini player carries its own progress. */}
+      {!p.bar && (
+        <Progress
+          aria-label="Book progress"
+          value={(100 * (at + 1)) / book.total}
+          className="absolute inset-x-0 bottom-0 h-1 rounded-none"
+        />
+      )}
       {!shown && (p.notice || p.bar) && (
         <div className="absolute inset-x-3 bottom-3 mx-auto flex max-w-xl flex-col items-center gap-2">
           {p.notice}
