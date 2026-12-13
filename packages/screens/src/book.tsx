@@ -352,6 +352,8 @@ function Book({
     );
 
   const cant = unavailable(book, blocks, map, index);
+  // Gone once the position moves, so turning back doesn't bring it back.
+  if (why && why.at !== index) setWhy(undefined);
   const said = why?.at === index && (
     <p
       role="status"

@@ -1205,6 +1205,12 @@ export const ListenExplains: Story = {
     await expect(canvas.getByRole("status")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(canvas.queryByRole("status")).toBeNull());
+    // Turning back doesn't bring it back.
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Previous page" }),
+    );
+    await laidOut(canvasElement);
+    await expect(canvas.queryByRole("status")).toBeNull();
   },
 };
 
