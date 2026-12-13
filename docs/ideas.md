@@ -31,3 +31,12 @@ Many books have an ebook but no audiobook. Text-to-speech can fill the gap, and 
 - **What it changes:** a book becomes listenable with only its ebook. The library would show these as "Listen (generated voice)", clearly different from a narrated audiobook, and a real audiobook replaces the generated one when it arrives.
 - **Open questions:** voice quality against a human narrator for long listening; licences for commercial (hosted) use; whether to pre-render on the server or speak live on the device; and how it shares the player with real audio.
 - **Cheap now:** keep the `Player` interface (screens) free of assumptions that audio comes from files with fixed durations, so a speech-synthesis player could implement it.
+
+## Reading and sync detail
+
+Designed in earlier ux.md drafts and left out of the A/C design push (2026-12-12). Not scheduled.
+
+- **Font choice in Aa:** Literata, **Charter** (it ships on Apple platforms; bundle it elsewhere), **Atkinson Hyperlegible Next** for low vision, and the EPUB's own fonts as "Publisher".
+- **"Spaced paragraphs"** in Aa: a gap between paragraphs instead of first-line indents.
+- **Sync map detail:** a "you are here" marker on the book page's sync map, and a tooltip with a chapter's state when it's tapped.
+- **Show sync detail:** colours every block's margin dot by state and shows its time and error bound when tapped, for debugging alignment on real books. Off by default, and not one of the app settings (ux.md, "Appearance settings").

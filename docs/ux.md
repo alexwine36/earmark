@@ -21,12 +21,12 @@ Context: [design.md](design.md) (block-level sync, processing on the NAS, a libr
 
 ## The switch moment
 
-This is the heart of the product. The mode switch is always in the same spot: **Listen from here** at the bottom of the reader's controls (a tap on the middle of the page shows them; see "Design push decisions"), and a **Read** pill at the bottom-right of the player. It's also on the lock screen and in media notifications as "Open in reader".
+This is the heart of the product. The mode switch is always in the same spot: **Listen from here** at the bottom of the reader's controls (a tap on the page shows them; in follow-along the first tap picks a paragraph instead; see "Design push decisions"), and a **Read** pill at the bottom-right of the player. It's also on the lock screen and in media notifications as "Open in reader".
 
 ### Read → Listen
 
 1. **What "here" means.** It's the block at the reading line, about 30% down the viewport, where the eye usually rests. It is not the first block on the page. If the reader tapped a paragraph in the last 10 s, that paragraph wins.
-2. Tap **Listen**. Audio starts right away, and the current paragraph slides from the page into the player's "now" text (a View Transition with a shared element; a crossfade when reduced motion is on). We start playback **1.5 s before the block's start time**, so the first word isn't cut off.
+2. Tap **Listen**. Audio starts right away. The current paragraph is planned to slide from the page into the player's "now" text (a View Transition with a shared element; a crossfade when reduced motion is on); today the switch is instant. We start playback **1.5 s before the block's start time**, so the first word isn't cut off.
 3. What changes with sync quality:
 
 | Block state | Where playback starts | What the user sees |
@@ -34,7 +34,7 @@ This is the heart of the product. The mode switch is always in the same spot: **
 | **Anchored** | Block start − 1.5 s | Nothing extra. It just works. |
 | **Guessed** | The low end of the block's error bound (start − bound). It's better to start a few seconds early and replay than to skip words | A small landing bar for 8 s: "Close match · ‹ Earlier · Later ›". Each tap moves one block. Using it teaches the resolver ("sample more here"). |
 | **Unresolved** | The nearest anchored block **before** "here" | Landing bar: "This part isn't synced yet. Started 40 s earlier, at the last sure point." plus a **Later ›** button. |
-| **Audio not processed for this chapter** | Doesn't start | The pill reads **Listen · ch. 12+** and is disabled. Tapping it explains why: "Audio sync reaches chapter 11. Listen from the start of chapter 12 anyway?" |
+| **No synced audio here** | Doesn't start | The pill reads **Listen from here · not synced here** (**· not synced** before any matching, **· no audio** on a book without one) and looks disabled. Tapping it explains why in one line, such as "Audio sync doesn't reach this part of the book yet." |
 
 ### Listen → Read
 
@@ -43,23 +43,21 @@ This is the heart of the product. The mode switch is always in the same spot: **
    - **Anchored:** one paragraph gets a soft moss wash that fades over 1.6 s. A small moss dot stays in the margin until you scroll.
    - **Guessed:** a wider, fainter wash over the block's whole error range (usually 2–4 paragraphs), with feathered edges. It means "somewhere in here", which is the truth. No text label.
    - **Unresolved:** we land at the nearest anchored block before, with the anchored-style highlight, and the landing bar says "Synced up to here. The narrator is a little further on."
-3. Audio pauses when you switch to Read, by default. The setting **"Keep playing while I read"** turns on follow-along instead (below).
+3. Audio pauses when you switch to Read, by default. **"Keep playing while I read"**, in the reader's Aa sheet (and the player's Aa), turns on follow-along instead (below).
 
 ### Playback while reading (follow-along)
 
-- A **mini player** sits above the page edge: play/pause, ‹ ¶ / ¶ › (skip a paragraph back or forward), and the chapter time left. Tap it to open the full player.
-- The block being read aloud gets the margin dot and a very faint wash. The page **follows** the narrator: it scrolls or pages when the current block leaves the reading zone.
-- If you scroll away by hand, following stops and a pill appears: **"Back to narrator ↓"**. Following never fights your thumb.
-- Tap a paragraph, then **▶ from here** to make the narrator jump to it.
+- The page **follows** the narrator: it scrolls or pages when the current block leaves the reading zone.
+- Paging away by hand stops following. Following never fights your thumb.
+- The mini player, the narrator's paragraph, **Back to the narrator** and picking a paragraph to **Play from here** are under "Design push decisions", "Follow-along mini player".
 
 ## Confidence: what readers see
 
 Mostly nothing, on purpose. A reader cares about two things: "will it land in the right place?" and "is this book ready?".
 
 - **In the reader and player:** only the width of the landing highlight and the landing bar after a switch (above). No badges on paragraphs.
-- **On book detail:** a **sync map**, one thin strip for the whole book with a tick per chapter. Moss means synced, amber means close, hatched grey means not yet. Underneath is one sentence: "Synced through chapter 9 of 24 · refining". It answers "can I switch here?" at a glance.
-- **For the owner:** Settings › Reader › **Show sync detail** colors every block's margin dot by state and shows its time and error bound when tapped. It's for debugging alignment on real books and is off by default.
-- **In the library:** one status line per book ("Ready", "Readable · sync 41%", "Needs attention").
+- **On book detail:** a **sync map**, one thin strip for the whole book with a segment per chapter. Moss means synced, amber means close, hatched grey means not yet. Underneath is one sentence: "Synced through chapter 9 of 24 · refining". It answers "can I switch here?" at a glance.
+- **In the library:** at the List size, one status line per book ("Ready", "Readable · sync 41%", "Needs attention").
 
 ## Core flows
 
@@ -67,9 +65,9 @@ Mostly nothing, on purpose. A reader cares about two things: "will it land in th
 
 The library opens with **Continue**: the current book large, with the position in words ("Chapter 1 · about 12 min left in the chapter") and two equal buttons, **Read** and **Listen**. Picking up in either mode is the most common thing anyone does here, so it takes one tap from launch.
 
-Below that, the library is a **list of rows**, not a grid of cards. Each row has a cover thumbnail, title and author, and a status line. Rows have room for status, and a grid doesn't. A filter row sits above it: All · Reading · Processing · Needs review · On this device. On desktop the same list becomes a two-column table with sortable columns.
+Below that is a **cover grid**, with filter chips (Reading · Ebook · Audiobook · Needs review) and a **Sort** menu (Recent · Title · Author). Settings › Appearance › Library size picks Compact, Large or List; List brings back rows. Details: "Design push decisions (2026-12-11)", Library.
 
-Book detail, from top to bottom: cover and title; **Read / Listen** with the resume position; the sync map and status; downloads; chapters. Processing steps and errors sit in the status area, so they're never missed.
+Tapping a book opens its **book page**, from top to bottom: cover and title in the tinted header; **Read / Listen** with the position in words; the needs-review panel, when there is one; the sync map and status; chapters. Downloads join it on mobile. Processing steps and errors sit in the status area, so they're never missed.
 
 ### Requesting a title (Chaptarr)
 
@@ -106,13 +104,13 @@ Waiting for files → Reading the ebook → Preparing audio → Matching (41%) �
 
 | Screen | Mobile | Desktop / web | Shared in `screens` |
 |---|---|---|---|
-| Library (Continue + list) | ✓ | ✓, list becomes a table | ✓ |
-| Book detail (status, sync map, downloads, chapters) | ✓ | ✓, as a side sheet over the library | ✓ |
-| Reader | ✓ | ✓, TOC as a left panel, mini player docked at the bottom | ✓ |
-| Player (listen mode) | ✓ full screen | ✓, a large panel next to the reader, or full screen | ✓ |
+| Library (Continue + cover grid) | ✓ | ✓ | ✓ |
+| Book page (status, sync map, downloads, chapters) | ✓ | ✓, its own page | ✓ |
+| Reader | ✓ | ✓, contents in a sheet from the left, mini player floating at the bottom | ✓ |
+| Player (listen mode) | ✓ full screen | ✓ full screen | ✓ |
 | Request title (search sheet) | ✓ | ✓ | ✓ |
 | Activity (jobs, errors) | ✓, read-only | ✓, with retry / cancel | ✓ |
-| Settings: reader, playback, server | ✓ | ✓ | ✓ |
+| Settings: Theme, Tint from cover, Library size (reading settings are in the reader's Aa) | ✓ | ✓ | ✓ |
 | Storage and downloads | ✓ | – | mobile only |
 | Server connection / first run | ✓ | – (the web is served by the server) | mobile only |
 | Engine and config overview (read-only view of the config file) | – | ✓ | web only |
@@ -123,7 +121,7 @@ The screens differ only in layout, through container queries in the shared scree
 
 ### Color tokens (shadcn variables, OKLCH)
 
-The app chrome has two themes, light and dark, and follows the system unless Settings › Appearance picks one. The **reader has four page themes** of its own, chosen in the reader. Day and Dusk mirror light and dark; Sepia and Night exist only in the reader. Sepia is a classic page tone that some readers rely on for long sessions. It's never the app background.
+The app chrome has two themes, light and dark, and follows the system unless Settings › Appearance picks one. The **reader has four page themes** of its own, chosen in the reader. Day and Dusk mirror light and dark; Sepia and Night exist only in the reader. Sepia is a classic page tone that some readers rely on for long sessions. It's never the app background. Until the reader picks one, the page follows the app theme: Day in light, Dusk in dark.
 
 All text pairs below were checked for contrast (WCAG AA or better; most body pairs are above 10:1).
 
@@ -180,8 +178,8 @@ Night text is deliberately dimmer than Dusk (11:1, not 15:1), because full white
 
 ### Typography
 
-- **Reading:** **Literata** (variable, OFL, designed for long-form screen reading), bundled as woff2 so it works offline. The reader can also pick **Charter** (it ships on Apple platforms; bundle it elsewhere) or **Atkinson Hyperlegible Next** for low vision. The EPUB's own fonts are offered as "Publisher".
-  - Default size 19 px on mobile and 21 px on desktop, adjustable in 1 px steps from 15 to 30. Line height 1.6. Measure capped at **34em (≈ 66 characters)** at any size. Paragraphs are book-style: 1.4em first-line indent, no gap, first paragraph after a heading not indented. A "Spaced paragraphs" switch is the alternative. `text-wrap: pretty`, hyphenation on.
+- **Reading:** **Literata** (variable, OFL, designed for long-form screen reading), bundled as woff2 so it works offline. It's the only reading font for now; a font choice is in [ideas.md](ideas.md).
+  - Default size 19 px on mobile and 21 px on desktop, adjustable in 1 px steps from 15 to 30. Line height 1.6. Measure capped at **34em (≈ 66 characters)** at any size. Paragraphs are book-style: 1.4em first-line indent, no gap, first paragraph after a heading not indented. `text-wrap: pretty`, hyphenation on.
 - **UI:** the system font (`system-ui`, so SF Pro on iOS and macOS, Roboto on Android). It costs nothing, looks native in Tauri, and contrasts cleanly with the serif. A fixed rem scale with a ratio of about 1.2: 12 / 13 / 15 (base) / 17 / 20 / 24 / 30 px. Tabular numbers for times and percentages.
 - The player's "now" text uses the reading font at 1.25× the reader size, so listening still looks like a book.
 
@@ -189,7 +187,7 @@ Night text is deliberately dimmer than Dusk (11:1, not 15:1), because full white
 
 - A 4 px grid. Phone margins: 20 px for chrome, 24 px for the reader. Touch targets are at least 44 px. Covers keep a 2/3 ratio and a 3 px radius (books are rectangles). Controls use `--radius`.
 - **Motion conveys state only.** Most transitions take 160–220 ms with `cubic-bezier(0.22, 1, 0.36, 1)` (ease-out-quint). Exceptions:
-  - The **switch**: a shared-element View Transition of the current paragraph, 320 ms.
+  - The **switch** (planned): a shared-element View Transition of the current paragraph, 320 ms.
   - The **landing wash**: it fades over 1.6 s, so the eye has time to find it.
   - Follow-along scrolling: smooth, at most 400 ms, and never while the user is touching the screen.
 - `prefers-reduced-motion`: the switch becomes a 120 ms crossfade, the wash stays at full strength for 1.6 s and then disappears without a fade, and following jumps instead of scrolling.
@@ -204,16 +202,16 @@ Our own components (in `ui`, so they have no data dependencies):
 | Component | Notes |
 |---|---|
 | `BookCover` | Cover image with a typographic fallback (title and author on a color derived from the title). Loading skeleton. |
-| `BookRow` | Cover, title and author, `StatusLine`, "on device" mark, dimmed offline state |
+| `BookRow` | The List size row: cover with its progress bar, title and author, `StatusLine`, "on device" mark, dimmed offline state. No format icons. |
 | `ContinueCard` | The current book, position in words, Read / Listen |
 | `StatusLine` | One line of status with a dot: ready / readable · n% / processing stage / needs attention / needs review / not on device |
-| `SyncMap` | Strip of chapter ticks colored by sync state, with a "you are here" marker. Tapping a chapter shows its state in a tooltip. |
+| `SyncMap` | Strip with a segment per chapter, colored by sync state |
 | `ProcessingSteps` | The stage list, with the active stage and its percentage |
 | `BookIssue` | Error or notice block: title, plain explanation, actions, "Details" disclosure |
 | `ModeSwitch` | The Read / Listen pill, with disabled and explained states |
 | `LandingBar` | Bar that appears after a switch: message plus Earlier / Later, auto-hides after 8 s |
-| `ReaderPage` | Renders blocks; owns the reading line, the landing wash, the margin dot, follow-along and "Back to narrator" |
-| `ReaderSettings` | Page theme, font, size, spacing |
+| `ReaderPage` | Renders blocks; owns the reading line, the landing wash, the margin dot, follow-along and "Back to the narrator" |
+| `ReaderSettings` | The Aa sheet: page colour, text size, layout, Keep playing while I read |
 | `MiniPlayer` | Compact transport for follow-along |
 | `Transport` | Play/pause, −15 s / +30 s, ¶ back / forward, speed, sleep timer |
 | `NowText` | The player's large "now" paragraph, with fades at top and bottom |
@@ -230,7 +228,7 @@ Our own components (in `ui`, so they have no data dependencies):
   1. Read → Listen on an anchored block: playback starts at block start − 1.5 s, no landing bar.
   2. Read → Listen on a guessed block: the landing bar appears; **Later ›** moves one block; the bar hides after 8 s.
   3. Listen → Read: the reader scrolls the playing block to the reading line, and the wash width matches the state.
-  4. Follow-along: a manual scroll shows "Back to narrator"; tapping it scrolls back and resumes following.
+  4. Follow-along: paging away shows "Back to the narrator"; tapping it goes back and resumes following.
   5. Request: search, both formats selected, Request → the row shows "Requested · searching".
   6. Offline: an undownloaded book is dimmed, and tapping it explains why.
 
@@ -249,7 +247,7 @@ Earmark is **an ebook reader and listener first**. Everything else (matching, pr
   - a **"Needs review"** library filter, off by default like the others;
   - a review panel on the book page, "Is this the same book?": both copies' titles and authors side by side, with **Confirm**, **Split**, **Pair with another book** and, for duplicate copies, **Use this copy**. It's backed by `POST /api/books/:id/confirm`, `/split`, `/pair` and `/choose`; the user's answer always wins over later scans.
 
-The current library (a plain list, with only a small "Needs review" marker on a row's status) is a placeholder from the server work and gets replaced in this push.
+The plain list from the server work was replaced in this push (below).
 
 ## Decisions (2026-12-09)
 
@@ -265,13 +263,14 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 
 **Library**
 - **Continue** sits at the top, inside the cover-tinted header, with equal **Read** and **Listen** buttons.
-- **Filters** are A's chips: Reading · Ebook · Audiobook · Needs review (amber dot). A sort menu sits beside the book count.
+- **Filters** are A's chips: Reading · Ebook · Audiobook · Needs review (amber dot). A **Sort** menu (Recent · Title · Author) sits beside the book count.
 - **Each book** is its cover, then its title (two lines at most), then two format icons, book and headphones. A missing format's icon is faded. The format you used last is drawn in the accent colour.
 - **Progress** is a 4 px bar along the cover's bottom edge, inside the cover, with no extra spacing (5 px at Large size). There's no bar before you start, and a full one once you finish.
+- **List size** rows carry the same cover-edge progress bar, beside the title, author and status line. They have no format icons.
 
-**Book page:** A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the "needs review" panel (when there is one), the sync map, then chapters. The cover carries the same progress bar.
+**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the "needs review" panel (when there is one), the sync map, then chapters. The cover carries the same progress bar. On a book with one format, the missing one is a quiet line ("No audiobook"), not a faded button.
 
-**Appearance settings** (Settings › Appearance). Everything else is one fixed design, not a setting.
+**Appearance settings** (Settings › Appearance). These are the only app settings; everything else is one fixed design. Reading settings live in the reader's Aa sheet (below).
 
 | Setting | Options | Default |
 |---|---|---|
@@ -287,24 +286,33 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 **Reader: text first, controls on tap** (closer to Apple Books)
 - **By default** the reader shows only the book's title at the top, the page, and the page number at the bottom. Text is justified and hyphenated.
 - **A tap on the middle of the page** shows the controls, and the page dims behind them:
-  - a top bar: back, chapter, contents, Aa;
+  - a top bar: back (**Back to the book**, to the book page), chapter, contents, Aa;
   - a floating bottom panel: page scrubber, "p. 84 of 412 · 9 min left in chapter", search, and **Listen from here**.
 - **Taps near the edges** turn the page.
+- **Aa** holds the page colour (Day · Sepia · Dusk · Night), text size, layout (Pages · Scrolling) and **Keep playing while I read**. The page colour follows the app theme until the reader picks one.
+- A disabled **Listen from here** explains itself in one line when tapped (see "The switch moment").
 - The landing highlight after a switch is unchanged.
 
 **Follow-along mini player** ("Keep playing while I read")
 - **The bar:** a floating bar at the bottom of the page, in the cover tint. Left to right: a small cover with its progress bar, the chapter, time left and speed, then ‹¶, play/pause and ¶›. Tapping the cover or the text opens the full player. The page number is hidden while the bar is up.
 - **Current paragraph:** a very faint moss wash, plus the margin dot.
 - **Paging away** stops following. A **Back to the narrator · p. 87** button appears above the bar.
-- **Tapping a paragraph** outlines it and offers **Play from here**, Highlight and Copy. Highlight and Copy are suggestions from the canvas; neither has been planned.
+- **Taps while following along:**
+  - a tap on a paragraph outlines it, and **Play from here** appears;
+  - a tap on another paragraph moves the pick there;
+  - a tap on the picked paragraph again, or off the text, clears the pick and opens the controls;
+  - taps near the edges still turn the page;
+  - the keyboard's **Show controls** never picks a paragraph.
+- Outside follow-along, a tap shows the controls.
+- Highlight and Copy next to Play from here were suggestions from the canvas; neither has been planned.
 
 **Player:** tinted from the cover. From top to bottom:
-- a top bar: back and Aa (the reading settings, so text size and "Keep playing while I read" are reachable while listening);
+- a top bar: back (**Back to the book**) and Aa (the reading settings, so text size and "Keep playing while I read" are reachable while listening);
 - a large cover;
 - the chapter and title;
 - the sentence being read now, in italics (tap it to open the reader there);
 - the chapter scrubber;
-- speed, −15 s, play/pause, +30 s and sleep timer;
+- speed, −15 s, play/pause, +30 s and the sleep timer (Off → 15 → 30 → 60 min → end of chapter);
 - **Read** at the bottom right.
 
 The 4 px progress bar runs along the bottom edge of both the reader and the player.
@@ -334,7 +342,6 @@ The 4 px progress bar runs along the bottom edge of both the reader and the play
 
 ## Still open
 
-- **Sync detail:** show it permanently while tuning, or keep it behind the setting?
 - **Audio downloads:** whole book on Wi-Fi, or only the next few chapters?
 - **Live Activity:** worth building after the standard Now Playing artwork, given its limits? (Design above.)
 
