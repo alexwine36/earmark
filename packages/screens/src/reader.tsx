@@ -562,7 +562,7 @@ export function Reader(p: ReaderProps) {
           <div className="mx-auto w-full max-w-xl px-3 pb-3">
             {/* Tall enough for two pills: Back to the narrator and Play from here. */}
             <div className="flex h-22 flex-col items-center justify-end gap-2 pb-2">
-              {notice}
+              {!shown && notice}
             </div>
             <p aria-live="polite" className="sr-only">
               {pick !== undefined &&
@@ -572,7 +572,7 @@ export function Reader(p: ReaderProps) {
           </div>
         ) : (
           <>
-            {notice && (
+            {notice && !shown && (
               <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
                 {notice}
               </div>
@@ -627,6 +627,13 @@ export function Reader(p: ReaderProps) {
               </Button>
             </TopBar>
             <div className="absolute inset-x-3 bottom-3 z-10 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl bg-page p-4 shadow-pill">
+              {/* The notice row moves above the panel while it's open, so a tap on a
+                  disabled Listen can say why right there. */}
+              {notice && (
+                <div className="absolute inset-x-0 bottom-full mb-3 flex flex-col items-center gap-2">
+                  {notice}
+                </div>
+              )}
               <Slider
                 aria-label="Page"
                 aria-valuetext={`Page ${at + 1} of ${book.total}`}

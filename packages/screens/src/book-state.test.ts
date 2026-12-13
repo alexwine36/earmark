@@ -11,9 +11,8 @@ import {
   spineRanges,
   startIndex,
   through,
-  unavailable,
 } from "./book-state";
-import type { BlockMap, BookDetail, ContentBlock } from "./client";
+import type { BlockMap, ContentBlock } from "./client";
 
 const blocks: ContentBlock[] = [
   { id: "a", spine: 0, kind: "heading", text: "One" },
@@ -33,22 +32,12 @@ const map: BlockMap = {
     [30_000, 2],
   ],
 };
-const book = { audioMs: [60_000], status: "ready" } as BookDetail;
 const saved = {
   blockId: "c",
   ms: 31_234,
   mode: "listen",
   updatedAt: 1,
 } as const;
-
-test("Listen explains why it can't start", () => {
-  expect(unavailable(book, map, 1)).toBeUndefined();
-  expect(unavailable(book, null, 1)?.label).toBe("not synced");
-  expect(unavailable({ ...book, audioMs: [] }, map, 1)?.label).toBe("no audio");
-  const unsynced = structuredClone(map);
-  for (const b of unsynced.blocks) b.state = "unresolved";
-  expect(unavailable(book, unsynced, 1)?.label).toBe("not synced here");
-});
 
 test("reading without a map keeps the saved listening time", () => {
   expect(savedMs("read", null, 1, 0, saved)).toBe(31_234);

@@ -1103,6 +1103,44 @@ export const NotSynced: Story = {
   },
 };
 
+/** Chapter I not synced yet: sync starts at chapter II. */
+const lateSync = (b: MockBook): MockBook => ({
+  ...b,
+  map: b.map && {
+    ...b.map,
+    blocks: b.map.blocks.map((m, i) =>
+      i < 10 ? { ...m, state: "unresolved", startMs: null } : m,
+    ),
+  },
+});
+
+/**
+ * A tap on the disabled-looking Listen says why in the notice row, above the controls;
+ * it stays after they close, until the page turns.
+ */
+export const ListenExplains: Story = {
+  args: { client: client(lateSync(book({ index: 2 }))) },
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    const pill = canvas.getByRole("button", {
+      name: "Listen from here · not synced here",
+    });
+    await expect(pill).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(pill);
+    const why = canvas.getByRole("status");
+    await expect(why).toHaveTextContent(
+      "Audio sync starts at II. The Open Road.",
+    );
+    await expect(why.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas.getByRole("slider", { name: "Page" }).getBoundingClientRect().top,
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.getByRole("status")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(canvas.queryByRole("status")).toBeNull());
+  },
+};
+
 export const Loading: Story = {
   args: {
     client: { ...mockClient(), getContent: () => new Promise(() => {}) },

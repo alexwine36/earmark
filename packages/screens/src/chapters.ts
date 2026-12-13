@@ -1,10 +1,10 @@
-// The book page's chapters, sync map and position line, as pure functions of the book's text,
-// map and position (docs/ux.md, "Confidence" and "Core flows").
+// The book page's chapters, sync map and position line, and why Listen can't start, as pure
+// functions of the book's text, map and position (docs/ux.md, "Confidence" and "Core flows").
 import type { State } from "@repo/bindings";
 import { chapterTitle, spineRanges, startIndex } from "./book-state";
-import type { BlockMap, ContentBlock, Position } from "./client";
+import type { BlockMap, BookDetail, ContentBlock, Position } from "./client";
 import { minutes } from "./player";
-import { chapterSpan } from "./sync";
+import { chapterSpan, listenStart, timedStep } from "./sync";
 
 type Chapter = {
   spine: number;
@@ -61,4 +61,38 @@ export function positionWords(
   const end = chapterSpan(spines, map, i, totalMs)[1];
   const left = `${about(end - position.ms)} left in the chapter`;
   return title ? `${title} · ${left}` : left;
+}
+
+/** Why Listen can't start from block `i`, in a line for the reader's notice row; or undefined. */
+export function unavailable(
+  book: BookDetail,
+  blocks: ContentBlock[],
+  map: BlockMap | null,
+  i: number,
+): { label: string; reason: string } | undefined {
+  if (book.audioMs.length === 0)
+    return {
+      label: "no audio",
+      reason:
+        book.status === "ebookOnly"
+          ? "This book has no audiobook."
+          : "The server couldn't read this book's audio.",
+    };
+  if (!map)
+    return {
+      label: "not synced",
+      reason: "Processing hasn't matched the audio to the text yet.",
+    };
+  if (listenStart(map, i)) return undefined;
+  // Nothing at or before `i` is synced, so sync starts at the next block with a time.
+  const next = timedStep(map, i, 1);
+  const title =
+    next > i &&
+    chapters(blocks, null).find((c) => c.spine === blocks[next]?.spine)?.title;
+  return {
+    label: "not synced here",
+    reason: title
+      ? `Audio sync starts at ${title}.`
+      : "Audio sync doesn't reach this part of the book yet.",
+  };
 }

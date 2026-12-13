@@ -20,22 +20,15 @@ export const Listen: Story = {
 
 export const Read: Story = { args: { to: "read" } };
 
+/** Looks disabled, but still takes a tap (aria-disabled), so the screen can say why. */
 export const Unavailable: Story = {
-  args: {
-    unavailable: {
-      label: "processing",
-      reason:
-        "Audio is synced up to chapter 11. This chapter is still being processed.",
-    },
-  },
+  args: { unavailable: "processing" },
   play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Listen · processing" }),
-    );
-    await expect(args.onSwitch).not.toHaveBeenCalled();
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Audio is synced up to chapter 11",
-    );
+    const pill = within(canvasElement).getByRole("button", {
+      name: "Listen · processing",
+    });
+    await expect(pill).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(pill);
+    await expect(args.onSwitch).toHaveBeenCalledOnce();
   },
 };

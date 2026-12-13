@@ -21,8 +21,8 @@ import {
   spineRanges,
   startIndex,
   through,
-  unavailable,
 } from "./book-state";
+import { unavailable } from "./chapters";
 import {
   type BlockMap,
   type BookDetail,
@@ -173,6 +173,8 @@ function Book({
   const [first] = useState(() => startIndex(blocks, position));
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
+  // Why Listen can't start here, said in the notice row after a tap, until the page moves on.
+  const [why, setWhy] = useState<{ at: number; reason: string }>();
   const [target, setTarget] = useState({ index: first });
   const [wash, setWash] = useState<Wash | null>(null);
   const [bar, setBar] = useState<Bar | null>(null);
@@ -344,6 +346,16 @@ function Book({
       </>
     );
 
+  const cant = unavailable(book, blocks, map, index);
+  const said = why?.at === index && (
+    <p
+      role="status"
+      className="rounded-full bg-page-ink px-3.5 py-2 text-sm text-page shadow-pill"
+    >
+      {why.reason}
+    </p>
+  );
+
   return (
     <div
       data-page={settings.page}
@@ -372,11 +384,20 @@ function Book({
           <ModeSwitch
             to="listen"
             label="Listen from here"
-            unavailable={unavailable(book, map, index)}
-            onSwitch={toListen}
+            unavailable={cant?.label}
+            onSwitch={
+              cant ? () => setWhy({ at: index, reason: cant.reason }) : toListen
+            }
           />
         }
-        notice={barEl}
+        notice={
+          (barEl || said) && (
+            <>
+              {barEl}
+              {said}
+            </>
+          )
+        }
         playFrom={
           followAlong && map
             ? (i) => {
