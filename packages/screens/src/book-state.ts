@@ -40,6 +40,18 @@ export function through(map: BlockMap | null, i: number, ms: number) {
   return Math.min(1, Math.max(0, (ms - start) / Math.max(1, next - start)));
 }
 
+const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+/** The sentence `through` (0–1) of the way into `text`, at an even pace: the narrator's. */
+export function sentenceAt(text: string, through: number) {
+  let found = "";
+  for (const s of sentences.segment(text)) {
+    found = s.segment;
+    if (s.index + s.segment.length > through * text.length) break;
+  }
+  return found.trim();
+}
+
 /** The heading of the chapter holding block `i`. */
 export function chapterTitle(blocks: ContentBlock[], i: number) {
   const spine = blocks[i]?.spine;

@@ -6,6 +6,7 @@ import {
   charStarts,
   charsPerPage,
   savedMs,
+  sentenceAt,
   spineRanges,
   startIndex,
   through,
@@ -101,4 +102,12 @@ test("book pages are estimated from the open chapter", () => {
   expect(
     charStarts([{ id: "i", spine: 0, kind: "image", text: "", href: "a.png" }]),
   ).toEqual([0, 1000]);
+});
+
+test("the sentence being read now", () => {
+  const text = "Mole had been working. Spring was moving! Up we go.";
+  expect(sentenceAt(text, 0)).toBe("Mole had been working.");
+  expect(sentenceAt(text, 0.5)).toBe("Spring was moving!");
+  expect(sentenceAt(text, 1)).toBe("Up we go.");
+  expect(sentenceAt("", 0.5)).toBe("");
 });

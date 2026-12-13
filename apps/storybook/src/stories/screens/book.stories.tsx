@@ -103,7 +103,9 @@ export const Read: Story = {
     await expect(
       canvas.getByRole("heading", { name: "I. The River Bank", level: 2 }),
     ).toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
     await expect(
       canvas.queryByRole("button", { name: "Listen from here" }),
     ).toBeNull();
@@ -139,7 +141,9 @@ async function showControls(root: HTMLElement) {
 export const Controls: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await showControls(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Back" })).toHaveFocus();
+    await expect(
+      canvas.getByRole("button", { name: "Back to the book" }),
+    ).toHaveFocus();
     await expect(
       canvas.getByRole("button", { name: "Contents" }),
     ).toBeVisible();
@@ -156,9 +160,11 @@ export const Controls: Story = {
     await userEvent.keyboard("{ArrowRight}");
     await expect(pageNumber(canvasElement)).toBe(before);
     // Escape closes them and hands focus back.
-    canvas.getByRole("button", { name: "Back" }).focus();
+    canvas.getByRole("button", { name: "Back to the book" }).focus();
     await userEvent.keyboard("{Escape}");
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
     await expect(
       canvas.getByRole("button", { name: "Show controls" }),
     ).toHaveFocus();
@@ -181,7 +187,9 @@ export const Contents: Story = {
     await waitFor(() =>
       expect(body.queryByRole("dialog", { name: "Contents" })).toBeNull(),
     );
-    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Back to the book" }),
+    ).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Contents" }));
     await userEvent.click(await body.findByRole("button", { name: /^II\./ }));
     await expect(
@@ -229,7 +237,9 @@ export const Swipe: Story = {
     await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 2));
 
     await userEvent.click(middle);
-    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Back to the book" }),
+    ).toBeVisible();
   },
 };
 
@@ -254,7 +264,9 @@ export const SelectText: Story = {
     fireEvent.click(text);
     await expect(getSelection()?.isCollapsed).toBe(false);
     await expect(page?.scrollLeft).toBe(before);
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
   },
 };
 
@@ -272,11 +284,87 @@ export const ScrollingNextChapter: Story = {
     await expect(
       await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
     ).toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
   },
 };
 
+/** The player, tinted from the cover (light; the toolbar switches theme). */
 export const Listen: Story = { args: { mode: "listen" } };
+
+export const ListenDark: Story = {
+  args: { mode: "listen" },
+  globals: { theme: "dark" },
+};
+
+const noCover = (b: MockBook): MockBook => ({
+  ...b,
+  detail: { ...b.detail, cover: null, tint: null },
+});
+
+/** No cover in the files: the generated cover, and the neutral tint. */
+export const ListenNoCover: Story = {
+  args: { mode: "listen", client: client(noCover(book({ index: 2 }))) },
+};
+
+export const ListenNoCoverDark: Story = {
+  ...ListenNoCover,
+  globals: { theme: "dark" },
+};
+
+/** The sentence being read now opens the reader at it. */
+export const NowOpensReader: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 2, ms: start(2) + 500, mode: "listen" })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTitle("Read from here"));
+    await expect(
+      await canvas.findByRole("article", { name: "Book text" }),
+    ).toBeInTheDocument();
+  },
+};
+
+/** Playing, 4 s before chapter I ends, with the sleep timer set to the end of the chapter. */
+const nearChapterEnd = {
+  mode: "listen" as const,
+  client: client(book({ index: 9, ms: start(10) - 4000, mode: "listen" })),
+};
+async function sleepAtChapterEnd(root: HTMLElement) {
+  const canvas = within(root);
+  const sleep = await canvas.findByRole("button", { name: /^Sleep timer/ });
+  for (let i = 0; i < 4; i++) await userEvent.click(sleep);
+  await expect(sleep).toHaveAccessibleName(/end of chapter/);
+  // Opening in Listen plays.
+  await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
+  return { canvas, sleep };
+}
+
+/** Reading along keeps the sleep timer: the narrator still stops at the chapter's end. */
+export const SleepWhileReadingAlong: Story = {
+  beforeEach: settings({ follow: true }),
+  args: nearChapterEnd,
+  play: async ({ canvasElement }) => {
+    const { canvas } = await sleepAtChapterEnd(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Read" }));
+    await waitFor(() => expect(audio().paused).toBe(true), { timeout: 8000 });
+    await expect(playhead()).toBeGreaterThan(start(10) - 1500);
+  },
+};
+
+/** The sleep timer set to the end of the chapter pauses there. */
+export const SleepAtChapterEnd: Story = {
+  args: nearChapterEnd,
+  play: async ({ canvasElement }) => {
+    const { canvas, sleep } = await sleepAtChapterEnd(canvasElement);
+    await canvas.findByRole("button", { name: "Play" }, { timeout: 8000 });
+    await expect(playhead()).toBeGreaterThan(start(10) - 1500);
+    await expect(sleep).toHaveAccessibleName(/^Sleep timer off/);
+  },
+};
 
 /** Taps Listen; then the bar says `status`, or there's no bar. */
 async function switchToListen(root: HTMLElement, status?: string) {

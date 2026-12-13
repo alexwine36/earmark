@@ -15,21 +15,24 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
 import {
   chapterTitle,
+  charStarts,
   savedMs,
+  sentenceAt,
   spineRanges,
   startIndex,
   through,
   unavailable,
 } from "./book-state";
-import type {
-  BlockMap,
-  BookDetail,
-  ContentBlock,
-  DataClient,
-  Position,
+import {
+  type BlockMap,
+  type BookDetail,
+  type ContentBlock,
+  cover,
+  type DataClient,
+  type Position,
 } from "./client";
-import { MiniPlayer, minutes, PlayerView, SpeedButton } from "./player";
-import { Reader, TopBar, type Wash } from "./reader";
+import { MiniPlayer, minutes, PlayerView, useSleep } from "./player";
+import { Reader, type Wash } from "./reader";
 import {
   blockAt,
   chapterSpan,
@@ -162,6 +165,7 @@ function Book({
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const spines = useMemo(() => blocks.map((b) => b.spine), [blocks]);
   const ranges = useMemo(() => spineRanges(blocks), [blocks]);
+  const starts = useMemo(() => charStarts(blocks), [blocks]);
   const assetUrl = useCallback(
     (href: string) => client.assetUrl(bookId, href),
     [client, bookId],
@@ -274,6 +278,14 @@ function Book({
     ? chapterSpan(spines, map, cur, totalMs)
     : ([0, totalMs] as [number, number]);
 
+  const sleep = useSleep(player, span[1]);
+  // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
+  const now = usePlayerState(player, (p) =>
+    mode === "listen"
+      ? sentenceAt(blocks[nowIndex]?.text ?? "", through(map, nowIndex, p.ms))
+      : "",
+  );
+
   const barEl = bar && (
     <LandingBar
       tone={bar.kind === "guessed" ? "guessed" : "unresolved"}
@@ -299,91 +311,77 @@ function Book({
     </Pill>
   );
 
+  if (mode === "listen")
+    return (
+      <PlayerView
+        player={player}
+        title={book.title}
+        author={book.author}
+        cover={cover(client, book, "player")}
+        tint={book.tint}
+        chapter={chapterTitle(blocks, nowIndex)}
+        now={now}
+        span={span}
+        progress={(100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1)}
+        fontSize={settings.fontSize}
+        sleep={sleep}
+        onBack={onBack}
+        onRead={toRead}
+        notice={barEl}
+      />
+    );
+
   return (
     <div
       data-page={settings.page}
       className="flex h-dvh flex-col bg-page text-page-ink"
     >
-      {mode === "read" ? (
-        <Reader
-          blocks={blocks}
-          ranges={ranges}
-          assetUrl={assetUrl}
-          layout={settings.layout}
-          fontSize={settings.fontSize}
-          target={target}
-          onIndex={setIndex}
-          onManual={onManual}
-          wash={wash}
-          narrator={followAlong ? nowIndex : undefined}
-          title={book.title}
-          onBack={onBack}
-          onSettings={() => setSettingsOpen(true)}
-          left={
-            map
-              ? `${minutes((span[1] - timeOf(map, index)) / (rate || 1))} left in chapter`
-              : undefined
-          }
-          listen={
-            <ModeSwitch
-              to="listen"
-              label="Listen from here"
-              unavailable={unavailable(book, map, index)}
-              onSwitch={toListen}
-            />
-          }
-          notice={
-            (barEl || backPill) && (
-              <>
-                {barEl}
-                {backPill}
-              </>
-            )
-          }
-          bar={
-            followAlong && (
-              <MiniPlayer
-                player={player}
-                chapterEnd={span[1]}
-                onOpen={() => setMode("listen")}
-                onParagraph={paragraph}
-              />
-            )
-          }
-        />
-      ) : (
-        <>
-          <TopBar
-            onBack={onBack}
-            onSettings={() => setSettingsOpen(true)}
-            className="shrink-0"
-          >
-            <div className="min-w-0 flex-1 text-center">
-              <h1 className="truncate text-sm font-semibold">{book.title}</h1>
-              <div className="truncate text-xs text-page-muted">
-                {chapterTitle(blocks, cur)}
-              </div>
-            </div>
-          </TopBar>
-
-          <PlayerView
-            player={player}
-            prev={blocks[nowIndex - 1]?.text}
-            now={blocks[nowIndex]?.text}
-            next={blocks[nowIndex + 1]?.text}
-            through={(ms) => through(map, nowIndex, ms)}
-            span={span}
-            fontSize={settings.fontSize}
-            onParagraph={paragraph}
-            onRead={toRead}
-            notice={barEl}
+      <Reader
+        blocks={blocks}
+        ranges={ranges}
+        assetUrl={assetUrl}
+        layout={settings.layout}
+        fontSize={settings.fontSize}
+        target={target}
+        onIndex={setIndex}
+        onManual={onManual}
+        wash={wash}
+        narrator={followAlong ? nowIndex : undefined}
+        title={book.title}
+        onBack={onBack}
+        onSettings={() => setSettingsOpen(true)}
+        left={
+          map
+            ? `${minutes((span[1] - timeOf(map, index)) / (rate || 1))} left in chapter`
+            : undefined
+        }
+        listen={
+          <ModeSwitch
+            to="listen"
+            label="Listen from here"
+            unavailable={unavailable(book, map, index)}
+            onSwitch={toListen}
           />
-          <footer className="mx-auto flex w-full max-w-xl shrink-0 items-center justify-between gap-3 px-3 pt-2 pb-5">
-            <SpeedButton player={player} />
-            <ModeSwitch to="read" onSwitch={toRead} />
-          </footer>
-        </>
-      )}
+        }
+        notice={
+          (barEl || backPill) && (
+            <>
+              {barEl}
+              {backPill}
+            </>
+          )
+        }
+        bar={
+          followAlong && (
+            <MiniPlayer
+              player={player}
+              chapterEnd={span[1]}
+              onOpen={() => setMode("listen")}
+              onParagraph={paragraph}
+            />
+          )
+        }
+      />
 
       <ReaderSettings
         open={settingsOpen}

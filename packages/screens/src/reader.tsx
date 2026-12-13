@@ -609,8 +609,8 @@ export function Reader(p: ReaderProps) {
   );
 }
 
-/** The reader's and the player's top bar: Back, then `children`, then Aa. */
-export function TopBar({
+/** The reader's top bar: Back, then `children`, then Aa. */
+function TopBar({
   backRef,
   onBack,
   onSettings,
@@ -629,7 +629,7 @@ export function TopBar({
         ref={backRef}
         variant="ghost"
         size="icon-lg"
-        aria-label="Back"
+        aria-label="Back to the book"
         onClick={onBack}
       >
         <ArrowLeft className="size-5" />
