@@ -522,6 +522,26 @@ fn items_join_disc_folders_in_disc_order() {
 }
 
 #[test]
+fn decisions_about_a_disc_follow_it_into_its_book() {
+    let (e, cd1, cd2) = ("/e/Title.epub", "/a/Title/CD1", "/a/Title/CD2");
+    let items = scan(
+        &[
+            (e, 1),
+            ("/a/Title/CD1/01.mp3", 1),
+            ("/a/Title/CD2/01.mp3", 1),
+        ],
+        &[],
+    );
+    let mut decisions = vec![split(e, cd1), split(cd1, cd2), keep(cd1, &[cd2])];
+    assert!(fold_decisions(&mut decisions, &items));
+    assert_eq!(decisions, [split(e, "/a/Title")]);
+    assert!(!fold_decisions(&mut decisions, &items), "settled");
+    // The split still keeps the ebook and the audiobook apart.
+    let books = match_books(&items, &decisions, &HashSet::new());
+    assert_eq!(books.len(), 2, "{books:?}");
+}
+
+#[test]
 fn normalizes_titles() {
     let authors = vec![words("Mark Forsyth")];
     let cases = [

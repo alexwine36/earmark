@@ -622,6 +622,45 @@ fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
     }
 }
 
+/// Points decisions about a disc folder (`T/CD1`), made before discs were joined into one
+/// copy, at that copy (`T`), and drops those left naming one copy twice. True if any
+/// changed, to be stored.
+#[must_use]
+pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
+    fn folded<'a>(items: &'a [Item], key: &str) -> Option<&'a str> {
+        if items.iter().any(|i| i.key == key) {
+            return None;
+        }
+        items
+            .iter()
+            .find(|i| i.files.iter().any(|f| parent(&f.path) == key))
+            .map(|i| i.key.as_str())
+    }
+    let before = decisions.clone();
+    for d in decisions.iter_mut() {
+        let keys: Vec<&mut String> = match d {
+            Decision::Pair { ebook, audiobook } => vec![ebook, audiobook],
+            Decision::Split { a, b } => vec![a, b],
+            Decision::Keep { keep, over } => std::iter::once(keep).chain(over).collect(),
+        };
+        for k in keys {
+            if let Some(to) = folded(items, k) {
+                *k = to.into();
+            }
+        }
+        if let Decision::Keep { keep, over } = d {
+            let mut seen = HashSet::new();
+            over.retain(|o| o != keep && seen.insert(o.clone()));
+        }
+    }
+    decisions.retain(|d| match d {
+        Decision::Split { a, b } => a != b,
+        Decision::Keep { over, .. } => !over.is_empty(),
+        Decision::Pair { .. } => true,
+    });
+    *decisions != before
+}
+
 /// The library's books from the copies on disk and the user's decisions (oldest first).
 /// Decisions naming copies that are gone are ignored. `in_use` holds the paths of the
 /// files books used before: such a copy stays in use over a new one, so a re-download

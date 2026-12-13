@@ -171,6 +171,11 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
     items.sort_by(|a, b| a.key.cmp(&b.key));
     let books = {
         let mut guard = state.items();
+        // Under the lock, like a review's read-change-write of decisions.
+        let mut decisions = db::decisions(&state.db())?;
+        if library::fold_decisions(&mut decisions, &items) {
+            db::save_decisions(&mut state.db(), &decisions)?;
+        }
         *guard = Some(items);
         rematch(state, guard.as_deref())?
     };
