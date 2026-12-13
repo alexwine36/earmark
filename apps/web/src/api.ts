@@ -8,7 +8,7 @@ async function get<T>(url: string, missing?: T): Promise<T> {
   return res.json();
 }
 
-/** Sends `body` as JSON; rejects unless the server answers 2xx. */
+/** Sends `body` as JSON; rejects unless the server answers 2xx, else gives the answer. */
 async function send(
   method: string,
   url: string,
@@ -22,6 +22,7 @@ async function send(
     ...init,
   });
   if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  return res;
 }
 
 const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
@@ -35,9 +36,11 @@ export const httpClient: DataClient = {
   getMap: (id) => get(`${book(id)}/map`, null),
   getPosition: (id) => get(`${book(id)}/position`),
   // keepalive: the save on page hide must outlive the page.
-  savePosition: (id, position) =>
-    send("PUT", `${book(id)}/position`, position, { keepalive: true }),
-  review: (id, action, review) => send("POST", `${book(id)}/${action}`, review),
+  savePosition: async (id, position) => {
+    await send("PUT", `${book(id)}/position`, position, { keepalive: true });
+  },
+  review: async (id, action, review) =>
+    (await send("POST", `${book(id)}/${action}`, review)).json(),
   assetUrl: (id, href) =>
     `${book(id)}/assets/${href.split("/").map(encodeURIComponent).join("/")}`,
   coverUrl: (id, cover, size) =>

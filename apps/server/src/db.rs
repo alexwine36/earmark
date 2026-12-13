@@ -189,6 +189,9 @@ const MIGRATIONS: &[&str] = &[
     // DATA_DIR/covers/<id>/.
     "ALTER TABLE books ADD COLUMN cover_sig TEXT;
      ALTER TABLE books ADD COLUMN tint TEXT;",
+    // v8: how far through the text a position is, 0–100, for books without audio, whose
+    // progress can't come from audio time. NULL where it isn't known (older positions).
+    "ALTER TABLE positions ADD COLUMN text_pct INTEGER;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -282,10 +285,12 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         if let Some((_, into)) = merged.iter().find(|(from, _)| from == id) {
             // Its position moves to the book it became part of, unless that one's is newer.
             tx.prepare_cached(
-                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at)
-                 SELECT ?2, block_id, ms, mode, updated_at FROM positions WHERE book_id = ?1
+                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct)
+                 SELECT ?2, block_id, ms, mode, updated_at, text_pct FROM positions
+                 WHERE book_id = ?1
                  ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
-                   ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at
+                   ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
+                   text_pct = coalesce(excluded.text_pct, positions.text_pct)
                  WHERE excluded.updated_at > positions.updated_at",
             )?
             .execute([id, into])?;
@@ -399,8 +404,8 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  (SELECT ms FROM positions WHERE book_id = books.id) AS position_ms, matched, cover_sig, tint
-FROM books";
+  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct
+FROM books LEFT JOIN positions p ON p.book_id = books.id";
 
 /// Nullable stored JSON.
 fn json_opt<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<Option<T>> {
@@ -410,14 +415,15 @@ fn json_opt<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<Option
     }
 }
 
-/// Reading progress, 0–100: the position's audio time over the audio's total length.
-fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>) -> u8 {
+/// Reading progress, 0–100: the position's audio time over the audio's total length, or
+/// without audio, how far through the text it is.
+fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>, text_pct: Option<u8>) -> u8 {
     let total: u64 = audio.map_or(0, |a| a.iter().map(|f| f.ms).sum());
     match position_ms {
         Some(ms) if total > 0 => {
             u8::try_from((ms.saturating_mul(100) / total).min(100)).expect("at most 100")
         }
-        _ => 0,
+        _ => text_pct.unwrap_or(0).min(100),
     }
 }
 
@@ -437,7 +443,11 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
         author: r.get(2)?,
-        progress: progress(json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(), r.get(9)?),
+        progress: progress(
+            json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(),
+            r.get(9)?,
+            r.get(15)?,
+        ),
         status,
         sync: r.get(6)?,
         chapters: Vec::new(),
@@ -446,6 +456,8 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
             .and(r.get::<_, Option<String>>(11)?)
             .map(|sig| crate::covers::version(&sig)),
         tint,
+        mode: mode_at(r, 13)?,
+        opened_at: r.get(14)?,
     })
 }
 
@@ -541,6 +553,14 @@ pub fn cover(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<St
         [id],
         |r| r.get(0),
     )
+    .optional()
+}
+
+/// The book holding copy `key` (a file or audiobook folder path), if any.
+pub fn book_with_key(conn: &Connection, key: &str) -> rusqlite::Result<Option<BookId>> {
+    conn.query_row("SELECT book_id FROM book_keys WHERE key = ?1", [key], |r| {
+        r.get(0)
+    })
     .optional()
 }
 
@@ -658,8 +678,17 @@ fn mode_str(m: Mode) -> &'static str {
         .expect("every mode is in MODES")
 }
 
-fn mode_from(s: &str) -> Option<Mode> {
-    MODES.iter().find(|(_, x)| *x == s).map(|(m, _)| *m)
+/// The mode in column `i`; `None` for NULL, an error for text that names no mode.
+fn mode_at(r: &Row, i: usize) -> rusqlite::Result<Option<Mode>> {
+    r.get::<_, Option<String>>(i)?
+        .map(|s| {
+            MODES
+                .iter()
+                .find(|(_, x)| *x == s)
+                .map(|(m, _)| *m)
+                .ok_or(rusqlite::Error::InvalidColumnType(i, s, Type::Text))
+        })
+        .transpose()
 }
 
 /// The book's position; outer `None` if there's no such book.
@@ -672,9 +701,12 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
             let Some(block_id) = r.get::<_, Option<String>>(0)? else {
                 return Ok(None);
             };
-            let mode: String = r.get(2)?;
-            let mode =
-                mode_from(&mode).ok_or(rusqlite::Error::InvalidColumnType(2, mode, Type::Text))?;
+            // NOT NULL in a stored position.
+            let mode = mode_at(r, 2)?.ok_or(rusqlite::Error::InvalidColumnType(
+                2,
+                "mode".into(),
+                Type::Null,
+            ))?;
             Ok(Some(Position {
                 block_id,
                 ms: r.get(1)?,
@@ -686,20 +718,34 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
     .optional()
 }
 
-/// Stores the position unless a newer one is stored; false if there's no such book.
-pub fn save_position(conn: &Connection, id: BookId, p: &Position) -> rusqlite::Result<bool> {
+/// Stores the position, with how far through the text it is (`text_pct`, 0–100; `None` keeps
+/// the stored one), unless a newer one is stored; false if there's no such book.
+pub fn save_position(
+    conn: &Connection,
+    id: BookId,
+    p: &Position,
+    text_pct: Option<u8>,
+) -> rusqlite::Result<bool> {
     let exists = conn
         .query_row("SELECT 1 FROM books WHERE id = ?1", [id], |_| Ok(()))
         .optional()?
         .is_some();
     if exists {
         conn.execute(
-            "INSERT INTO positions (book_id, block_id, ms, mode, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
-               ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at
+               ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
+               text_pct = coalesce(excluded.text_pct, positions.text_pct)
              WHERE excluded.updated_at >= positions.updated_at",
-            params![id, p.block_id, p.ms, mode_str(p.mode), p.updated_at],
+            params![
+                id,
+                p.block_id,
+                p.ms,
+                mode_str(p.mode),
+                p.updated_at,
+                text_pct
+            ],
         )?;
     }
     Ok(exists)
@@ -1030,10 +1076,7 @@ mod tests {
     }
 
     fn id_of(conn: &Connection, key: &str) -> BookId {
-        conn.query_row("SELECT book_id FROM book_keys WHERE key = ?1", [key], |r| {
-            r.get(0)
-        })
-        .unwrap()
+        book_with_key(conn, key).unwrap().unwrap()
     }
 
     fn spec() -> BookSpec {
@@ -1179,15 +1222,57 @@ mod tests {
             mode,
             updated_at,
         };
-        save_position(&conn, e, &at("b1", Mode::Read, 1)).unwrap();
-        // Listened to later: the audiobook's position is the one to keep.
-        save_position(&conn, a, &at("b9", Mode::Listen, 2)).unwrap();
+        save_position(&conn, e, &at("b1", Mode::Read, 1), None).unwrap();
+        // Listened to later: the audiobook's position is the one to keep, with how far
+        // through the text it is.
+        save_position(&conn, a, &at("b9", Mode::Listen, 2), Some(30)).unwrap();
         replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
         let id = id_of(&conn, "/p.m4b");
         assert_eq!(library(&conn).unwrap().len(), 1);
         assert_eq!(
             position(&conn, id).unwrap(),
             Some(Some(at("b9", Mode::Listen, 2)))
+        );
+        // No audio probed yet: progress is the carried text position.
+        assert_eq!(library(&conn).unwrap()[0].progress, 30);
+    }
+
+    #[test]
+    fn library_books_carry_the_last_mode_when_they_were_opened_and_text_progress() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("a", &["/a.epub"], &[]),
+                test_book("b", &["/b.epub"], &[]),
+            ],
+        )
+        .unwrap();
+        let p = Position {
+            block_id: "b1".into(),
+            ms: 5,
+            mode: Mode::Listen,
+            updated_at: 42,
+        };
+        // An ebook alone: progress is how far through the text, with no audio to time it. A
+        // later save that doesn't know (the text wasn't parsed) keeps it.
+        save_position(&conn, id_of(&conn, "/b.epub"), &p, Some(40)).unwrap();
+        let later = Position {
+            updated_at: 43,
+            ..p.clone()
+        };
+        save_position(&conn, id_of(&conn, "/b.epub"), &later, None).unwrap();
+        let opened: Vec<_> = library(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.title, b.mode, b.opened_at, b.progress))
+            .collect();
+        assert_eq!(
+            opened,
+            [
+                ("A".into(), None, None, 0),
+                ("B".into(), Some(Mode::Listen), Some(43), 40)
+            ]
         );
     }
 
@@ -1325,10 +1410,10 @@ mod tests {
             mode: Mode::Listen,
             updated_at,
         };
-        assert!(save_position(&conn, id, &at(30_000, 10)).unwrap());
-        assert!(!save_position(&conn, BookId(9), &at(1, 10)).unwrap());
+        assert!(save_position(&conn, id, &at(30_000, 10), None).unwrap());
+        assert!(!save_position(&conn, BookId(9), &at(1, 10), None).unwrap());
         // An older position (another device, offline) doesn't replace a newer one.
-        save_position(&conn, id, &at(1_000, 5)).unwrap();
+        save_position(&conn, id, &at(1_000, 5), None).unwrap();
         // 50%: v4 took the durations from the planned spec.
         assert_eq!(library(&conn).unwrap()[0].progress, 50);
 

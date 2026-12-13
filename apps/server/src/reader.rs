@@ -2,7 +2,7 @@
 //! the reading position.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     sync::{Arc, Mutex},
@@ -34,6 +34,8 @@ pub struct Content {
     json: Bytes,
     /// Hash of the block ids in order, to check a map belongs to this text.
     ids: u64,
+    /// Each block id's index in reading order, and the count.
+    order: HashMap<String, usize>,
     /// Every image block's href: the only files `asset` serves.
     images: HashSet<String>,
     archive: Mutex<text::Archive>,
@@ -55,6 +57,11 @@ impl Content {
             archive: Mutex::new(text::Archive::open(path)?),
             etag: etag_of((&epub, modified)),
             ids: ids_hash(blocks.iter().map(|b| b.id.as_str())),
+            order: blocks
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (b.id.clone(), i))
+                .collect(),
             json: serde_json::to_vec(&blocks)?.into(),
             images,
             epub,
@@ -228,12 +235,26 @@ pub async fn position(
         .ok_or_else(not_found)
 }
 
+/// How far through the text block `block_id` ends, 0–100: the library's progress for a book
+/// without audio to time it. Only from text already parsed (the reader loaded it): a save
+/// never parses an EPUB or waits on a parse. `None` leaves the stored value as it was.
+fn text_pct(s: &Shared, id: db::BookId, block_id: &str) -> Option<u8> {
+    let cache = s.content.try_lock().ok()?;
+    let c = cache.as_ref()?;
+    if db::epub(&s.db(), id).ok()?? != c.epub {
+        return None;
+    }
+    let i = *c.order.get(block_id)?;
+    u8::try_from((i + 1) * 100 / c.order.len()).ok()
+}
+
 pub async fn save_position(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(p): Json<Position>,
 ) -> Result<StatusCode, ApiError> {
-    if db::save_position(&s.db(), id, &p).map_err(internal)? {
+    let pct = text_pct(&s, id, &p.block_id);
+    if db::save_position(&s.db(), id, &p, pct).map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())

@@ -8,6 +8,7 @@
     "./mock-client": "./src/mock-client.ts",
     "./library": "./src/library.tsx",
     "./book": "./src/book.tsx",
+    "./book-page": "./src/book-page.tsx",
     "./web-player": "./src/web-player.ts",
     "./appearance": "./src/appearance.ts",
     "./settings": "./src/settings.tsx"

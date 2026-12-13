@@ -116,6 +116,12 @@ pub struct LibraryBook {
     pub cover: Option<String>,
     /// The cover's dominant colour; `null` with no cover.
     pub tint: Option<Tint>,
+    /// The format used last; `null` before the book is first opened.
+    pub mode: Option<Mode>,
+    /// When the book was last read or listened to (the position's `updated_at`, Unix ms);
+    /// `null` before it's first opened.
+    #[specta(type = Option<f64>)]
+    pub opened_at: Option<i64>,
 }
 
 /// A colour in OKLCH without its lightness, which the theme sets.
@@ -319,10 +325,12 @@ mod tests {
                 hue: 29.5,
                 chroma: 0.25,
             }),
+            mode: Some(Mode::Listen),
+            opened_at: Some(7),
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25}}"#
+            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7}"#
         );
     }
 }

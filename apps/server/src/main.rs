@@ -585,6 +585,17 @@ mod tests {
             serde_json::from_slice::<Vec<LibraryBook>>(&body).unwrap()[0].progress,
             25
         );
+        // How far through the text, kept for when there's no audio to time it.
+        let text_pct: Option<usize> = state
+            .db()
+            .query_row(
+                "SELECT text_pct FROM positions WHERE book_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // Through the end of block 1: the text was parsed when the client loaded it.
+        assert_eq!(text_pct, Some(200 / blocks.len()));
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -639,7 +650,8 @@ mod tests {
             db::test_book("hc", &["/b.epub"], &["/b.mp3"]),
         ];
         db::replace_library(&mut conn, &books).unwrap();
-        let app = router(AppState::new(conn, PathBuf::new()));
+        let state = AppState::new(conn, PathBuf::new());
+        let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
             async move { app.oneshot(req).await.unwrap().status() }
@@ -716,6 +728,24 @@ mod tests {
             let app = app.clone();
             async move { app.oneshot(req).await.unwrap().status() }
         };
+        // A review's answer: the id of the book now holding the reviewed one's files.
+        let reviewed = |uri: String, body: serde_json::Value| {
+            let req = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let app = app.clone();
+            async move {
+                let res = app.oneshot(req).await.unwrap();
+                assert_eq!(res.status(), StatusCode::OK);
+                let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                serde_json::from_slice::<String>(&body).unwrap()
+            }
+        };
         let library = || db::library(&state.db()).unwrap();
         let find = |title: &str| library().into_iter().find(|b| b.title == title).unwrap();
         let franklin = "Benjamin Franklin: An American Life";
@@ -770,25 +800,20 @@ mod tests {
         let shown = serde_json::json!({ "seen": seen(franklin) });
         // Answered while a cover pass runs: covers are updated after, in the background.
         let pass = state.covering.lock().unwrap();
-        let answer = tokio::time::timeout(
-            Duration::from_secs(5),
-            call("POST", url(&id, "confirm"), Some(shown)),
-        );
-        assert_eq!(
-            answer.await.expect("the review waited on covers"),
-            StatusCode::NO_CONTENT
-        );
+        let answer =
+            tokio::time::timeout(Duration::from_secs(5), reviewed(url(&id, "confirm"), shown));
+        assert_eq!(answer.await.expect("the review waited on covers"), id);
         drop(pass);
         assert_eq!(find(franklin).status, LibraryStatus::Queued);
 
-        // Split the pairing: the ebook keeps the id.
+        // Split the ebook off: the ebook keeps the id, and the answer is the book left with
+        // the copies the user kept, the audiobook.
         let key = || serde_json::json!({ "key": s(&franklin_e), "seen": seen(franklin) });
-        assert_eq!(
-            call("POST", url(&id, "split"), Some(key())).await,
-            StatusCode::NO_CONTENT
-        );
+        let kept = reviewed(url(&id, "split"), key()).await;
         assert_eq!(library().len(), 4);
         assert_eq!(find(franklin).id, id);
+        let kept = library().into_iter().find(|b| b.id == kept).unwrap();
+        assert_eq!(kept.status, LibraryStatus::AudiobookOnly);
         assert_eq!(find(franklin).status, LibraryStatus::EbookOnly);
         assert_eq!(
             call("POST", url(&id, "split"), Some(key())).await,
@@ -802,16 +827,14 @@ mod tests {
             .into_iter()
             .find(|b| b.status == LibraryStatus::AudiobookOnly && b.title != "The Etymologicon")
             .unwrap();
-        let with = serde_json::json!({ "with": audio.id, "seen": seen(franklin) });
-        assert_eq!(
-            call("POST", url(&id, "pair"), Some(with)).await,
-            StatusCode::NO_CONTENT
-        );
+        // Paired from the audiobook, the newer book: the pair keeps the ebook's lower id, and
+        // the answer says so, so the client doesn't reload a book that's gone.
+        assert!(audio.id.parse::<i64>().unwrap() > id.parse::<i64>().unwrap());
+        let audio_seen: Vec<_> = audio.matched.sources.iter().map(|x| &x.key).collect();
+        let with = serde_json::json!({ "with": id, "seen": audio_seen });
+        assert_eq!(reviewed(url(&audio.id, "pair"), with).await, id);
         let pick = serde_json::json!({ "key": s(&franklin_loose), "seen": seen(franklin) });
-        assert_eq!(
-            call("POST", url(&id, "choose"), Some(pick)).await,
-            StatusCode::NO_CONTENT
-        );
+        assert_eq!(reviewed(url(&id, "choose"), pick).await, id);
         let book = find(franklin);
         assert_eq!(
             (book.id.as_str(), book.status, book.matched.state),

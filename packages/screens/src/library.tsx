@@ -1,24 +1,41 @@
 import type { Mode, ScanStatus } from "@repo/bindings";
+import { BookCover } from "@repo/ui/components/book-cover";
 import { BookRow } from "@repo/ui/components/book-row";
 import { Button } from "@repo/ui/components/button";
-import { Progress } from "@repo/ui/components/progress";
 import { StatusLine } from "@repo/ui/components/status-line";
+import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
+import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones, Settings } from "lucide-react";
-import { useEffect, useState } from "react";
-import { type DataClient, type LibraryBook, statusLine } from "./client";
+import { type ReactNode, useEffect, useState } from "react";
+import { tintStyle, useAppearance, useTint } from "./appearance";
+import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
+import {
+  continueBook,
+  coverProgress,
+  FILTERS,
+  type Filter,
+  formats,
+  SORTS,
+  type Sort,
+  shelf,
+} from "./library-state";
 
-export function LibraryScreen({
-  client,
-  onOpen,
-  onSettings,
-}: {
+type Props = {
   client: DataClient;
+  /** Opens the reader (`read`) or the player (`listen`). */
   onOpen: (id: string, mode: Mode) => void;
+  /** Opens the book page. */
+  onBook: (id: string) => void;
   onSettings: () => void;
-}) {
+};
+
+export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
   const [error, setError] = useState<string>();
+  const [filter, setFilter] = useState<Filter | "">("");
+  const [sort, setSort] = useState<Sort>("recent");
+  const [{ librarySize: size }] = useAppearance();
 
   useEffect(() => {
     let live = true;
@@ -36,89 +53,301 @@ export function LibraryScreen({
     };
   }, [client]);
 
+  const frame = (body: ReactNode, current?: LibraryBook) => (
+    <Frame
+      client={client}
+      book={current}
+      onOpen={onOpen}
+      onSettings={onSettings}
+    >
+      {body}
+    </Frame>
+  );
+
   if (error)
-    return (
-      <p role="alert" className="p-5 text-destructive">
+    return frame(
+      <p role="alert" className="text-destructive">
         Couldn't load your library: {error}
-      </p>
+      </p>,
     );
-  if (!books) return <p className="p-5 text-muted-foreground">Loading…</p>;
+  if (!books) return frame(<p className="text-muted-foreground">Loading…</p>);
   const notice = <ScanNotice scan={scan} />;
-  const [current, ...rest] = books;
-  if (!current)
-    return (
-      <main className="mx-auto max-w-xl p-5">
-        {scan?.lastError || !scan?.lastSuccessAt ? (
-          notice
-        ) : (
-          <p>Your library is empty.</p>
-        )}
-      </main>
+  if (books.length === 0)
+    return frame(
+      scan?.lastError || !scan?.lastSuccessAt ? (
+        notice
+      ) : (
+        <p>Your library is empty.</p>
+      ),
     );
 
-  return (
-    <main className="mx-auto max-w-xl py-5">
-      <div className="flex justify-end px-3">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Settings"
-          onClick={onSettings}
-        >
-          <Settings />
-        </Button>
-      </div>
-      {scan?.lastError && <div className="px-5 pb-5">{notice}</div>}
-      <section className="px-5 pb-6" aria-label="Continue">
-        <div className="text-xs font-medium text-muted-foreground">
-          Continue
-        </div>
-        <h2 className="mt-1 font-reading text-xl leading-tight">
-          {current.title}
-        </h2>
-        <div className="text-sm text-muted-foreground">{current.author}</div>
-        <Progress className="mt-3 h-1" value={current.progress} />
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Button
-            variant="secondary"
-            size="lg"
-            onClick={() => onOpen(current.id, "read")}
+  const shown = shelf(books, filter, sort);
+  return frame(
+    <>
+      {scan?.lastError && <div className="pb-5">{notice}</div>}
+      <ToggleGroup
+        type="single"
+        aria-label="Filter"
+        value={filter}
+        onValueChange={(v) => setFilter(v as Filter | "")}
+        className="-mx-5 flex gap-2 overflow-x-auto px-5"
+      >
+        {Object.entries(FILTERS).map(([k, f]) => (
+          <ToggleGroupItem
+            key={k}
+            value={k}
+            className="h-8 shrink-0 rounded-full"
           >
-            <BookOpen />
-            Read
-          </Button>
-          <Button size="lg" onClick={() => onOpen(current.id, "listen")}>
-            <Headphones />
-            Listen
-          </Button>
-        </div>
-      </section>
-      <ul aria-label="Library">
-        {rest.map((book) => {
-          const status = statusLine[book.status];
-          return (
+            {k === "needsReview" && <ReviewDot />}
+            {f.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+        <span>
+          {shown.length} {shown.length === 1 ? "book" : "books"}
+        </span>
+        <label className="flex items-center gap-1.5">
+          Sort
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+            className="rounded-md bg-transparent py-1 font-medium text-foreground"
+          >
+            {Object.entries(SORTS).map(([k, s]) => (
+              <option key={k} value={k}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {filter && shown.length === 0 ? (
+        <p className="mt-6 text-muted-foreground">{FILTERS[filter].empty}</p>
+      ) : size === "list" ? (
+        <ul aria-label="Library" className="-mx-5 mt-2">
+          {shown.map((book) => (
             <BookRow
               key={book.id}
               title={book.title}
               author={book.author}
-              cover={
-                book.cover
-                  ? client.coverUrl(book.id, book.cover, "grid")
-                  : undefined
-              }
-              onOpen={() => onOpen(book.id, "read")}
+              cover={cover(client, book, "grid")}
+              onOpen={() => onBook(book.id)}
               status={
-                <StatusLine dot={status.dot}>
-                  {status.text}
-                  {book.status === "processing" && ` ${book.sync}%`}
+                <BookStatus book={book}>
                   {book.match.state === "needsReview" && " · Needs review"}
-                </StatusLine>
+                </BookStatus>
               }
             />
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      ) : (
+        <ul
+          aria-label="Library"
+          className={cn(
+            "mt-4 grid gap-x-3 gap-y-5",
+            size === "large"
+              ? "grid-cols-2 @xl:grid-cols-3 @3xl:grid-cols-4"
+              : "grid-cols-3 @xl:grid-cols-4 @3xl:grid-cols-6",
+          )}
+        >
+          {shown.map((book) => (
+            <li key={book.id}>
+              <button
+                type="button"
+                onClick={() => onBook(book.id)}
+                className="w-full rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <div className="relative">
+                  <BookCover
+                    title={book.title}
+                    author={book.author}
+                    src={cover(client, book, "grid")}
+                    progress={coverProgress(book)}
+                    style={tintStyle(book.tint, true)}
+                    large={size === "large"}
+                    className="w-full"
+                  />
+                  {book.match.state === "needsReview" && (
+                    <ReviewDot className="absolute top-1.5 right-1.5 size-2.5 ring-2 ring-black/25" />
+                  )}
+                </div>
+                <div className="mt-2 line-clamp-2 text-sm leading-snug font-medium">
+                  {book.title}
+                  {book.match.state === "needsReview" && (
+                    <span className="sr-only"> · Needs review</span>
+                  )}
+                </div>
+                <Formats book={book} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>,
+    continueBook(books),
+  );
+}
+
+/** The amber "needs review" dot. */
+export function ReviewDot({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("size-2 shrink-0 rounded-full bg-warning", className)}
+    />
+  );
+}
+
+/** The library's chrome: the header (tinted from the Continue book's cover) and Settings. */
+function Frame({
+  client,
+  book,
+  onOpen,
+  onSettings,
+  children,
+}: {
+  client: DataClient;
+  book?: LibraryBook;
+  onOpen: Props["onOpen"];
+  onSettings: () => void;
+  children: ReactNode;
+}) {
+  const tint = useTint(book?.tint);
+  return (
+    <main className="@container mx-auto max-w-5xl pb-8">
+      <header
+        className={cn(book && "tint bg-tint text-tint-foreground")}
+        style={book && tint}
+      >
+        <div className="flex items-center justify-between py-2 pr-3 pl-5">
+          <h1 className="text-lg font-semibold">Library</h1>
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            aria-label="Settings"
+            onClick={onSettings}
+          >
+            <Settings />
+          </Button>
+        </div>
+        {book && <Continue client={client} book={book} onOpen={onOpen} />}
+      </header>
+      <div className="px-5 pt-4">{children}</div>
     </main>
+  );
+}
+
+function Continue({
+  client,
+  book,
+  onOpen,
+}: {
+  client: DataClient;
+  book: LibraryBook;
+  onOpen: Props["onOpen"];
+}) {
+  const f = formats(book);
+  return (
+    <section aria-label="Continue" className="flex gap-4 px-5 pt-1 pb-5">
+      <BookCover
+        title={book.title}
+        author={book.author}
+        src={cover(client, book, "grid")}
+        progress={coverProgress(book)}
+        style={tintStyle(book.tint, true)}
+        className="w-24 @xl:w-28"
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="text-xs font-medium text-tint-muted-foreground">
+          Continue
+        </div>
+        <h2 className="mt-0.5 line-clamp-2 font-reading text-xl leading-tight">
+          {book.title}
+        </h2>
+        <div className="truncate text-sm text-tint-muted-foreground">
+          {book.author} · {book.progress}%
+        </div>
+        <ReadListen
+          className="mt-auto pt-3"
+          read={f.ebook ? () => onOpen(book.id, "read") : undefined}
+          listen={f.audiobook ? () => onOpen(book.id, "listen") : undefined}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** The two equal buttons, on a tinted header; one without a handler is disabled. */
+export function ReadListen({
+  read,
+  listen,
+  className,
+}: {
+  read?: () => void;
+  listen?: () => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("grid grid-cols-2 gap-2", className)}>
+      <Button variant="secondary" size="lg" disabled={!read} onClick={read}>
+        <BookOpen />
+        Read
+      </Button>
+      <Button
+        size="lg"
+        disabled={!listen}
+        onClick={listen}
+        className="bg-tint-button text-tint-button-foreground hover:bg-tint-button/90"
+      >
+        <Headphones />
+        Listen
+      </Button>
+    </div>
+  );
+}
+
+/** The book and headphones icons: a missing format faded, the one used last in moss. */
+function Formats({ book }: { book: LibraryBook }) {
+  const f = formats(book);
+  const icon = (has: boolean, mode: Mode) =>
+    cn(
+      "size-4",
+      !has && "opacity-30",
+      has && book.mode === mode && "text-primary",
+    );
+  return (
+    <div className="mt-1 flex gap-1.5 text-muted-foreground">
+      <BookOpen aria-hidden className={icon(f.ebook, "read")} />
+      <Headphones aria-hidden className={icon(f.audiobook, "listen")} />
+      <span className="sr-only">
+        {f.ebook && f.audiobook
+          ? "Ebook and audiobook"
+          : f.ebook
+            ? "Ebook"
+            : "Audiobook"}
+      </span>
+    </div>
+  );
+}
+
+/** A book's one status line (ux.md), e.g. "Readable · sync 41%"; `children` add to it. */
+export function BookStatus({
+  book,
+  className,
+  children,
+}: {
+  book: LibraryBook;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const status = statusLine[book.status];
+  return (
+    <StatusLine dot={status.dot} className={className}>
+      {status.text}
+      {book.status === "processing" && ` ${book.sync}%`}
+      {children}
+    </StatusLine>
   );
 }
 

@@ -82,6 +82,13 @@ export type LibraryBook = {
 	cover?: string | null,
 	/**  The cover's dominant colour; `null` with no cover. */
 	tint?: Tint | null,
+	/**  The format used last; `null` before the book is first opened. */
+	mode?: Mode | null,
+	/**
+	 *  When the book was last read or listened to (the position's `updated_at`, Unix ms);
+	 *  `null` before it's first opened.
+	 */
+	openedAt?: number | null,
 };
 
 /**  A book's library status, computed by the server from its files and its processing. */

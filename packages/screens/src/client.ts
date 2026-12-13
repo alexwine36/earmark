@@ -35,14 +35,15 @@ export interface DataClient {
   getPosition(id: string): Promise<Position | null>;
   savePosition(id: string, position: Position): Promise<void>;
   /**
-   * Settles a book's match (`review.seen`: the keys of `match.sources` as shown). Rejects
-   * with the server's 409 when the book changed since it was shown.
+   * Settles a book's match (`review.seen`: the keys of `match.sources` as shown), and gives
+   * the id of the book that holds its files now: a pairing keeps the lower id, so it may
+   * differ. Rejects with the server's 409 when the book changed since it was shown.
    */
   review(
     id: string,
     action: "confirm" | "split" | "choose" | "pair",
     review: Review,
-  ): Promise<void>;
+  ): Promise<string>;
   assetUrl(id: string, href: string): string;
   /** The book's cover at `size`; `cover` is its `LibraryBook.cover`. */
   coverUrl(id: string, cover: string, size: CoverSize): string;
@@ -61,3 +62,7 @@ export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
     ready: { text: "Ready", dot: "bg-success" },
     needsAttention: { text: "Needs attention", dot: "bg-destructive" },
   };
+
+/** The book's cover image at `size`, or none: draw the generated cover. */
+export const cover = (client: DataClient, b: LibraryBook, size: CoverSize) =>
+  b.cover ? client.coverUrl(b.id, b.cover, size) : undefined;
