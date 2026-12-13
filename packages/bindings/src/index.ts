@@ -190,7 +190,7 @@ export type State = "anchored" | "guessed" | "unresolved";
 /**  A colour in OKLCH without its lightness, which the theme sets. */
 export type Tint = {
 	/**  Degrees, 0–360. */
-	hue: number | null,
+	hue: number,
 	/**  0–0.4; below about 0.02 the cover is grey. */
-	chroma: number | null,
+	chroma: number,
 };

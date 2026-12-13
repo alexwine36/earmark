@@ -119,11 +119,15 @@ pub struct LibraryBook {
 }
 
 /// A colour in OKLCH without its lightness, which the theme sets.
+// `u32` for specta only, so the fields render `number`: it writes floats as
+// `number | null`, for NaN, which a tint never is.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
 pub struct Tint {
     /// Degrees, 0–360.
+    #[specta(type = u32)]
     pub hue: f32,
     /// 0–0.4; below about 0.02 the cover is grey.
+    #[specta(type = u32)]
     pub chroma: f32,
 }
 

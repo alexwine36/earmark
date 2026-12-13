@@ -62,7 +62,7 @@ export function tintStyle(
   tint: Tint | null | undefined,
   on: boolean,
 ): CSSProperties | undefined {
-  if (!on || tint?.hue == null || (tint.chroma ?? 0) < 0.02) return undefined;
+  if (!on || !tint || tint.chroma < 0.02) return undefined;
   return { "--tint-h": tint.hue, "--tint-c": 1 } as CSSProperties;
 }
 
