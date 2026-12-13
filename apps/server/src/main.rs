@@ -396,6 +396,29 @@ mod tests {
         assert_eq!(books[0].status, LibraryStatus::EbookOnly);
     }
 
+    /// Takes every permission off a file or folder until dropped, so a test that fails still
+    /// gives them back. False from `locked` when the lock doesn't hold (root reads anything).
+    pub struct Lock(PathBuf, std::fs::Permissions);
+
+    impl Lock {
+        pub fn new(path: &Path, mode: u32) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let was = std::fs::metadata(path).unwrap().permissions();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+            Self(path.into(), was)
+        }
+
+        pub fn locked(&self) -> bool {
+            std::fs::File::open(&self.0).is_err()
+        }
+    }
+
+    impl Drop for Lock {
+        fn drop(&mut self) {
+            std::fs::set_permissions(&self.0, self.1.clone()).ok();
+        }
+    }
+
     /// A zip of `files` (name, contents) at `path`.
     pub fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
         use std::io::Write;
@@ -689,20 +712,22 @@ mod tests {
     /// doesn't stop the rest of the library from being scanned.
     #[test]
     fn an_unreadable_folder_keeps_its_books() {
-        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("earmark-unread-{}", std::process::id()));
-        let (open, locked) = (root.join("open"), root.join("locked"));
-        for dir in [&open, &locked] {
+        let (open, locked, listed) = (root.join("open"), root.join("locked"), root.join("listed"));
+        for dir in [&open, &locked, &listed] {
             std::fs::create_dir_all(dir).unwrap();
         }
         std::fs::write(open.join("A.m4b"), "a").unwrap();
         std::fs::write(locked.join("B.m4b"), "b").unwrap();
+        for f in ["D.m4b", "E.m4b"] {
+            std::fs::write(listed.join(f), f).unwrap();
+        }
         let state = AppState::new(
             db::open(Path::new(":memory:")).unwrap(),
             root.with_extension("covers"),
         );
         let roots = [root.clone()];
-        assert_eq!(scan::scan(&state, &roots).unwrap().0, 2);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 4);
         let library = || -> Vec<(String, String)> {
             let mut l: Vec<_> = db::library(&state.db())
                 .unwrap()
@@ -718,28 +743,31 @@ mod tests {
             ms: 5,
             mode: types::Mode::Listen,
             updated_at: 1,
+            place: None,
         };
         assert!(db::save_position(&state.db(), b, &at, None).unwrap());
         let before = library();
 
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::read_dir(&locked).is_ok() {
-            // Root reads every folder.
+        // Unreadable, and listed but not searchable (its files can't be read).
+        let locks = [Lock::new(&locked, 0o000), Lock::new(&listed, 0o444)];
+        if !locks[0].locked() {
             eprintln!("skipped: running as root");
-        } else {
-            std::fs::write(open.join("C.m4b"), "c").unwrap();
-            let (n, unread) = scan::scan(&state, &roots).unwrap();
-            assert_eq!((n, unread), (3, vec![locked.display().to_string()]));
-            let after = library();
-            assert_eq!([&after[0], &after[1]], [&before[0], &before[1]]);
-            assert_eq!(after[2].0, "C");
-            assert_eq!(db::position(&state.db(), b).unwrap(), Some(Some(at)));
-            // After a restart nothing says what was there, so the scan fails instead.
-            *state.items() = None;
-            assert!(scan::scan(&state, &roots).is_err());
-            assert_eq!(library(), after);
+            return;
         }
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(open.join("C.m4b"), "c").unwrap();
+        let (n, mut unread) = scan::scan(&state, &roots).unwrap();
+        unread.sort();
+        let paths = [&listed, &locked].map(|p| p.display().to_string());
+        assert_eq!((n, unread), (5, paths.to_vec()));
+        let after = library();
+        assert!(before.iter().all(|b| after.contains(b)), "{after:?}");
+        assert_eq!(after[2].0, "C");
+        assert_eq!(db::position(&state.db(), b).unwrap(), Some(Some(at)));
+        // After a restart nothing says what was there, so the scan fails instead.
+        *state.items() = None;
+        assert!(scan::scan(&state, &roots).is_err());
+        assert_eq!(library(), after);
+        drop(locks);
         std::fs::remove_dir_all(&root).ok();
     }
 

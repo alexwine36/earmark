@@ -34,9 +34,9 @@ fn skipped(name: &str) -> bool {
 
 /// Every file under `dir`, skipping hidden and NAS housekeeping entries and names that
 /// aren't UTF-8. Linked files are followed, broken links skipped; linked folders aren't
-/// followed, since one pointing up the tree would loop forever. A folder or file below
-/// `dir` that can't be read is logged and added to `unread`, whose books the scan keeps as
-/// they were; `dir` itself failing is the error.
+/// followed, since one pointing up the tree would loop forever. A folder below `dir` that
+/// can't be read, or that holds an entry that can't, is logged and added to `unread`, whose
+/// books the scan keeps as they were; `dir` itself failing to list is the error.
 fn walk(dir: &Path, out: &mut Vec<File>, unread: &mut Vec<PathBuf>) -> std::io::Result<()> {
     fn skip(unread: &mut Vec<PathBuf>, path: PathBuf, e: &std::io::Error) {
         eprintln!(
@@ -57,8 +57,11 @@ fn walk(dir: &Path, out: &mut Vec<File>, unread: &mut Vec<PathBuf>) -> std::io::
         }
         let meta = match std::fs::metadata(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            // Its folder is listed once: without search permission, none of its files read.
             Err(e) => {
-                skip(unread, path, &e);
+                if !unread.iter().any(|u| u == dir) {
+                    skip(unread, dir.into(), &e);
+                }
                 continue;
             }
             Ok(m) => m,
