@@ -118,7 +118,7 @@ async function showControls(root: HTMLElement) {
 export const Controls: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await showControls(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Back" })).toHaveFocus();
     await expect(
       canvas.getByRole("button", { name: "Contents" }),
     ).toBeVisible();
@@ -164,6 +164,21 @@ export const TurnPage: Story = {
 };
 
 export const Scrolling: Story = { beforeEach: settings({ layout: "scroll" }) };
+
+/** The chapter buttons in scroll mode change the chapter without opening the controls. */
+export const ScrollingNextChapter: Story = {
+  beforeEach: settings({ layout: "scroll" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Next chapter ›" }),
+    );
+    await expect(
+      await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+  },
+};
 
 export const Listen: Story = { args: { mode: "listen" } };
 

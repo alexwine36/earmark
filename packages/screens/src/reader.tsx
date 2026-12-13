@@ -82,6 +82,11 @@ export function Reader(p: ReaderProps) {
   const [shown, setShown] = useState(false);
   const [contents, setContents] = useState(false);
   const [drag, setDrag] = useState<number>();
+  const back = useRef<HTMLButtonElement>(null);
+  // Opening the controls moves focus into them, so a keyboard lands on Back.
+  useEffect(() => {
+    if (shown) back.current?.focus();
+  }, [shown]);
   // The block to keep in view across re-layouts (resize, font size).
   const anchor = useRef(target.index);
   const seen = useRef<typeof target | null>(null);
@@ -295,8 +300,9 @@ export function Reader(p: ReaderProps) {
   };
   /** A tap in the middle picks the paragraph under it and shows the controls. */
   const onClick = (e: React.MouseEvent) => {
-    if (swipe.current?.moved) return;
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+    const t = e.target as HTMLElement;
+    if (swipe.current?.moved || t.closest("button, a")) return;
+    const b = t.closest<HTMLElement>("[data-i]");
     if (b) p.onPick(Number(b.dataset.i));
     setShown(true);
   };
@@ -420,6 +426,7 @@ export function Reader(p: ReaderProps) {
           />
           <header className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-1 bg-page px-2 shadow-sm">
             <Button
+              ref={back}
               variant="ghost"
               size="icon-lg"
               aria-label="Back"
