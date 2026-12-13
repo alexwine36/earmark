@@ -25,11 +25,12 @@ import {
 import {
   blockAtPage,
   bookPages,
-  chapterTitle,
   charStarts,
   charsPerPage,
   PAGE_CHARS,
   pageAt,
+  toc,
+  tocAt,
 } from "./book-state";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
@@ -421,7 +422,9 @@ export function Reader(p: ReaderProps) {
   const { wash, narrator } = p;
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
-  const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
+  const contentsList = useMemo(() => toc(blocks), [blocks]);
+  const contentsHere = tocAt(contentsList, first);
+  const chapter = contentsHere?.title;
   // The narrator's page, where "Back to the narrator" goes: measured in this chapter.
   const backPage =
     p.onBackToNarrator && narrator !== undefined
@@ -665,19 +668,19 @@ export function Reader(p: ReaderProps) {
             The book's chapters.
           </SheetDescription>
           <ol>
-            {[...ranges].map(([s, [f]], k) => (
-              <li key={s}>
+            {contentsList.map((c) => (
+              <li key={c.first}>
                 <Button
                   variant="ghost"
-                  aria-current={s === spine ? "true" : undefined}
+                  aria-current={c === contentsHere ? "true" : undefined}
                   onClick={() => {
                     setContents(false);
                     setShown(false);
-                    go(f);
+                    go(c.first);
                   }}
                   className="h-auto w-full justify-start py-2.5 text-left whitespace-normal aria-[current]:font-semibold"
                 >
-                  {chapterTitle(blocks, f) ?? `Part ${k + 1}`}
+                  {c.title}
                 </Button>
               </li>
             ))}

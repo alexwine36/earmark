@@ -19,23 +19,20 @@ import {
   useSettings,
 } from "./book-hooks";
 import {
-  chapterTitle,
+  chapterKeys,
   charStarts,
   savedMs,
   sentenceAt,
   spineRanges,
   startIndex,
   through,
+  toc,
+  tocAt,
   unavailable,
 } from "./book-state";
-import {
-  type BlockMap,
-  type BookDetail,
-  type ContentBlock,
-  cover,
-  type DataClient,
-  type Position,
-} from "./client";
+import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
+import { cover, type DataClient, type LoadedBook, loadBook } from "./client";
+import { formats } from "./library-state";
 import { leftMs, MiniPlayer, minutes, PlayerView, useSleep } from "./player";
 import { Reader, type Wash } from "./reader";
 import {
@@ -58,16 +55,15 @@ type BookScreenProps = {
   client: DataClient;
   createPlayer: CreatePlayer;
   bookId: string;
-  /** The mode to open in; the position decides where. */
+  /** The mode to open in; the position decides where, unless `block` or `ms` does. */
   mode?: Mode;
+  /** The block to open at instead: a chapter's start. */
+  block?: string;
+  /** The audio time to open at instead, in Listen: an audiobook chapter's start. */
+  ms?: number;
+  /** Called once the book has opened at `block` or `ms`, which then mustn't be passed again. */
+  onOpened?: () => void;
   onBack: () => void;
-};
-
-type Loaded = {
-  book: BookDetail;
-  blocks: ContentBlock[];
-  map: BlockMap | null;
-  position: Position | null;
 };
 
 /** One book, read or listened to: the reader, the player and the switch between them. */
@@ -76,21 +72,23 @@ export function BookScreen({
   createPlayer,
   bookId,
   mode,
+  block,
+  ms,
+  onOpened,
   onBack,
 }: BookScreenProps) {
-  const [data, setData] = useState<Loaded>();
+  const [data, setData] = useState<LoadedBook>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
     let live = true;
-    Promise.all([
-      client.getBook(bookId),
-      client.getContent(bookId),
-      client.getMap(bookId),
-      client.getPosition(bookId),
-    ]).then(
-      ([book, blocks, map, position]) =>
-        live && setData({ book, blocks, map, position }),
+    loadBook(client, bookId).then(
+      (d) => {
+        if (!live) return;
+        // Without text (none, or the EPUB failed), the audio alone still opens.
+        if (d.blocks.length || d.book.audioMs.length) setData(d);
+        else setError("the server couldn't read this book");
+      },
       (e: unknown) => live && setError(String(e)),
     );
     return () => {
@@ -118,7 +116,11 @@ export function BookScreen({
       createPlayer={createPlayer}
       bookId={bookId}
       data={data}
-      initialMode={mode ?? "read"}
+      // Without text, there's only listening.
+      initialMode={data.blocks.length ? (mode ?? "read") : "listen"}
+      block={block}
+      ms={ms}
+      onOpened={onOpened}
       onBack={onBack}
     />
   );
@@ -150,13 +152,19 @@ function Book({
   bookId,
   data,
   initialMode,
+  block,
+  ms,
+  onOpened,
   onBack,
 }: {
   client: DataClient;
   createPlayer: CreatePlayer;
   bookId: string;
-  data: Loaded;
+  data: LoadedBook;
   initialMode: Mode;
+  block?: string;
+  ms?: number;
+  onOpened?: () => void;
   onBack: () => void;
 }) {
   const { book, blocks, map, position } = data;
@@ -167,7 +175,9 @@ function Book({
   useEffect(() => () => player.release(), [player]);
   const rate = usePlayerState(player, (p) => p.rate);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
-  const spines = useMemo(() => blocks.map((b) => b.spine), [blocks]);
+  const hasText = blocks.length > 0;
+  const list = useMemo(() => toc(blocks), [blocks]);
+  const keys = useMemo(() => chapterKeys(blocks, list), [blocks, list]);
   const ranges = useMemo(() => spineRanges(blocks), [blocks]);
   const starts = useMemo(() => charStarts(blocks), [blocks]);
   const assetUrl = useCallback(
@@ -175,7 +185,7 @@ function Book({
     [client, bookId],
   );
 
-  const [first] = useState(() => startIndex(blocks, position));
+  const [first] = useState(() => startIndex(blocks, block, position?.blockId));
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
   // Why Listen can't start here, said in the notice row after a tap, until the page moves on.
@@ -202,12 +212,20 @@ function Book({
   // through the switch (lead-in, early start, bar); from a place listened to, it resumes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on open only
   useEffect(() => {
+    if (block !== undefined || ms !== undefined) onOpened?.();
     if (book.audioMs.length === 0) return;
     const start = map && listenStart(map, first);
-    if (initialMode === "listen" && position?.mode !== "listen" && start)
+    // A chapter opened in Read: the audio goes there too, if the map says where.
+    const chapterMs =
+      blocks[first]?.id === block && map ? timeOf(map, first) : undefined;
+    if (ms !== undefined && initialMode === "listen") player.seek(ms, true);
+    else if (initialMode === "listen" && position?.mode !== "listen" && start)
       listenFrom(start);
     else
-      player.seek(position?.ms ?? timeOf(map, first), initialMode === "listen");
+      player.seek(
+        chapterMs ?? position?.ms ?? timeOf(map, first),
+        initialMode === "listen",
+      );
   }, []);
 
   // Follow-along: the page follows the narrator until the reader turns it by hand.
@@ -216,20 +234,32 @@ function Book({
   }, [followAlong, following, nowIndex]);
 
   const at = mode === "listen" ? nowIndex : index;
+  // The audiobook's own chapter, which times the chapter until there's a map; and for an
+  // audiobook alone, a tick every 10 s to save the position by.
+  const chapters = book.audioChapters;
+  const audioAt = usePlayerState(player, (p) => audioChapterAt(chapters, p.ms));
+  const tick = usePlayerState(player, (p) =>
+    hasText ? 0 : Math.floor(p.ms / 10_000),
+  );
   usePositionSaver(
     client,
     bookId,
     () => {
       const b = blocks[at];
-      if (!b) return null;
+      // The book has text but no block is here (the EPUB failed): saving would wipe the
+      // reading position.
+      if (formats(book).ebook && !b) return null;
+      const ms = Math.round(savedMs(mode, map, at, player.ms, position));
       return {
-        blockId: b.id,
-        ms: Math.round(savedMs(mode, map, at, player.ms, position)),
+        // No text, no block: "".
+        blockId: b?.id ?? "",
+        ms,
         mode,
         updatedAt: Date.now(),
+        place: placeOf(blocks, map, chapters, at, ms, totalMs),
       };
     },
-    `${mode}:${at}`,
+    `${mode}:${at}:${tick}`,
     mode,
   );
 
@@ -286,10 +316,12 @@ function Book({
   };
 
   const spanOf = (i: number): [number, number] =>
-    map ? chapterSpan(spines, map, i, totalMs) : [0, totalMs];
+    map
+      ? chapterSpan(keys, map, i, totalMs)
+      : audioChapterSpan(chapters, audioAt, totalMs);
   // The narrator's chapter: the player's, the mini player's and the sleep timer's.
   const span = spanOf(nowIndex);
-  const sleep = useSleep(player, map ? span[1] : undefined);
+  const sleep = useSleep(player, map || chapters.length ? span[1] : undefined);
   // Past the last synced block, where the narrator is isn't known: no sentence then.
   const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
   // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
@@ -313,12 +345,14 @@ function Book({
   );
 
   // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
-  const listened = (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1);
+  const listened = hasText
+    ? (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1)
+    : (100 * tick * 10_000) / (totalMs || 1);
   const coverArt = {
     title: book.title,
     author: book.author,
     tint: book.tint,
-    chapter: chapterTitle(blocks, nowIndex),
+    chapter: hasText ? tocAt(list, nowIndex)?.title : chapters[audioAt]?.title,
   };
 
   const settingsSheet = (
@@ -343,9 +377,16 @@ function Book({
           fontSize={settings.fontSize}
           sleep={sleep}
           onBack={onBack}
-          onRead={toRead}
+          onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
-          notice={barEl}
+          notice={
+            barEl ??
+            (formats(book).ebook && !hasText && (
+              <p role="status" className="text-sm text-muted-foreground">
+                The ebook couldn't be opened.
+              </p>
+            ))
+          }
         />
         {settingsSheet}
       </>

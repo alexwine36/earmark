@@ -76,7 +76,8 @@ type PlayerViewProps = {
   progress: number;
   fontSize: number;
   onBack: () => void;
-  onRead: () => void;
+  /** Switches to reading; none for a book without text, which hides Read. */
+  onRead?: () => void;
   onSettings: () => void;
   sleep: ReturnType<typeof useSleep>;
   /** The landing bar, above the scrubber so it never covers the transport. */
@@ -165,9 +166,11 @@ export function PlayerView(p: PlayerViewProps) {
             onCycle={p.sleep.cycle}
           />
         </div>
-        <div className="mt-4 flex justify-end">
-          <ModeSwitch to="read" onSwitch={p.onRead} className={TINT_BUTTON} />
-        </div>
+        {p.onRead && (
+          <div className="mt-4 flex justify-end">
+            <ModeSwitch to="read" onSwitch={p.onRead} className={TINT_BUTTON} />
+          </div>
+        )}
       </div>
       <Progress
         aria-label="Through the book"

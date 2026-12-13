@@ -19,18 +19,9 @@ impl Timeline {
     /// Files must already be in play order; see [`sort_numeric`]. Probes up to
     /// eight files at a time.
     pub fn open(files: Vec<PathBuf>) -> Result<Self> {
-        let per_thread = files.len().div_ceil(8).max(1);
-        let durations = std::thread::scope(|s| {
-            let probes: Vec<_> = files
-                .chunks(per_thread)
-                .map(|c| s.spawn(move || c.iter().map(|f| probe_ms(f)).collect::<Result<Vec<_>>>()))
-                .collect();
-            probes
-                .into_iter()
-                .map(|p| p.join().expect("a probe thread only runs ffprobe"))
-                .collect::<Result<Vec<_>>>()
-        })?
-        .concat();
+        let durations = probe_each(&files, probe_ms)
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self::from_durations(files, &durations))
     }
 
@@ -91,6 +82,55 @@ pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
         .filter_map(|l| l.strip_prefix("TAG:")?.split_once('='))
         .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
         .collect())
+}
+
+/// `probe` on each file, up to eight files at a time; the results in the files' order.
+pub fn probe_each<P: AsRef<Path> + Sync, T: Send>(
+    files: &[P],
+    probe: impl Fn(&Path) -> T + Sync,
+) -> Vec<T> {
+    let per_thread = files.len().div_ceil(8).max(1);
+    let probe = &probe;
+    std::thread::scope(|s| {
+        let probes: Vec<_> = files
+            .chunks(per_thread)
+            .map(|c| s.spawn(move || c.iter().map(|f| probe(f.as_ref())).collect::<Vec<_>>()))
+            .collect();
+        probes
+            .into_iter()
+            .flat_map(|p| p.join().expect("a probe thread only runs ffprobe"))
+            .collect()
+    })
+}
+
+/// The file's embedded chapters (M4B, some MP3s) in order: start in ms and title, `""` for
+/// an untitled one. Empty for a file without chapters.
+pub fn probe_chapters(path: &Path) -> Result<Vec<(u64, String)>> {
+    Ok(ffprobe(
+        path,
+        "chapter=start_time:chapter_tags=title",
+        "compact=p=0:nk=1",
+    )?
+    .lines()
+    .filter_map(|l| {
+        let (start, title) = l.split_once('|').unwrap_or((l, ""));
+        let secs: f64 = start.trim().parse().ok()?;
+        // The compact format escapes `\` and `|` with a backslash, and line breaks as `\n`
+        // and the like: a space in a title.
+        let mut chars = title.trim().chars();
+        let mut name = String::new();
+        while let Some(c) = chars.next() {
+            name.push(match c {
+                '\\' => match chars.next() {
+                    Some('n' | 'r' | 't' | 'b' | 'f') => ' ',
+                    e => e.unwrap_or(c),
+                },
+                c => c,
+            });
+        }
+        Some(((secs * 1000.0) as u64, name))
+    })
+    .collect())
 }
 
 fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
@@ -333,6 +373,48 @@ mod tests {
                 "L (36).mp3"
             ]
         );
+    }
+
+    #[test]
+    fn probes_embedded_chapters() {
+        let dir = std::env::temp_dir().join(format!("earmark-chapters-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (meta, path) = (dir.join("meta.txt"), dir.join("book.m4b"));
+        std::fs::write(
+            &meta,
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=100\ntitle=Opening\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=100\nEND=200\ntitle=Rats | mice\\\nand men\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=200\nEND=300\n",
+        )
+        .unwrap();
+        let ok = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=8000:cl=mono",
+            ])
+            .arg("-i")
+            .arg(&meta)
+            .args(["-map_metadata", "1", "-map_chapters", "1", "-t", "0.3"])
+            .args(["-f", "mp4"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        assert_eq!(
+            probe_chapters(&path).unwrap(),
+            [
+                (0, "Opening".into()),
+                (100, "Rats | mice and men".into()),
+                (200, String::new())
+            ]
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

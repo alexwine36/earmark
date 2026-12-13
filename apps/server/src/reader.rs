@@ -20,7 +20,7 @@ use axum::{
 use pipeline::AudioFile;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
-use types::{BlockKind, BlockMap, Position};
+use types::{AudioChapter, BlockKind, BlockMap, Position};
 
 use crate::{ApiError, Shared, db, hash_hex, internal, not_found, tagged};
 
@@ -182,7 +182,7 @@ pub async fn asset(
 /// The book's audio files with durations, probed on first need (before processing has
 /// planned the book, so it can be listened to while queued).
 pub async fn audio_files(s: &Shared, id: db::BookId) -> Result<Vec<AudioFile>, ApiError> {
-    let db::StoredAudio { files, paths } = db::audio(&s.db(), id)
+    let db::StoredAudio { files, paths, .. } = db::audio(&s.db(), id)
         .map_err(internal)?
         .ok_or_else(not_found)?;
     if let Some(files) = files {
@@ -197,6 +197,68 @@ pub async fn audio_files(s: &Shared, id: db::BookId) -> Result<Vec<AudioFile>, A
         .map_err(internal)?;
     db::save_audio(&s.db(), id, &files).map_err(internal)?;
     Ok(files)
+}
+
+/// The audiobook's chapters, probed on first need: each file's own, or the file itself.
+pub async fn audio_chapters(
+    s: &Shared,
+    id: db::BookId,
+    files: Vec<AudioFile>,
+) -> Result<Vec<AudioChapter>, ApiError> {
+    if let Some(chapters) = db::audio(&s.db(), id)
+        .map_err(internal)?
+        .and_then(|a| a.chapters)
+    {
+        return Ok(chapters);
+    }
+    let (chapters, all, files) = tokio::task::spawn_blocking(move || {
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        let probed = audio::probe_each(&paths, |p| audio::probe_chapters(p).ok());
+        let all = probed.iter().all(Option::is_some);
+        // A file ffprobe can't read counts as one chapter, for now.
+        let probed: Vec<_> = probed.into_iter().map(Option::unwrap_or_default).collect();
+        (chapters_of(&files, &probed), all, files)
+    })
+    .await
+    .map_err(internal)?;
+    // Kept only when every file was read: a failure (the volume away a moment) is retried.
+    if all {
+        db::save_audio_chapters(&s.db(), id, &files, &chapters).map_err(internal)?;
+    }
+    Ok(chapters)
+}
+
+/// The chapters of audio `files`, given each file's embedded ones (`probed`): a file with
+/// none is one chapter, named from its file name. One file without chapters gives none.
+fn chapters_of(files: &[AudioFile], probed: &[Vec<(u64, String)>]) -> Vec<AudioChapter> {
+    if files.len() == 1 && probed.iter().all(Vec::is_empty) {
+        return Vec::new();
+    }
+    let ms = |t: u64| u32::try_from(t).unwrap_or(u32::MAX);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (file, own) in files.iter().zip(probed) {
+        if own.is_empty() {
+            let stem = Path::new(&file.path).file_stem().unwrap_or_default();
+            out.push(AudioChapter {
+                title: stem.to_string_lossy().into_owned(),
+                start_ms: ms(at),
+            });
+        }
+        for (start, title) in own {
+            let title = if title.is_empty() {
+                format!("Chapter {}", out.len() + 1)
+            } else {
+                title.clone()
+            };
+            out.push(AudioChapter {
+                title,
+                start_ms: ms(at + start),
+            });
+        }
+        at += file.ms;
+    }
+    out
 }
 
 /// Audio file `n` of the book, with range requests, so the player can seek.
@@ -258,5 +320,40 @@ pub async fn save_position(
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_chapters_come_from_the_files_or_are_the_files() {
+        let file = |path: &str, ms| AudioFile {
+            path: path.into(),
+            ms,
+        };
+        let chapter = |title: &str, start_ms| AudioChapter {
+            title: title.into(),
+            start_ms,
+        };
+        // A single file: its own chapters, an untitled one numbered; none without any.
+        let one = [file("/a/Book.m4b", 9_000)];
+        let own = vec![(0, "Opening".into()), (4_000, String::new())];
+        assert_eq!(
+            chapters_of(&one, std::slice::from_ref(&own)),
+            [chapter("Opening", 0), chapter("Chapter 2", 4_000)]
+        );
+        assert_eq!(chapters_of(&one, &[Vec::new()]), []);
+        // Files in parts: a file without chapters is one, and later ones start after it.
+        let parts = [file("/a/01 Intro.mp3", 1_000), file("/a/02.m4b", 9_000)];
+        assert_eq!(
+            chapters_of(&parts, &[Vec::new(), own]),
+            [
+                chapter("01 Intro", 0),
+                chapter("Opening", 1_000),
+                chapter("Chapter 3", 5_000)
+            ]
+        );
     }
 }

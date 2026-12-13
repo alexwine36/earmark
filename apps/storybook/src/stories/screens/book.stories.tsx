@@ -83,6 +83,11 @@ async function expectPlayhead(ms: number) {
   });
 }
 
+const noCover = (b: MockBook): MockBook => ({
+  ...b,
+  detail: { ...b.detail, cover: null, tint: null },
+});
+
 const meta = {
   title: "Screens/Book",
   component: BookScreen,
@@ -188,6 +193,94 @@ export const PageFollowsTheme: Story = {
         pageColour(canvasElement, "dusk"),
       ),
     );
+  },
+};
+
+/**
+ * Opened from a chapter on the book page: at its start, not at the saved position, with the
+ * audio there too; then the link is spent, so a reload opens at the saved position.
+ */
+export const OpensAtChapter: Story = {
+  args: { block: mockBook.content[17]?.id, onOpened: fn() },
+  play: async ({ canvasElement, args }) => {
+    await expect(
+      await within(canvasElement).findByRole("heading", {
+        name: "III. The Wild Wood",
+        level: 2,
+      }),
+    ).toBeVisible();
+    await expectPlayhead(start(17));
+    await expect(args.onOpened).toHaveBeenCalledOnce();
+  },
+};
+
+/** A link's audio time is for Listen: in Read it doesn't start playing. */
+export const AudioTimeInRead: Story = {
+  args: { ms: 20_000 },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("article", { name: "Book text" });
+    await expectPlayhead(start(2));
+    await expect(audio().paused).toBe(true);
+  },
+};
+
+const saved = fn(async () => {});
+/**
+ * Both formats, but the text didn't load: the audio still plays, with a word on the ebook,
+ * and no position is saved over the reading one.
+ */
+export const TextFailedToLoad: Story = {
+  args: {
+    client: {
+      ...client(book({ index: 2 })),
+      getContent: () => Promise.reject(new Error("the server answered 500")),
+      savePosition: saved,
+    },
+  },
+  beforeEach: () => saved.mockClear(),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("The ebook couldn't be opened."),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    // Past the saver's 2 s debounce.
+    await new Promise((r) => setTimeout(r, 2500));
+    await expect(saved).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * An audiobook alone (the server has no text for it): the player, named by the audiobook's
+ * own chapters, opened at the chapter tapped on the book page, and without Read.
+ */
+export const AudiobookOnly: Story = {
+  args: {
+    mode: "listen",
+    ms: 20_000,
+    client: {
+      ...client({
+        ...noCover(mockBook),
+        detail: {
+          ...noCover(mockBook).detail,
+          status: "audiobookOnly",
+          audioMs: [60_000],
+          audioChapters: [
+            { title: "Opening", startMs: 0 },
+            { title: "The Meadow", startMs: 15_000 },
+          ],
+        },
+      }),
+      getContent: () => Promise.reject(new Error("the server answered 404")),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("The Meadow")).toBeInTheDocument();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    // Nothing to read: no Read switch.
+    await expect(canvas.queryByRole("button", { name: "Read" })).toBeNull();
+    await expectPlayhead(20_000);
   },
 };
 
@@ -373,11 +466,6 @@ export const ListenDark: Story = {
   args: { mode: "listen" },
   globals: { theme: "dark" },
 };
-
-const noCover = (b: MockBook): MockBook => ({
-  ...b,
-  detail: { ...b.detail, cover: null, tint: null },
-});
 
 /** No cover in the files: the generated cover, and the neutral tint. */
 export const ListenNoCover: Story = {

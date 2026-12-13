@@ -27,6 +27,7 @@ export const mockBooks: LibraryBook[] = [
     tint: { hue: 140, chroma: 0.08 },
     mode: "listen",
     openedAt: 2,
+    place: { chapter: "I. The River Bank", chapterLeftMs: 720_000 },
   },
   {
     id: "middlemarch",
@@ -201,6 +202,7 @@ function buildBook(): MockBook {
       round: 3,
       jobs: { queued: 0, leased: 0, done: 40, failed: 0 },
       audioMs: [t + 5000],
+      audioChapters: [],
     },
     content,
     map: { blocks, anchors },

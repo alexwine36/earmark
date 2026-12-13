@@ -33,8 +33,11 @@ export const Compact: Story = {
     const cont = within(
       await canvas.findByRole("region", { name: "Continue" }),
     );
-    // The book opened last, not the first in the list.
+    // The book opened last, not the first in the list, and where it is in words.
     await expect(cont.getByText("The Wind in the Willows")).toBeInTheDocument();
+    await expect(
+      cont.getByText("I. The River Bank · about 12 min left in the chapter"),
+    ).toBeInTheDocument();
     await userEvent.click(cont.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("willows", "listen");
     await userEvent.click(canvas.getByRole("button", { name: /^Middlemarch/ }));
@@ -53,7 +56,7 @@ export const Compact: Story = {
 /** Two per row, with the 5 px progress bar. */
 export const Large: Story = { beforeEach: sized("large") };
 
-/** Rows with a status line. */
+/** Rows with a status line, and the progress bar on an opened book's cover. */
 export const List: Story = {
   beforeEach: sized("list"),
   play: async ({ canvasElement }) => {
@@ -61,9 +64,37 @@ export const List: Story = {
     await expect(
       await canvas.findByText("Readable · sync 41%"),
     ).toBeInTheDocument();
+    const library = canvas.getByRole("list", { name: "Library" });
+    // The reader's word for an unsure match, not the server's "Imported".
+    await expect(within(library).getByText("Needs review")).toBeInTheDocument();
+    await expect(canvas.queryByText(/Imported/)).toBeNull();
+    // The Wind in the Willows, 6% in.
     await expect(
-      canvas.getByText("Imported · Needs review"),
+      library.querySelector('[style*="width: 6%"]'),
     ).toBeInTheDocument();
+  },
+};
+
+/**
+ * Continue on an audiobook: Listen, and a quiet "No ebook" where Read would be. A position
+ * saved before places were says the author and the percentage instead.
+ */
+export const ContinueOneFormat: Story = {
+  args: {
+    client: mockClient(
+      mockBooks.map((b) =>
+        b.id === "persuasion" ? { ...b, openedAt: 9, place: null } : b,
+      ),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const cont = within(
+      await within(canvasElement).findByRole("region", { name: "Continue" }),
+    );
+    await expect(cont.getByText("Jane Austen · 100%")).toBeInTheDocument();
+    await expect(cont.getByText("No ebook")).toBeInTheDocument();
+    await expect(cont.queryByRole("button", { name: "Read" })).toBeNull();
+    await expect(cont.getByRole("button", { name: "Listen" })).toBeEnabled();
   },
 };
 

@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import type { LibraryBook } from "./client";
-import { continueBook, coverProgress, shelf } from "./library-state";
+import {
+  continueBook,
+  coverProgress,
+  shelf,
+  shortPaths,
+} from "./library-state";
 
 const book = (id: string, b: Partial<LibraryBook> = {}): LibraryBook => ({
   id,
@@ -53,4 +58,55 @@ test("filters by format, reading and review; Recent puts opened books first", ()
     "b-audio",
     "d-review",
   ]);
+});
+
+test("Author sorts by surname, then by title", () => {
+  const books = [
+    book("Leonardo", { author: "Walter Isaacson" }),
+    book("Unruly", { author: "David Mitchell" }),
+    book("Mythos", { author: "Stephen Fry" }),
+    book("Etymologicon", { author: "Mark Forsyth" }),
+    book("Eloquence", { author: "Mark Forsyth" }),
+  ];
+  expect(shelf(books, "", "author").map((b) => b.id)).toEqual([
+    "Eloquence",
+    "Etymologicon",
+    "Mythos",
+    "Leonardo",
+    "Unruly",
+  ]);
+});
+
+test("Author sorts by the first author's surname, not a Jr. or a second author", () => {
+  const books = [
+    book("Carrie", { author: "Stephen King Jr." }),
+    book("The Trial", { author: "Franz Kafka" }),
+    book("Good Omens", { author: "Terry Pratchett & Neil Gaiman" }),
+    book("Tales", { author: "Stephen Fry, David Mitchell" }),
+    book("Avengers", { author: "Marvel, Inc." }),
+  ];
+  expect(shelf(books, "", "author").map((b) => b.id)).toEqual([
+    "Tales",
+    "The Trial",
+    "Carrie",
+    "Avengers",
+    "Good Omens",
+  ]);
+});
+
+test("review paths start at the folder the copies share", () => {
+  expect(
+    shortPaths([
+      "/Volumes/data/books/ebooks/Mark Forsyth/Eloquence.epub",
+      "/Volumes/data/books/audiobooks/Mark Forsyth/Eloquence",
+    ]),
+  ).toEqual([
+    "ebooks/Mark Forsyth/Eloquence.epub",
+    "audiobooks/Mark Forsyth/Eloquence",
+  ]);
+  expect(shortPaths(["/b/Emma.epub", "/b/Emma (1).epub"])).toEqual([
+    "Emma.epub",
+    "Emma (1).epub",
+  ]);
+  expect(shortPaths([])).toEqual([]);
 });

@@ -8,6 +8,7 @@ import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { tintStyle, useAppearance, useTint } from "./appearance";
+import { placeWords } from "./chapters";
 import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
 import {
   continueBook,
@@ -132,12 +133,9 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
               title={book.title}
               author={book.author}
               cover={cover(client, book, "grid")}
+              progress={coverProgress(book)}
               onOpen={() => onBook(book.id)}
-              status={
-                <BookStatus book={book}>
-                  {book.match.state === "needsReview" && " · Needs review"}
-                </BookStatus>
-              }
+              status={<BookStatus book={book} />}
             />
           ))}
         </ul>
@@ -215,12 +213,13 @@ function Frame({
 }) {
   const tint = useTint(book?.tint);
   return (
-    <main className="@container mx-auto max-w-5xl pb-8">
+    <main className="@container pb-8">
+      {/* The tint runs the full width; what's on it keeps to the library's. */}
       <header
         className={cn(book && "tint bg-tint text-tint-foreground")}
         style={book && tint}
       >
-        <div className="flex items-center justify-between py-2 pr-3 pl-5">
+        <div className="mx-auto flex max-w-5xl items-center justify-between py-2 pr-3 pl-5">
           <h1 className="text-lg font-semibold">Library</h1>
           <Button
             variant="ghost"
@@ -233,7 +232,7 @@ function Frame({
         </div>
         {book && <Continue client={client} book={book} onOpen={onOpen} />}
       </header>
-      <div className="px-5 pt-4">{children}</div>
+      <div className="mx-auto max-w-5xl px-5 pt-4">{children}</div>
     </main>
   );
 }
@@ -249,7 +248,10 @@ function Continue({
 }) {
   const f = formats(book);
   return (
-    <section aria-label="Continue" className="flex gap-4 px-5 pt-1 pb-5">
+    <section
+      aria-label="Continue"
+      className="mx-auto flex max-w-5xl gap-4 px-5 pt-1 pb-5"
+    >
       <BookCover
         title={book.title}
         author={book.author}
@@ -266,7 +268,9 @@ function Continue({
           {book.title}
         </h2>
         <div className="truncate text-sm text-tint-muted-foreground">
-          {book.author} · {book.progress}%
+          {book.place
+            ? placeWords(book.place)
+            : `${book.author} · ${book.progress}%`}
         </div>
         <ReadListen
           className="mt-auto pt-3"
@@ -278,7 +282,10 @@ function Continue({
   );
 }
 
-/** The two equal buttons, on a tinted header; one without a handler is disabled. */
+/**
+ * The two equal buttons, on a tinted header. A format the book doesn't have is a quiet
+ * line in its place ("the missing format is a quiet detail", ux.md).
+ */
 export function ReadListen({
   read,
   listen,
@@ -288,21 +295,33 @@ export function ReadListen({
   listen?: () => void;
   className?: string;
 }) {
+  const missing = (text: string) => (
+    <p className="self-center text-center text-sm text-tint-muted-foreground">
+      {text}
+    </p>
+  );
   return (
-    <div className={cn("grid grid-cols-2 gap-2", className)}>
-      <Button variant="secondary" size="lg" disabled={!read} onClick={read}>
-        <BookOpen />
-        Read
-      </Button>
-      <Button
-        size="lg"
-        disabled={!listen}
-        onClick={listen}
-        className="bg-tint-button text-tint-button-foreground hover:bg-tint-button/90"
-      >
-        <Headphones />
-        Listen
-      </Button>
+    <div className={cn("grid max-w-md grid-cols-2 gap-2", className)}>
+      {read ? (
+        <Button variant="secondary" size="lg" onClick={read}>
+          <BookOpen />
+          Read
+        </Button>
+      ) : (
+        missing("No ebook")
+      )}
+      {listen ? (
+        <Button
+          size="lg"
+          onClick={listen}
+          className="bg-tint-button text-tint-button-foreground hover:bg-tint-button/90"
+        >
+          <Headphones />
+          Listen
+        </Button>
+      ) : (
+        missing("No audiobook")
+      )}
     </div>
   );
 }
@@ -331,22 +350,25 @@ function Formats({ book }: { book: LibraryBook }) {
   );
 }
 
-/** A book's one status line (ux.md), e.g. "Readable · sync 41%"; `children` add to it. */
+/** A book's one status line (ux.md), e.g. "Readable · sync 41%", or "Needs review". */
 export function BookStatus({
   book,
   className,
-  children,
 }: {
   book: LibraryBook;
   className?: string;
-  children?: ReactNode;
 }) {
+  if (book.match.state === "needsReview")
+    return (
+      <StatusLine dot="bg-warning" className={className}>
+        Needs review
+      </StatusLine>
+    );
   const status = statusLine[book.status];
   return (
     <StatusLine dot={status.dot} className={className}>
       {status.text}
       {book.status === "processing" && ` ${book.sync}%`}
-      {children}
     </StatusLine>
   );
 }

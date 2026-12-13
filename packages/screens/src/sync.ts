@@ -140,20 +140,20 @@ export function readLanding(
   };
 }
 
-/** [start, end) in ms of the chapter (spine item) holding block `i`. */
+/** [start, end) in ms of the chapter holding block `i`; `keys`: each block's chapter, rising. */
 export function chapterSpan(
-  spines: number[],
+  keys: number[],
   map: BlockMap,
   i: number,
   totalMs: number,
 ): [number, number] {
-  const spine = spines[i];
+  const key = keys[i];
   let start: number | undefined;
-  for (const [j, s] of spines.entries()) {
+  for (const [j, s] of keys.entries()) {
     const t = map.blocks[j]?.startMs;
     if (t == null) continue;
-    if (s === spine) start ??= t;
-    if (spine !== undefined && s > spine) return [start ?? 0, t];
+    if (s === key) start ??= t;
+    if (key !== undefined && s > key) return [start ?? 0, t];
   }
   return [start ?? 0, totalMs];
 }

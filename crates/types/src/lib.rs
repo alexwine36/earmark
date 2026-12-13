@@ -122,6 +122,29 @@ pub struct LibraryBook {
     /// `null` before it's first opened.
     #[specta(type = Option<f64>)]
     pub opened_at: Option<i64>,
+    /// Where the position is, as the client saved it; `null` before it's opened, or for a
+    /// position saved before places were.
+    pub place: Option<Place>,
+}
+
+/// Where a position is in its book, worked out by the client when it saves the position
+/// (the naming rule for chapters is the client's), so the library can say it in words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// The chapter's name; `null` outside a named chapter.
+    pub chapter: Option<String>,
+    /// Audio time left in the chapter, ms at 1×; `null` when it isn't timed.
+    pub chapter_left_ms: Option<u32>,
+}
+
+/// A chapter of the audiobook: one the files carry, or a file without any.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioChapter {
+    pub title: String,
+    /// Where it starts in the whole audiobook, ms.
+    pub start_ms: u32,
 }
 
 /// A colour in OKLCH without its lightness, which the theme sets.
@@ -197,6 +220,9 @@ pub struct BookDetail {
     /// Duration of each audio file in play order, in ms; `/api/books/{id}/audio/{n}`
     /// serves file `n`. Empty until processing has probed the audio.
     pub audio_ms: Vec<u32>,
+    /// The audiobook's chapters in play order; empty without audio, or with a single file
+    /// that has none.
+    pub audio_chapters: Vec<AudioChapter>,
 }
 
 /// One block of the book's text, in reading order, as the reader renders it.
@@ -257,6 +283,7 @@ pub enum Mode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Position {
+    /// The block it's at; `""` for a book without text (an audiobook alone).
     pub block_id: String,
     /// Audio time of the position in ms: the playhead, or the block's start when reading.
     pub ms: u32,
@@ -264,6 +291,9 @@ pub struct Position {
     /// Unix ms, set by the client; an older position never replaces a newer one.
     #[specta(type = f64)]
     pub updated_at: i64,
+    /// Where this is, for the library; optional for clients from before places.
+    #[serde(default)]
+    pub place: Option<Place>,
 }
 
 /// A book's chunk jobs by state.
@@ -327,10 +357,11 @@ mod tests {
             }),
             mode: Some(Mode::Listen),
             opened_at: Some(7),
+            place: None,
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7}"#
+            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null}"#
         );
     }
 }

@@ -6,25 +6,20 @@ import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
-import { chapters, positionWords, syncedThrough } from "./chapters";
-import type {
-  BlockMap,
-  BookDetail,
-  ContentBlock,
-  DataClient,
-  LibraryBook,
-  Position,
-} from "./client";
-import { cover } from "./client";
+import {
+  audioChapterAt,
+  chapters,
+  placeOf,
+  placeWords,
+  syncedThrough,
+} from "./chapters";
+import type { DataClient, LibraryBook, LoadedBook } from "./client";
+import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
-import { coverProgress, formats } from "./library-state";
+import { coverProgress, formats, shortPaths } from "./library-state";
 
-type Loaded = {
-  book: BookDetail;
-  blocks: ContentBlock[];
-  map: BlockMap | null;
-  position: Position | null;
-};
+/** Where to open the book instead of the saved position: a chapter's start. */
+export type OpenAt = { block?: string; ms?: number };
 
 /** The book page (docs/ux.md): cover and title, Read / Listen, review, sync map, chapters. */
 export function BookPage({
@@ -36,13 +31,13 @@ export function BookPage({
 }: {
   client: DataClient;
   bookId: string;
-  /** Opens the reader (`read`) or the player (`listen`). */
-  onOpen: (mode: Mode) => void;
+  /** Opens the reader (`read`) or the player (`listen`), at the position or at `at`. */
+  onOpen: (mode: Mode, at?: OpenAt) => void;
   /** Shows another book's page: where this book's files went after a review. */
   onBook: (id: string) => void;
   onBack: () => void;
 }) {
-  const [data, setData] = useState<Loaded>();
+  const [data, setData] = useState<LoadedBook>();
   const [error, setError] = useState<string>();
   // The book on show, none once unmounted: a load lands only on the book it's for.
   const shown = useRef<string | null>(bookId);
@@ -57,19 +52,9 @@ export function BookPage({
   const load = useCallback(async () => {
     const live = () => shown.current === bookId;
     try {
-      const [book, position] = await Promise.all([
-        client.getBook(bookId),
-        client.getPosition(bookId),
-      ]);
-      // An audiobook alone has no text. An unreadable EPUB (DRM, damaged) leaves the rest
-      // of the page usable: listening, review.
-      const text = formats(book).ebook;
-      const [blocks, map] = await Promise.all([
-        text ? client.getContent(bookId).catch(() => []) : [],
-        text ? client.getMap(bookId).catch(() => null) : null,
-      ]);
+      const loaded = await loadBook(client, bookId);
       if (!live()) return;
-      setData({ book, blocks, map, position });
+      setData(loaded);
       setError(undefined);
     } catch (e) {
       if (live()) setError(String(e));
@@ -136,7 +121,26 @@ export function BookPage({
   const f = formats(book);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const list = chapters(blocks, map);
-  const here = position && blocks[startIndex(blocks, position)]?.spine;
+  const at = startIndex(blocks, position?.blockId);
+  const audio = book.audioChapters;
+  // The chapters to list: the text's, or an audiobook alone's own.
+  const rows = blocks.length
+    ? list.map((c) => ({
+        title: c.title,
+        state: c.state,
+        open: () => onOpen("read", { block: blocks[c.first]?.id }),
+      }))
+    : audio.map((c) => ({
+        title: c.title,
+        state: undefined,
+        open: () => onOpen("listen", { ms: c.startMs }),
+      }));
+  // The row of the saved position (by index: two audio chapters can share a start).
+  const here = !position
+    ? -1
+    : blocks.length
+      ? list.findIndex((c) => c.first <= at && at <= c.last)
+      : audioChapterAt(audio, position.ms);
 
   return (
     <main className="tint @container mx-auto max-w-3xl pb-10" style={tint}>
@@ -173,7 +177,11 @@ export function BookPage({
         )}
         <section aria-label="Read or listen">
           <p className="mb-2 text-sm text-muted-foreground">
-            {positionWords(blocks, map, position, totalMs)}
+            {position
+              ? placeWords(
+                  placeOf(blocks, map, audio, at, position.ms, totalMs),
+                )
+              : "Not started"}
           </p>
           <ReadListen
             read={f.ebook ? () => onOpen("read") : undefined}
@@ -205,23 +213,20 @@ export function BookPage({
           </section>
         )}
 
-        {list.length > 0 && (
-          // shortcut: chapters don't open the reader there yet; needs a start block on BookScreen.
+        {rows.length > 0 && (
           <section aria-labelledby="chapters">
             <h2 id="chapters" className="mb-1 text-sm font-semibold">
               Chapters
             </h2>
             <ol>
-              {list.map((c) => {
-                const current = c.spine === here;
-                return (
-                  <li
-                    key={c.spine}
-                    aria-current={current || undefined}
-                    className={cn(
-                      "flex items-center gap-3 border-b py-2.5 text-sm",
-                      current && "font-semibold text-primary",
-                    )}
+              {rows.map((c, k) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
+                <li key={k} className="border-b">
+                  <button
+                    type="button"
+                    onClick={c.open}
+                    aria-current={k === here || undefined}
+                    className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors duration-150 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold aria-[current]:text-primary"
                   >
                     <span className="flex-1">{c.title}</span>
                     {c.state && (
@@ -232,9 +237,9 @@ export function BookPage({
                         )}
                       />
                     )}
-                  </li>
-                );
-              })}
+                  </button>
+                </li>
+              ))}
             </ol>
           </section>
         )}
@@ -279,6 +284,7 @@ function ReviewPanel({
   const [busy, setBusy] = useState(false);
   const { sources, reasons } = book.match;
   const inUse = sources.filter((s) => s.inUse);
+  const paths = shortPaths(sources.map((s) => s.key));
   const f = formats(book);
 
   const act = (action: ReviewAction, extra?: ReviewExtra) => {
@@ -307,7 +313,7 @@ function ReviewPanel({
         </ul>
       )}
       <ul className="mt-3 space-y-2">
-        {sources.map((s) => {
+        {sources.map((s, n) => {
           const Icon = s.format === "ebook" ? BookOpen : Headphones;
           return (
             <li key={s.key} className="rounded-md bg-background/70 p-3 text-sm">
@@ -317,8 +323,11 @@ function ReviewPanel({
                   <div className="font-medium">
                     {s.title} · {s.author}
                   </div>
-                  <div className="break-all text-xs text-muted-foreground">
-                    {s.key}
+                  <div
+                    title={s.key}
+                    className="break-all text-xs text-muted-foreground"
+                  >
+                    {paths[n]}
                   </div>
                   {!s.inUse && (
                     <div className="text-xs text-muted-foreground">
