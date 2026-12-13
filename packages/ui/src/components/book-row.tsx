@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BookCover } from "./book-cover";
 
 /** A library row: cover thumbnail, title and author, and a status line (docs/ux.md). */
 export function BookRow({
@@ -10,7 +11,7 @@ export function BookRow({
 }: {
   title: string;
   author: string;
-  /** The cover image's URL; without one, the title stands in. */
+  /** The cover image's URL; without one, the generated cover. */
   cover?: string;
   status: ReactNode;
   onOpen?: () => void;
@@ -23,21 +24,7 @@ export function BookRow({
         disabled={!onOpen}
         className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left transition-colors duration-150 hover:bg-muted disabled:hover:bg-transparent"
       >
-        {cover ? (
-          <img
-            src={cover}
-            alt=""
-            loading="lazy"
-            className="aspect-[2/3] w-12 shrink-0 rounded-[3px] bg-muted object-contain"
-          />
-        ) : (
-          <div
-            aria-hidden
-            className="flex aspect-[2/3] w-12 shrink-0 items-center rounded-[3px] bg-muted p-1 font-reading text-[7px] leading-tight"
-          >
-            {title}
-          </div>
-        )}
+        <BookCover title={title} author={author} src={cover} className="w-12" />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{title}</div>
           <div className="truncate text-sm text-muted-foreground">{author}</div>
