@@ -594,7 +594,8 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(text_pct, Some(100 / (blocks.len() - 1)));
+        // Through the end of block 1: the text was parsed when the client loaded it.
+        assert_eq!(text_pct, Some(200 / blocks.len()));
         std::fs::remove_dir_all(dir).ok();
     }
 

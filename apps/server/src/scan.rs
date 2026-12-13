@@ -251,13 +251,14 @@ async fn review(
         decisions.extend(new);
         db::save_decisions(&mut s.db(), &decisions).map_err(internal)?;
         rematch(&s, items.as_deref()).map_err(internal)?;
-        drop(items);
-        // A pairing or split can change where a book's cover comes from. In the background:
-        // the scan may be rendering the whole library.
+        // Before the lock goes, so no scan rematches in between.
         let now = match stays {
             Some(k) => db::book_with_key(&s.db(), &k).map_err(internal)?,
             None => None,
         };
+        drop(items);
+        // A pairing or split can change where a book's cover comes from. In the background:
+        // the scan may be rendering the whole library.
         std::thread::spawn(move || covers::update(&s));
         Ok(Json(now.unwrap_or(id).to_string()))
     })

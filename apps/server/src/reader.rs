@@ -235,19 +235,26 @@ pub async fn position(
         .ok_or_else(not_found)
 }
 
+/// How far through the text block `block_id` ends, 0–100: the library's progress for a book
+/// without audio to time it. Only from text already parsed (the reader loaded it): a save
+/// never parses an EPUB or waits on a parse. `None` leaves the stored value as it was.
+fn text_pct(s: &Shared, id: db::BookId, block_id: &str) -> Option<u8> {
+    let cache = s.content.try_lock().ok()?;
+    let c = cache.as_ref()?;
+    if db::epub(&s.db(), id).ok()?? != c.epub {
+        return None;
+    }
+    let i = *c.order.get(block_id)?;
+    u8::try_from((i + 1) * 100 / c.order.len()).ok()
+}
+
 pub async fn save_position(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(p): Json<Position>,
 ) -> Result<StatusCode, ApiError> {
-    // How far through the text, for the library's progress when there's no audio to time
-    // it. A book without a readable EPUB just has none.
-    let text_pct = content_of(&s, id).await.ok().and_then(|c| {
-        let i = *c.order.get(&p.block_id)?;
-        let last = c.order.len().saturating_sub(1).max(1);
-        u8::try_from(i * 100 / last).ok()
-    });
-    if db::save_position(&s.db(), id, &p, text_pct).map_err(internal)? {
+    let pct = text_pct(&s, id, &p.block_id);
+    if db::save_position(&s.db(), id, &p, pct).map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())

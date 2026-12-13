@@ -290,7 +290,7 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                  WHERE book_id = ?1
                  ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
                    ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
-                   text_pct = excluded.text_pct
+                   text_pct = coalesce(excluded.text_pct, positions.text_pct)
                  WHERE excluded.updated_at > positions.updated_at",
             )?
             .execute([id, into])?;
@@ -718,8 +718,8 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
     .optional()
 }
 
-/// Stores the position, with how far through the text it is (`text_pct`, 0–100, if known),
-/// unless a newer one is stored; false if there's no such book.
+/// Stores the position, with how far through the text it is (`text_pct`, 0–100; `None` keeps
+/// the stored one), unless a newer one is stored; false if there's no such book.
 pub fn save_position(
     conn: &Connection,
     id: BookId,
@@ -736,7 +736,7 @@ pub fn save_position(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
                ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
-               text_pct = excluded.text_pct
+               text_pct = coalesce(excluded.text_pct, positions.text_pct)
              WHERE excluded.updated_at >= positions.updated_at",
             params![
                 id,
@@ -1223,8 +1223,9 @@ mod tests {
             updated_at,
         };
         save_position(&conn, e, &at("b1", Mode::Read, 1), None).unwrap();
-        // Listened to later: the audiobook's position is the one to keep.
-        save_position(&conn, a, &at("b9", Mode::Listen, 2), None).unwrap();
+        // Listened to later: the audiobook's position is the one to keep, with how far
+        // through the text it is.
+        save_position(&conn, a, &at("b9", Mode::Listen, 2), Some(30)).unwrap();
         replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
         let id = id_of(&conn, "/p.m4b");
         assert_eq!(library(&conn).unwrap().len(), 1);
@@ -1232,6 +1233,8 @@ mod tests {
             position(&conn, id).unwrap(),
             Some(Some(at("b9", Mode::Listen, 2)))
         );
+        // No audio probed yet: progress is the carried text position.
+        assert_eq!(library(&conn).unwrap()[0].progress, 30);
     }
 
     #[test]
@@ -1251,8 +1254,14 @@ mod tests {
             mode: Mode::Listen,
             updated_at: 42,
         };
-        // An ebook alone: progress is how far through the text, with no audio to time it.
+        // An ebook alone: progress is how far through the text, with no audio to time it. A
+        // later save that doesn't know (the text wasn't parsed) keeps it.
         save_position(&conn, id_of(&conn, "/b.epub"), &p, Some(40)).unwrap();
+        let later = Position {
+            updated_at: 43,
+            ..p.clone()
+        };
+        save_position(&conn, id_of(&conn, "/b.epub"), &later, None).unwrap();
         let opened: Vec<_> = library(&conn)
             .unwrap()
             .into_iter()
@@ -1262,7 +1271,7 @@ mod tests {
             opened,
             [
                 ("A".into(), None, None, 0),
-                ("B".into(), Some(Mode::Listen), Some(42), 40)
+                ("B".into(), Some(Mode::Listen), Some(43), 40)
             ]
         );
     }
