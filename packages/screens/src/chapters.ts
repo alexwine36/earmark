@@ -6,7 +6,7 @@ import type { BlockMap, ContentBlock, Position } from "./client";
 import { minutes } from "./player";
 import { chapterSpan } from "./sync";
 
-export type Chapter = {
+type Chapter = {
   spine: number;
   title: string;
   /** Its blocks' most common sync state; none without a map. */

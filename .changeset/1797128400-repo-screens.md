@@ -7,6 +7,8 @@ server:
   type: feat
 "@repo/screens":
   type: feat
+"@repo/ui":
+  type: feat
 web:
   type: feat
 earmark:
