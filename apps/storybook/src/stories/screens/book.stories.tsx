@@ -4,7 +4,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
 } from "@repo/screens/book";
-import type { Position } from "@repo/screens/client";
+import type { ContentBlock, Position } from "@repo/screens/client";
 import {
   type MockBook,
   mockAudio,
@@ -550,6 +550,43 @@ export const ReadingKeepsListeningTime: Story = {
       ms: 123_456,
       mode: "read",
     });
+  },
+};
+
+// The book ends with short paragraphs, so its last page holds several.
+const endings: ContentBlock[] = Array.from({ length: 8 }, (_, k) => ({
+  id: `end-${k}`,
+  spine: mockBook.content.at(-1)?.spine ?? 0,
+  kind: "paragraph",
+  text: "And the river ran on.",
+}));
+
+/** On the book's last page, the saved position is its last block, so the book counts as finished. */
+export const LastPageFinishes: Story = {
+  args: (() => {
+    const savePosition = fn(async () => {});
+    const b = { ...book({ index: 17 }), map: null };
+    return {
+      client: {
+        ...client({ ...b, content: [...b.content, ...endings] }),
+        savePosition,
+      },
+    };
+  })(),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    let n = await laidOut(canvasElement);
+    for (;;) {
+      await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+      const next = pageNumber(canvasElement);
+      if (next === n) break;
+      n = next;
+    }
+    const save = args.client.savePosition as ReturnType<typeof fn>;
+    await waitFor(
+      () => expect(save.mock.lastCall?.[1]).toMatchObject({ blockId: "end-7" }),
+      { timeout: 5000 },
+    );
   },
 };
 

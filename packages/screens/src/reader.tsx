@@ -136,6 +136,27 @@ export function Reader(p: ReaderProps) {
     return undefined;
   }, []);
 
+  /**
+   * The position to report for block `i` at the reading line: the book's last block once
+   * its end is on screen, so finishing the book counts as finished.
+   */
+  const reported = useCallback(
+    (i: number) => {
+      const el = outer.current;
+      const end = blocks.length - 1;
+      const rects = el?.querySelector(`[data-i="${end}"]`)?.getClientRects();
+      const box = rects?.[rects.length - 1];
+      if (!el || !box) return i;
+      const o = el.getBoundingClientRect();
+      const shown =
+        box.left >= o.left - 1 &&
+        box.right <= o.right + 1 &&
+        box.bottom <= o.bottom + 1;
+      return shown ? end : i;
+    },
+    [blocks],
+  );
+
   const showPage = useCallback(
     (n: number) => {
       const el = outer.current;
@@ -205,7 +226,7 @@ export function Reader(p: ReaderProps) {
       edge.current = null;
       const i = lineBlock() ?? first;
       anchor.current = i;
-      onIndex(i);
+      onIndex(reported(i));
       return;
     }
     reveal(anchor.current);
@@ -223,6 +244,7 @@ export function Reader(p: ReaderProps) {
     showPage,
     lineBlock,
     onIndex,
+    reported,
   ]);
 
   const settle = useCallback(() => {
@@ -232,8 +254,8 @@ export function Reader(p: ReaderProps) {
     const i = lineBlock();
     if (i === undefined) return;
     anchor.current = i;
-    onIndex(i);
-  }, [layout, lineBlock, onIndex]);
+    onIndex(reported(i));
+  }, [layout, lineBlock, onIndex, reported]);
 
   // Scrolling settles once a frame at most.
   const frame = useRef(0);
