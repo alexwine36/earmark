@@ -65,11 +65,13 @@ export function placeOf(
     };
   }
   const list = toc(blocks);
-  const end = map && chapterSpan(chapterKeys(blocks, list), map, i, totalMs)[1];
-  return {
-    chapter: tocAt(list, i)?.title ?? null,
-    chapterLeftMs: end == null ? null : Math.max(0, end - ms),
-  };
+  const chapter = tocAt(list, i)?.title ?? null;
+  // Outside a chapter (front matter), no time left: the line falls back to the percentage.
+  const end =
+    chapter && map
+      ? chapterSpan(chapterKeys(blocks, list), map, i, totalMs)[1]
+      : null;
+  return { chapter, chapterLeftMs: end == null ? null : Math.max(0, end - ms) };
 }
 
 /** A place in words: "I. The River Bank · about 12 min left in the chapter". */

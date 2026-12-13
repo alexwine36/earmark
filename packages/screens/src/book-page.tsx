@@ -5,7 +5,7 @@ import { cn } from "@repo/ui/lib/utils";
 import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tintStyle, useTint } from "./appearance";
-import { startIndex, tocAt } from "./book-state";
+import { startIndex } from "./book-state";
 import {
   audioChapterAt,
   chapters,
@@ -126,22 +126,21 @@ export function BookPage({
   // The chapters to list: the text's, or an audiobook alone's own.
   const rows = blocks.length
     ? list.map((c) => ({
-        key: c.first,
         title: c.title,
         state: c.state,
         open: () => onOpen("read", { block: blocks[c.first]?.id }),
       }))
     : audio.map((c) => ({
-        key: c.startMs,
         title: c.title,
         state: undefined,
         open: () => onOpen("listen", { ms: c.startMs }),
       }));
+  // The row of the saved position (by index: two audio chapters can share a start).
   const here = !position
-    ? undefined
+    ? -1
     : blocks.length
-      ? tocAt(list, at)?.first
-      : audio[audioChapterAt(audio, position.ms)]?.startMs;
+      ? list.findIndex((c) => c.first <= at && at <= c.last)
+      : audioChapterAt(audio, position.ms);
 
   return (
     <main className="tint @container mx-auto max-w-3xl pb-10" style={tint}>
@@ -220,12 +219,13 @@ export function BookPage({
               Chapters
             </h2>
             <ol>
-              {rows.map((c) => (
-                <li key={c.key} className="border-b">
+              {rows.map((c, k) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
+                <li key={k} className="border-b">
                   <button
                     type="button"
                     onClick={c.open}
-                    aria-current={c.key === here || undefined}
+                    aria-current={k === here || undefined}
                     className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors duration-150 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold aria-[current]:text-primary"
                   >
                     <span className="flex-1">{c.title}</span>

@@ -67,8 +67,17 @@ const byText = (k: "title" | "author") => (a: LibraryBook, b: LibraryBook) =>
   compare(a[k], b[k]);
 const byTitle = byText("title");
 const byAuthor = byText("author");
-/** An author's surname: the last word ("Forsyth, Mark" comes as "Mark Forsyth"). */
-const surname = (b: LibraryBook) => b.author.trim().split(/\s+/).at(-1) ?? "";
+const SUFFIX = /^(jr|sr|i{2,3}|iv)\.?$/i;
+/**
+ * The first author's surname: their last word, not a Jr. ("Forsyth, Mark" comes as "Mark
+ * Forsyth"; "Stephen Fry, David Mitchell" and "A & B" go by the first).
+ */
+function surname(b: LibraryBook) {
+  const first = b.author.split(/[,;&]/)[0] ?? "";
+  const words = first.trim().split(/\s+/);
+  while (words.length > 1 && SUFFIX.test(words.at(-1) ?? "")) words.pop();
+  return words.at(-1) ?? "";
+}
 
 export const SORTS = {
   recent: {

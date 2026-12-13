@@ -77,6 +77,23 @@ test("Author sorts by surname, then by title", () => {
   ]);
 });
 
+test("Author sorts by the first author's surname, not a Jr. or a second author", () => {
+  const books = [
+    book("Carrie", { author: "Stephen King Jr." }),
+    book("The Trial", { author: "Franz Kafka" }),
+    book("Good Omens", { author: "Terry Pratchett & Neil Gaiman" }),
+    book("Tales", { author: "Stephen Fry, David Mitchell" }),
+    book("Avengers", { author: "Marvel, Inc." }),
+  ];
+  expect(shelf(books, "", "author").map((b) => b.id)).toEqual([
+    "Tales",
+    "The Trial",
+    "Carrie",
+    "Avengers",
+    "Good Omens",
+  ]);
+});
+
 test("review paths start at the folder the copies share", () => {
   expect(
     shortPaths([

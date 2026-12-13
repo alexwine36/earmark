@@ -65,6 +65,39 @@ test("a book without headings numbers its items, past the cover", () => {
     "Chapter 1",
     "Chapter 2",
   ]);
+  // Untitled title and copyright pages before the Contents are front matter too.
+  expect(
+    toc(book("img", null, null, "Contents", null, null)).map((c) => c.first),
+  ).toEqual([5, 6]);
+});
+
+test("front matter is known by how its heading starts", () => {
+  const front = book(
+    "Copyright Page",
+    "Epigraph",
+    "Half Title",
+    "Title",
+    "Map",
+    "Cast of  Characters",
+    "One",
+    "Two",
+  );
+  expect(toc(front).map((c) => c.title)).toEqual(["One", "Two"]);
+});
+
+test("a few headings among untitled chapters don't swallow or drop them", () => {
+  const untitled = Array<null>(5).fill(null);
+  expect(toc(book("Prologue", ...untitled)).map((c) => c.title)).toEqual([
+    "Prologue",
+    "Chapter 1",
+    "Chapter 2",
+    "Chapter 3",
+    "Chapter 4",
+    "Chapter 5",
+  ]);
+  expect(toc(book(...untitled, "Acknowledgements")).at(-2)?.title).toBe(
+    "Chapter 5",
+  );
 });
 
 test("front matter that isn't synced doesn't stop the synced count", () => {
@@ -108,6 +141,11 @@ test("the place names the chapter, and times what's left of all of it", () => {
   expect(placeOf(plain, mapOf(plain), [], 1, 0, 0).chapter).toBe("Chapter 2");
   expect(placeOf(headed, null, [], 4, 0, 0)).toEqual({
     chapter: "Introduction",
+    chapterLeftMs: null,
+  });
+  // In the front matter: no chapter, so no time left in one ("less than a minute").
+  expect(placeOf(headed, m, [], 1, 60_000, 10 * 60_000)).toEqual({
+    chapter: null,
     chapterLeftMs: null,
   });
 });

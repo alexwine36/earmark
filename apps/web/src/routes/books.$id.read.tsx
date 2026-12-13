@@ -32,6 +32,8 @@ function Book() {
       mode={mode}
       block={block}
       ms={ms}
+      // Applied: off the URL, so a reload or Back opens at the saved position instead.
+      onOpened={() => navigate({ search: mode ? { mode } : {}, replace: true })}
       onBack={() => navigate({ to: "/books/$id", params: { id } })}
     />
   );

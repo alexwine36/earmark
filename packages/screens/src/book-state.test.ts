@@ -59,6 +59,8 @@ test("chapter, progress and place", () => {
   ]);
   expect(startIndex(blocks, saved.blockId)).toBe(2);
   expect(startIndex(blocks, undefined)).toBe(0);
+  // A chapter's block the book doesn't have (an old link): the saved one, not the first.
+  expect(startIndex(blocks, "gone", saved.blockId)).toBe(2);
 });
 
 test("book pages are estimated from the open chapter", () => {

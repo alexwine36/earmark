@@ -55,37 +55,49 @@ export function sentenceAt(text: string, through: number) {
   return found.trim();
 }
 
-/** A heading that marks front matter (or the author's note at the back), not a chapter. */
+/** A heading that marks front matter, before the first chapter: a word or two it starts with. */
 const FRONT =
-  /^(cover|title page|copyright|(table of )?contents|dedication|praise\b.*|also by\b.*|about the authors?)$/i;
+  /^(cover|half[- ]title|title|copyright|(table of )?contents|dedication|epigraph|praise|maps?|cast of characters|dramatis personae)\b/i;
+/** Or the matter at the back that isn't the book's: the author's note. */
+const BACK = /^(also by|about the authors?)\b/i;
+const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 
 /** A chapter of the book: its name and its first and last block index. */
 export type TocEntry = { title: string; first: number; last: number };
 
 /**
- * The book's chapters, named one way for the book page and the reader's Contents. A spine
- * item with a heading is a chapter, unless the heading names front matter. In a book with
- * headings, an untitled item continues the chapter before it (one before the first heading
- * is front matter); in a book with none, items are numbered, leaving out image-only ones
- * (a cover).
+ * The book's chapters, named one way for the book page and the reader's Contents. Front
+ * matter runs to its last heading before the first chapter's. After it, a spine item with a
+ * heading is a chapter (unless the heading names matter like the author's note). When most
+ * items have a heading, an untitled item continues the chapter before it; else headings
+ * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
+ * leaving out image-only ones.
  */
 export function toc(blocks: ContentBlock[]) {
   const items = [...spineRanges(blocks).values()].map(([first, last]) => {
     const own = blocks.slice(first, last + 1);
-    const title = own.find((b) => b.kind === "heading")?.text.trim();
+    const heading = own.find((b) => b.kind === "heading");
+    const title = heading?.text.replace(/\s+/g, " ").trim();
     return { first, last, title, images: own.every((b) => b.kind === "image") };
   });
-  // Headed by chapters: front matter's headings don't count.
-  const headed = items.some((it) => it.title && !FRONT.test(it.title));
+  const firstChapter = items.findIndex((it) => it.title && !matter(it.title));
+  const lead = firstChapter < 0 ? items : items.slice(0, firstChapter);
+  const frontEnd = lead.map((it) => !!it.title && FRONT.test(it.title));
+  const body = items.slice(frontEnd.lastIndexOf(true) + 1);
+  const text = body.filter(
+    (it) => !it.images && !(it.title && matter(it.title)),
+  );
+  const titled = text.filter((it) => it.title).length;
+  const headed = titled > 0 && titled * 2 >= text.length;
   const out: TocEntry[] = [];
-  for (const { first, last, title, images } of items) {
+  let n = 0;
+  for (const { first, last, title, images } of body) {
     const prev = out.at(-1);
     if (title) {
-      if (!FRONT.test(title)) out.push({ title, first, last });
+      if (!matter(title)) out.push({ title, first, last });
     } else if (headed) {
       if (prev?.last === first - 1) prev.last = last;
-    } else if (!images)
-      out.push({ title: `Chapter ${out.length + 1}`, first, last });
+    } else if (!images) out.push({ title: `Chapter ${++n}`, first, last });
   }
   return out;
 }
@@ -93,6 +105,10 @@ export function toc(blocks: ContentBlock[]) {
 /** The chapter holding block `i`, if it's in one. */
 export const tocAt = (list: TocEntry[], i: number) =>
   list.find((c) => c.first <= i && i <= c.last);
+
+/** The name of the chapter holding block `i`. */
+export const chapterTitle = (blocks: ContentBlock[], i: number) =>
+  tocAt(toc(blocks), i)?.title;
 
 /**
  * Per block, the first block of its chapter (`toc`), or of its spine item outside one: the
@@ -109,10 +125,6 @@ export function chapterKeys(blocks: ContentBlock[], list = toc(blocks)) {
   });
 }
 
-/** The name of the chapter holding block `i`. */
-export const chapterTitle = (blocks: ContentBlock[], i: number) =>
-  tocAt(toc(blocks), i)?.title;
-
 /** Each chapter's (spine item's) first and last block index. */
 export function spineRanges(blocks: ContentBlock[]) {
   const out = new Map<number, [number, number]>();
@@ -121,12 +133,16 @@ export function spineRanges(blocks: ContentBlock[]) {
   return out;
 }
 
-/** The block to open at: block `id` (the saved one), else the first. */
-export function startIndex(blocks: ContentBlock[], id: string | undefined) {
-  return Math.max(
-    0,
-    blocks.findIndex((b) => b.id === id),
-  );
+/** The block to open at: the first of `ids` the book has (a chapter's, the saved one), else 0. */
+export function startIndex(
+  blocks: ContentBlock[],
+  ...ids: (string | undefined)[]
+) {
+  for (const id of ids) {
+    const i = blocks.findIndex((b) => b.id === id);
+    if (i >= 0) return i;
+  }
+  return 0;
 }
 
 /**

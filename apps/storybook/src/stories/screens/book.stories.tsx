@@ -196,16 +196,46 @@ export const PageFollowsTheme: Story = {
   },
 };
 
-/** Opened from a chapter on the book page: at its start, not at the saved position. */
+/**
+ * Opened from a chapter on the book page: at its start, not at the saved position, with the
+ * audio there too; then the link is spent, so a reload opens at the saved position.
+ */
 export const OpensAtChapter: Story = {
-  args: { block: mockBook.content[17]?.id },
-  play: async ({ canvasElement }) => {
+  args: { block: mockBook.content[17]?.id, onOpened: fn() },
+  play: async ({ canvasElement, args }) => {
     await expect(
       await within(canvasElement).findByRole("heading", {
         name: "III. The Wild Wood",
         level: 2,
       }),
     ).toBeVisible();
+    await expectPlayhead(start(17));
+    await expect(args.onOpened).toHaveBeenCalledOnce();
+  },
+};
+
+/** A link's audio time is for Listen: in Read it doesn't start playing. */
+export const AudioTimeInRead: Story = {
+  args: { ms: 20_000 },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("article", { name: "Book text" });
+    await expectPlayhead(start(2));
+    await expect(audio().paused).toBe(true);
+  },
+};
+
+/** Both formats, but the text didn't load: an error, not the player saving a blockless place. */
+export const TextFailedToLoad: Story = {
+  args: {
+    client: {
+      ...client(book({ index: 2 })),
+      getContent: () => Promise.reject(new Error("the server answered 500")),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole("alert"),
+    ).toHaveTextContent("Couldn't open this book");
   },
 };
 

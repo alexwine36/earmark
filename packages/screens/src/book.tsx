@@ -32,6 +32,7 @@ import {
 } from "./book-state";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import { cover, type DataClient, type LoadedBook, loadBook } from "./client";
+import { formats } from "./library-state";
 import { leftMs, MiniPlayer, minutes, PlayerView, useSleep } from "./player";
 import { Reader, type Wash } from "./reader";
 import {
@@ -58,8 +59,10 @@ type BookScreenProps = {
   mode?: Mode;
   /** The block to open at instead: a chapter's start. */
   block?: string;
-  /** The audio time to open at instead: an audiobook chapter's start. */
+  /** The audio time to open at instead, in Listen: an audiobook chapter's start. */
   ms?: number;
+  /** Called once the book has opened at `block` or `ms`, which then mustn't be passed again. */
+  onOpened?: () => void;
   onBack: () => void;
 };
 
@@ -71,6 +74,7 @@ export function BookScreen({
   mode,
   block,
   ms,
+  onOpened,
   onBack,
 }: BookScreenProps) {
   const [data, setData] = useState<LoadedBook>();
@@ -81,7 +85,10 @@ export function BookScreen({
     loadBook(client, bookId).then(
       (d) => {
         if (!live) return;
-        if (d.blocks.length || d.book.audioMs.length) setData(d);
+        // A book with text that came back without any can't open: not even to listen, which
+        // would save a position without a block.
+        if (formats(d.book).ebook ? d.blocks.length : d.book.audioMs.length)
+          setData(d);
         else setError("the server couldn't read this book");
       },
       (e: unknown) => live && setError(String(e)),
@@ -115,6 +122,7 @@ export function BookScreen({
       initialMode={data.blocks.length ? (mode ?? "read") : "listen"}
       block={block}
       ms={ms}
+      onOpened={onOpened}
       onBack={onBack}
     />
   );
@@ -148,6 +156,7 @@ function Book({
   initialMode,
   block,
   ms,
+  onOpened,
   onBack,
 }: {
   client: DataClient;
@@ -157,6 +166,7 @@ function Book({
   initialMode: Mode;
   block?: string;
   ms?: number;
+  onOpened?: () => void;
   onBack: () => void;
 }) {
   const { book, blocks, map, position } = data;
@@ -177,9 +187,7 @@ function Book({
     [client, bookId],
   );
 
-  const [first] = useState(() =>
-    startIndex(blocks, block ?? position?.blockId),
-  );
+  const [first] = useState(() => startIndex(blocks, block, position?.blockId));
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
   // Why Listen can't start here, said in the notice row after a tap, until the page moves on.
@@ -206,13 +214,20 @@ function Book({
   // through the switch (lead-in, early start, bar); from a place listened to, it resumes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on open only
   useEffect(() => {
+    if (block !== undefined || ms !== undefined) onOpened?.();
     if (book.audioMs.length === 0) return;
     const start = map && listenStart(map, first);
-    if (ms !== undefined) player.seek(ms, true);
+    // A chapter opened in Read: the audio goes there too, if the map says where.
+    const chapterMs =
+      blocks[first]?.id === block && map ? timeOf(map, first) : undefined;
+    if (ms !== undefined && initialMode === "listen") player.seek(ms, true);
     else if (initialMode === "listen" && position?.mode !== "listen" && start)
       listenFrom(start);
     else
-      player.seek(position?.ms ?? timeOf(map, first), initialMode === "listen");
+      player.seek(
+        chapterMs ?? position?.ms ?? timeOf(map, first),
+        initialMode === "listen",
+      );
   }, []);
 
   // Follow-along: the page follows the narrator until the reader turns it by hand.
@@ -232,10 +247,13 @@ function Book({
     client,
     bookId,
     () => {
+      const b = blocks[at];
+      // Text, but no block there: nothing to save.
+      if (hasText && !b) return null;
       const ms = Math.round(savedMs(mode, map, at, player.ms, position));
       return {
         // No text, no block: "".
-        blockId: blocks[at]?.id ?? "",
+        blockId: b?.id ?? "",
         ms,
         mode,
         updatedAt: Date.now(),

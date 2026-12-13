@@ -25,7 +25,6 @@ import {
 import {
   blockAtPage,
   bookPages,
-  chapterTitle,
   charStarts,
   charsPerPage,
   PAGE_CHARS,
@@ -423,9 +422,9 @@ export function Reader(p: ReaderProps) {
   const { wash, narrator } = p;
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
-  const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
   const contentsList = useMemo(() => toc(blocks), [blocks]);
   const contentsHere = tocAt(contentsList, first);
+  const chapter = contentsHere?.title;
   // The narrator's page, where "Back to the narrator" goes: measured in this chapter.
   const backPage =
     p.onBackToNarrator && narrator !== undefined
