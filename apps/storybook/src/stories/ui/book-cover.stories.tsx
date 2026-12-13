@@ -1,6 +1,7 @@
 import { tintStyle } from "@repo/screens/appearance";
 import { BookCover } from "@repo/ui/components/book-cover";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 
 const meta = {
   title: "UI/BookCover",
@@ -35,7 +36,14 @@ export const Square: Story = {
 
 export const Small: Story = { args: { progress: 60, className: "w-12" } };
 
-/** Still loading: the skeleton pulse until the image arrives. */
-export const Loading: Story = {
-  args: { src: "data:image/gif;base64,never" },
+/** The image fails to load: the generated cover stands in. */
+export const Broken: Story = {
+  args: { src: "/no-such-cover.jpg" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("The Wind in the Willows"),
+    ).toBeInTheDocument();
+    await expect(canvasElement.querySelector("img")).toBeNull();
+  },
 };
