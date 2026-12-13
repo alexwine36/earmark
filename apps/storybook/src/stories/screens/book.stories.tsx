@@ -320,6 +320,36 @@ export const ListenNoCoverDark: Story = {
   globals: { theme: "dark" },
 };
 
+const longNow = (b: MockBook): MockBook => ({
+  ...b,
+  content: b.content.map((c, i) =>
+    i === 2
+      ? {
+          ...c,
+          text: Array(6)
+            .fill("the Mole bolted down the meadow and along the hedge")
+            .join(", and "),
+        }
+      : c,
+  ),
+});
+
+/** A long "now" sentence on a phone: all of it shows, and the transport stays on screen. */
+export const ListenLongSentence: Story = {
+  args: { mode: "listen", client: client(longNow(book({ index: 2 }))) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const now = await canvas.findByTitle("Read from here");
+    await expect(now.textContent).toMatch(/hedge$/);
+    // Not cut: the button shows its whole text (its box may scroll).
+    await expect(now.scrollHeight).toBeLessThanOrEqual(now.clientHeight);
+    const play = canvas.getByRole("button", { name: /^(Play|Pause)$/ });
+    await expect(play.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      window.innerHeight,
+    );
+  },
+};
+
 /** The sentence being read now opens the reader at it. */
 export const NowOpensReader: Story = {
   args: {
