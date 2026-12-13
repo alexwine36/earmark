@@ -13,7 +13,7 @@ const g = "guessed" as const;
 const u = "unresolved" as const;
 const sure: Match = { state: "confident", reasons: [], sources: [] };
 
-const mockBooks: LibraryBook[] = [
+export const mockBooks: LibraryBook[] = [
   {
     id: "willows",
     title: "The Wind in the Willows",
@@ -25,6 +25,8 @@ const mockBooks: LibraryBook[] = [
     match: sure,
     cover: "1",
     tint: { hue: 140, chroma: 0.08 },
+    mode: "listen",
+    openedAt: 2,
   },
   {
     id: "middlemarch",
@@ -37,6 +39,8 @@ const mockBooks: LibraryBook[] = [
     match: sure,
     cover: "1",
     tint: { hue: 140, chroma: 0.08 },
+    mode: "read",
+    openedAt: 1,
   },
   {
     id: "frankenstein",
@@ -77,7 +81,50 @@ const mockBooks: LibraryBook[] = [
       ],
     },
   },
+  {
+    id: "persuasion",
+    title: "Persuasion",
+    author: "Jane Austen",
+    progress: 100,
+    status: "audiobookOnly",
+    sync: 0,
+    chapters: [],
+    match: sure,
+    mode: "listen",
+    openedAt: 0,
+  },
 ];
+
+/** A book with two copies of its ebook: the scan can't tell which to use. */
+export const mockDuplicates: LibraryBook = {
+  id: "emma",
+  title: "Emma",
+  author: "Jane Austen",
+  progress: 0,
+  status: "ebookOnly",
+  sync: 0,
+  chapters: [],
+  match: {
+    state: "needsReview",
+    reasons: ["two copies of the ebook"],
+    sources: [
+      {
+        key: "/books/ebooks/Jane Austen/Emma.epub",
+        format: "ebook",
+        title: "Emma",
+        author: "Jane Austen",
+        inUse: true,
+      },
+      {
+        key: "/books/ebooks/Jane Austen/Emma (1).epub",
+        format: "ebook",
+        title: "Emma",
+        author: "Jane Austen",
+        inUse: false,
+      },
+    ],
+  },
+};
 
 // Kenneth Grahame, The Wind in the Willows (1908), public domain.
 const RIVER_BANK = [

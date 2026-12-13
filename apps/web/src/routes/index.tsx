@@ -13,11 +13,12 @@ function Library() {
       client={httpClient}
       onOpen={(id, mode) =>
         navigate({
-          to: "/books/$id",
+          to: "/books/$id/read",
           params: { id },
           search: mode === "listen" ? { mode } : {},
         })
       }
+      onBook={(id) => navigate({ to: "/books/$id", params: { id } })}
       onSettings={() => navigate({ to: "/settings" })}
     />
   );

@@ -2,7 +2,7 @@ import { BookScreen } from "@repo/screens/book";
 import { createFileRoute } from "@tanstack/react-router";
 import { createPlayer, httpClient } from "../api";
 
-export const Route = createFileRoute("/books/$id")({
+export const Route = createFileRoute("/books/$id/read")({
   validateSearch: (s: Record<string, unknown>): { mode?: "listen" } =>
     s.mode === "listen" ? { mode: "listen" } : {},
   component: Book,
@@ -19,7 +19,7 @@ function Book() {
       createPlayer={createPlayer}
       bookId={id}
       mode={mode}
-      onBack={() => navigate({ to: "/" })}
+      onBack={() => navigate({ to: "/books/$id", params: { id } })}
     />
   );
 }
