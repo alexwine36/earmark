@@ -629,7 +629,7 @@ export function TopBar({
         ref={backRef}
         variant="ghost"
         size="icon-lg"
-        aria-label="Back"
+        aria-label="Back to the book"
         onClick={onBack}
       >
         <ArrowLeft className="size-5" />

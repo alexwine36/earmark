@@ -103,7 +103,9 @@ export const Read: Story = {
     await expect(
       canvas.getByRole("heading", { name: "I. The River Bank", level: 2 }),
     ).toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
     await expect(
       canvas.queryByRole("button", { name: "Listen from here" }),
     ).toBeNull();
@@ -139,7 +141,9 @@ async function showControls(root: HTMLElement) {
 export const Controls: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await showControls(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Back" })).toHaveFocus();
+    await expect(
+      canvas.getByRole("button", { name: "Back to the book" }),
+    ).toHaveFocus();
     await expect(
       canvas.getByRole("button", { name: "Contents" }),
     ).toBeVisible();
@@ -156,9 +160,11 @@ export const Controls: Story = {
     await userEvent.keyboard("{ArrowRight}");
     await expect(pageNumber(canvasElement)).toBe(before);
     // Escape closes them and hands focus back.
-    canvas.getByRole("button", { name: "Back" }).focus();
+    canvas.getByRole("button", { name: "Back to the book" }).focus();
     await userEvent.keyboard("{Escape}");
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
     await expect(
       canvas.getByRole("button", { name: "Show controls" }),
     ).toHaveFocus();
@@ -181,7 +187,9 @@ export const Contents: Story = {
     await waitFor(() =>
       expect(body.queryByRole("dialog", { name: "Contents" })).toBeNull(),
     );
-    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Back to the book" }),
+    ).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Contents" }));
     await userEvent.click(await body.findByRole("button", { name: /^II\./ }));
     await expect(
@@ -229,7 +237,9 @@ export const Swipe: Story = {
     await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 2));
 
     await userEvent.click(middle);
-    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Back to the book" }),
+    ).toBeVisible();
   },
 };
 
@@ -254,7 +264,9 @@ export const SelectText: Story = {
     fireEvent.click(text);
     await expect(getSelection()?.isCollapsed).toBe(false);
     await expect(page?.scrollLeft).toBe(before);
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
   },
 };
 
@@ -272,7 +284,9 @@ export const ScrollingNextChapter: Story = {
     await expect(
       await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
     ).toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Back to the book" }),
+    ).toBeNull();
   },
 };
 
