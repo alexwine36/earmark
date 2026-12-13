@@ -1,5 +1,5 @@
-# release-please keeps one release PR open on main. Merging it writes CHANGELOG.md, bumps
-# the version (package.json, Cargo.toml, Cargo.lock), tags vX.Y.Z and creates the release.
+# monochange keeps one release PR open on main, committed through the monochange GitHub App
+# (so its CI runs). Merging it tags vX.Y.Z, creates the GitHub release and publishes the image.
 name: Release
 
 on:
@@ -7,34 +7,63 @@ on:
     branches: [main]
 
 # Not `${{ github.workflow }}-${{ github.ref }}`: docker.yml, called below, uses that group.
-concurrency: release-please
+concurrency: release
 
 permissions: {}
 
 jobs:
-  release-please:
+  release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      issues: write # the autorelease labels
-      pull-requests: write
+      contents: write # the tag and the GitHub release
+      pull-requests: read
+      id-token: write # signs in to the monochange App; no secret or PAT
     outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      version: ${{ steps.release.outputs.version }}
-      sha: ${{ steps.release.outputs.sha }}
+      version: ${{ steps.tag.outputs.version }}
+      sha: ${{ steps.tag.outputs.sha }}
+    env:
+      MONOCHANGE_RELEASE_BACKEND: hosted
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - id: release
-        uses: googleapis/release-please-action@v4
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: npm install --global @monochange/cli@11.18.0
+      - run: git fetch --force --tags origin
+      # A merged release PR adds its release record.
+      - id: record
+        run: |
+          if git diff-tree --no-commit-id --name-only -r HEAD | grep -q '^\.monochange/releases/.*/release\.json$'; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+      # prepare-release fails with no changesets, e.g. after a release or a docs-only merge.
+      - name: Open or update the release PR
+        if: steps.record.outputs.release != 'true' && hashFiles('.changeset/*.md') != ''
+        run: |
+          monochange step prepare-release --format markdown
+          monochange step open-release-request --format markdown
+      - name: Tag the release
+        id: tag
+        if: steps.record.outputs.release == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          monochange step tag-release --from HEAD --format json > tag.json
+          echo "version=$(jq -r '.tags.earmark | ltrimstr("v")' tag.json)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .record_commit tag.json)" >> "$GITHUB_OUTPUT"
+      - name: Create the GitHub release
+        if: steps.record.outputs.release == 'true'
+        run: monochange step publish-release --from-ref HEAD
 
-  # A tag pushed with GITHUB_TOKEN starts no workflow, so docker.yml's tag trigger
-  # never fires for a release: build the release's image from here.
+  # The tag is pushed with GITHUB_TOKEN, which starts no workflow: build the image from here.
   image:
-    needs: release-please
-    if: needs.release-please.outputs.created == 'true'
+    needs: release
+    if: needs.release.outputs.version != ''
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/docker.yml
     with:
-      version: ${{ needs.release-please.outputs.version }}
-      sha: ${{ needs.release-please.outputs.sha }}
+      version: ${{ needs.release.outputs.version }}
+      sha: ${{ needs.release.outputs.sha }}

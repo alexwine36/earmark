@@ -1,0 +1,34 @@
+# A PR that changes code needs a .changeset/*.md (README, "Releases"), or the
+# `no-changeset-required` label. Docs, Markdown, LICENSE and .github/ need neither: monochange.toml.
+name: Changeset policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Changeset
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: npm install --global @monochange/cli@11.18.0
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          args=(step affected-packages --format json --verify)
+          while read -r path; do args+=(--changed-paths "$path"); done < <(git diff --name-only "$BASE"...HEAD)
+          while read -r label; do args+=(--label "$label"); done < <(jq -r '.[]' <<<"$LABELS")
+          monochange "${args[@]}" > policy.json || true # it exits 1 on a failed check; jq reports it
+          jq '{status, summary: (.summary // empty)}' policy.json
+          jq -e '.status != "failed"' policy.json > /dev/null

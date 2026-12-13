@@ -1,0 +1,43 @@
+#:schema https://monochange.github.io/monochange/schemas/monochange.schema.json
+# One version for the whole repo, tagged vX.Y.Z. The root package.json carries it, and
+# versioned_files copy it to the Cargo workspace, so every crate keeps `version.workspace = true`
+# (listing the crates as packages would replace that with a literal version in each).
+# How to add a changeset: README, "Releases".
+
+[defaults]
+include_private = true # the package is private: without this it never bumps
+
+[package.earmark]
+path = "."
+type = "npm"
+# The version comes from the latest vX.Y.Z tag; with none yet, the first feat releases 0.1.0.
+version_source = "tag"
+initial_version = "0.0.0"
+tag = true
+release = true
+version_format = "primary"
+changelog = "CHANGELOG.md"
+versioned_files = [
+  { path = "Cargo.toml", type = "cargo", fields = ["workspace.package.version"], prefix = "" },
+  # The workspace crates' entries: no `source` line follows their version.
+  { path = "Cargo.lock", regex = '(?m)^version = "(?<version>\d+\.\d+\.\d+)"\n(?:dependencies = \[|$)' },
+]
+
+[changelog.types]
+# Below 1.0 monochange shifts each bump down a level (major → minor, minor → patch), so feat asks
+# for major to bump the minor version. Set it back to "minor" when going to 1.0.
+feat = { bump = "major", section = "feat" }
+
+[source]
+provider = "github"
+owner = "alexwine36"
+repo = "earmark"
+
+[source.pull_requests]
+title = "chore(release): prepare release"
+
+[changesets.affected]
+required = true
+skip_labels = ["no-changeset-required"]
+comment_on_failure = true
+ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**"]

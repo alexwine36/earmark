@@ -9,8 +9,8 @@ on:
     paths: [Dockerfile, .dockerignore, .github/workflows/docker.yml]
   push:
     branches: [main]
-    # A tag pushed with GITHUB_TOKEN doesn't fire this. Once release-please pushes with an
-    # App token or PAT it will: then drop this or release.yml's call, or a release pushes twice.
+    # The release tag is pushed with GITHUB_TOKEN, which fires no workflow. If it's ever pushed
+    # with the App or a PAT, this fires too: drop this or release.yml's call, or a release pushes twice.
     tags: ["v*"]
   workflow_call:
     inputs:
@@ -19,7 +19,7 @@ on:
         type: string
         required: true
       sha:
-        description: The commit release-please tagged, which may be older than main's head.
+        description: The commit monochange tagged, which may be older than main's head.
         type: string
         required: true
 

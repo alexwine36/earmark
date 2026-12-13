@@ -38,8 +38,6 @@ One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs i
 | `latest` | the latest release, including the next minor version's changes              |
 | `main`   | every merge to `main`: the bleeding edge, untested by a release             |
 
-**Releases.** One version covers the whole repo (`package.json`, `Cargo.toml`). [release-please](https://github.com/googleapis/release-please) keeps a release PR open on `main`, updated with each merge. Its CI doesn't run by itself (it's pushed with the workflow's own token), so approve the CI run on the release PR, or check it by hand, before merging. Merging it writes `CHANGELOG.md`, bumps the version, tags `vX.Y.Z`, creates the GitHub release and publishes its image. While on 0.x, a `feat` bumps the minor version and a `fix` the patch; the changelog lists Features and Fixes, not chores, CI or docs. `/api/health` reports the server's version, and Settings shows it.
-
 To build the image yourself (AVX-512 or Vulkan), build on the NAS, or build on a Mac and copy the image over.
 
 Build args: `AVX512=ON` adds AVX-512 kernels (Zen 4/5, the NAS's Ryzen 7 255); without it the image needs only AVX2 and runs on any recent x86 CPU. `GPU=vulkan` builds whisper.cpp with Vulkan and Mesa RADV for the Radeon iGPU.
@@ -68,6 +66,20 @@ docker compose logs -f
 Open `http://<nas>:8080`. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
 
 New books show up at the next scan (5 minutes by default); `curl -X POST http://<nas>:8080/api/library/scan` scans now. Nothing is authenticated yet, so keep the server on the LAN.
+
+## Releases
+
+One version covers the whole repo, kept in the root `package.json` and copied to the Cargo workspace; tags are `vX.Y.Z`. [monochange](https://monochange.dev) builds each release from changesets.
+
+**A changeset per PR.** A PR that changes code adds a changeset saying what changed for someone using Earmark:
+
+```sh
+monochange create --package earmark --type feat --reason "Settings shows the server's version"
+```
+
+`--type fix` for a fix, `breaking` for a change that breaks something. While on 0.x, `feat` and `breaking` bump the minor version and `fix` the patch. CI's "Changeset" check fails a code PR without one. A PR that changes code but nothing anyone would notice in a release (CI, tooling, a refactor, tests) gets the `no-changeset-required` label instead. Docs, Markdown, `LICENSE` and `.github/` need neither.
+
+**How a release happens.** On each merge, monochange's GitHub App updates one release PR, `chore(release): prepare release`, which bumps the version and writes `CHANGELOG.md` from the changesets. Merging it tags `vX.Y.Z`, creates the GitHub release and publishes the image's `X.Y.Z`, `X.Y` and `latest` tags. `/api/health` reports the server's version, and Settings shows it.
 
 ## Quality gates
 
