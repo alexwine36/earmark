@@ -4,7 +4,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
 } from "@repo/screens/book";
-import type { Position } from "@repo/screens/client";
+import type { ContentBlock, Position } from "@repo/screens/client";
 import {
   type MockBook,
   mockAudio,
@@ -13,7 +13,14 @@ import {
 } from "@repo/screens/mock-client";
 import { type WebPlayer, webPlayer } from "@repo/screens/web-player";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
 
 // The fixture: chapter I is blocks 0–9 (5 is a close match), chapter II 10–16 (11–15 close
 // matches between two anchors), chapter III 17–22 (20–22 not synced yet).
@@ -86,6 +93,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Text first (on the default Dusk page): the title, the page and its number; no controls until a tap. */
 export const Read: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -95,17 +103,187 @@ export const Read: Story = {
     await expect(
       canvas.getByRole("heading", { name: "I. The River Bank", level: 2 }),
     ).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Listen from here" }),
+    ).toBeNull();
+    await expect(
+      canvas.getByRole("progressbar", { name: "Book progress" }),
+    ).toBeVisible();
+  },
+};
+
+export const ReadLight: Story = { beforeEach: settings({ page: "day" }) };
+
+const pageNumber = (root: HTMLElement) =>
+  Number(root.querySelector("[data-page-number]")?.textContent);
+
+/** Waits until the reader has laid out its pages (the number shows then); returns it. */
+const laidOut = (root: HTMLElement) =>
+  waitFor(() => {
+    expect(pageNumber(root)).toBeGreaterThan(0);
+    return pageNumber(root);
+  });
+
+/** Shows the controls the way a keyboard does; a tap in the middle does the same. */
+async function showControls(root: HTMLElement) {
+  const canvas = within(root);
+  await laidOut(root);
+  await userEvent.click(
+    await canvas.findByRole("button", { name: "Show controls" }),
+  );
+  return canvas;
+}
+
+/** A tap in the middle (on Dusk): the top bar and the bottom panel over the dimmed page. */
+export const Controls: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Back" })).toHaveFocus();
+    await expect(
+      canvas.getByRole("button", { name: "Contents" }),
+    ).toBeVisible();
+    await expect(canvas.getByRole("slider", { name: "Page" })).toBeVisible();
+    await expect(
+      canvas.getByText(/^p\. \d+ of \d+ · .* left in chapter$/),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Listen from here" }),
+    ).toBeVisible();
+    // The page behind is inert: arrow keys don't turn it, even with focus off the controls.
+    const before = pageNumber(canvasElement);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(pageNumber(canvasElement)).toBe(before);
+    // Escape closes them and hands focus back.
+    canvas.getByRole("button", { name: "Back" }).focus();
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+    await expect(
+      canvas.getByRole("button", { name: "Show controls" }),
+    ).toHaveFocus();
+  },
+};
+
+export const ControlsLight: Story = {
+  beforeEach: settings({ page: "day" }),
+  play: Controls.play,
+};
+
+/** Contents goes to another chapter; closing it with Escape leaves the controls open. */
+export const Contents: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Contents" }));
+    await body.findByRole("dialog", { name: "Contents" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(body.queryByRole("dialog", { name: "Contents" })).toBeNull(),
+    );
+    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Contents" }));
+    await userEvent.click(await body.findByRole("button", { name: /^II\./ }));
+    await expect(
+      await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
+    ).toBeVisible();
+  },
+};
+
+/** Edge taps turn the page; the page number follows. */
+export const TurnPage: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const before = await laidOut(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 1));
+    const bar = canvas.getByRole("progressbar", { name: "Book progress" });
+    await expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+  },
+};
+
+/**
+ * Swipes turn the page from anywhere: one page for a swipe on an edge (not two, the swipe
+ * and then a tap), one for a swipe from an edge into the middle. A touch that moved gets
+ * no click, and the next tap still counts.
+ */
+export const Swipe: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const before = await laidOut(canvasElement);
+    const edge = canvas.getByRole("button", { name: "Next page" });
+    const r = edge.getBoundingClientRect();
+    const y = r.top + r.height / 2;
+    await userEvent.pointer([
+      { keys: "[TouchA>]", target: edge, coords: { x: r.right - 10, y } },
+      { pointerName: "TouchA", target: edge, coords: { x: r.left + 10, y } },
+      { keys: "[/TouchA]", target: edge, coords: { x: r.left + 10, y } },
+    ]);
+    await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 1));
+    await expect(pageNumber(canvasElement)).toBe(before + 1);
+
+    const middle = canvas.getByRole("article");
+    const touch = { pointerType: "touch", pointerId: 7, clientY: y };
+    fireEvent.pointerDown(edge, { ...touch, clientX: r.right - 10 });
+    fireEvent.pointerUp(middle, { ...touch, clientX: r.left - 60 });
+    await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 2));
+
+    await userEvent.click(middle);
+    await expect(canvas.getByRole("button", { name: "Back" })).toBeVisible();
+  },
+};
+
+/** A mouse drag selects text: it neither turns the page nor shows the controls. */
+export const SelectText: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await laidOut(canvasElement);
+    const page = canvas.getByRole("article").parentElement;
+    const before = page?.scrollLeft;
+    const text = canvasElement.querySelector<HTMLElement>('[data-i="2"]');
+    if (!text) throw new Error("block 2 isn't on the page");
+    // What a drag across a line sends: pointer down and up 120 px apart, a selection,
+    // then the click.
+    const r = text.getBoundingClientRect();
+    const mouse = { pointerType: "mouse", clientY: r.top + 10 };
+    // Leftwards, which as a swipe would turn to the next page.
+    const x = r.left + r.width / 2 + 60;
+    fireEvent.pointerDown(text, { ...mouse, clientX: x });
+    getSelection()?.selectAllChildren(text);
+    fireEvent.pointerUp(text, { ...mouse, clientX: x - 120 });
+    fireEvent.click(text);
+    await expect(getSelection()?.isCollapsed).toBe(false);
+    await expect(page?.scrollLeft).toBe(before);
+    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
   },
 };
 
 export const Scrolling: Story = { beforeEach: settings({ layout: "scroll" }) };
 
+/** The chapter buttons in scroll mode change the chapter without opening the controls. */
+export const ScrollingNextChapter: Story = {
+  beforeEach: settings({ layout: "scroll" }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await laidOut(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Next chapter ›" }),
+    );
+    await expect(
+      await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Back" })).toBeNull();
+  },
+};
+
 export const Listen: Story = { args: { mode: "listen" } };
 
 /** Taps Listen; then the bar says `status`, or there's no bar. */
 async function switchToListen(root: HTMLElement, status?: string) {
-  const canvas = within(root);
-  await userEvent.click(await canvas.findByRole("button", { name: "Listen" }));
+  const canvas = await showControls(root);
+  await userEvent.click(
+    canvas.getByRole("button", { name: "Listen from here" }),
+  );
   if (status)
     await expect(await canvas.findByRole("status")).toHaveTextContent(status);
   else await expect(canvas.queryByRole("status")).toBeNull();
@@ -121,17 +299,20 @@ export const SwitchAnchored: Story = {
   },
 };
 
-/** A paragraph tapped in the last 10 s is "here", not the reading line. */
-export const TappedParagraphWins: Story = {
+/** The tap that shows the controls doesn't pick a paragraph: Listen starts at the reading line. */
+export const TapListensFromReadingLine: Story = {
   beforeEach: settings({ layout: "scroll" }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const listen = await canvas.findByRole("button", { name: "Listen" });
+    await laidOut(canvasElement);
     const third = canvasElement.querySelector<HTMLElement>('[data-i="3"]');
     if (!third) throw new Error("block 3 isn't on the page");
+    // The tap only shows the controls; it doesn't pick the paragraph.
     await userEvent.click(third);
-    await userEvent.click(listen);
-    await expectPlayhead(start(3) - 1500);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Listen from here" }),
+    );
+    await expectPlayhead(start(2) - 1500);
   },
 };
 
@@ -224,19 +405,35 @@ export const LandingUnresolved: Story = {
   },
 };
 
+/** Plays, then switches to Read with "Keep playing while I read" on. */
+async function followAlong(root: HTMLElement) {
+  const canvas = within(root);
+  const play = await canvas.findByRole("button", { name: /^(Play|Pause)$/ });
+  if (play.getAttribute("aria-label") === "Play") await userEvent.click(play);
+  await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
+  // "Pause" shows while the file still loads; wait for the element itself to play.
+  await waitFor(() => expect(audio().paused).toBe(false), { timeout: 4000 });
+  await userEvent.click(canvas.getByRole("button", { name: "Read" }));
+  await expect(
+    await canvas.findByText("Following the narrator"),
+  ).toBeInTheDocument();
+  return canvas;
+}
+
 /** "Keep playing while I read": the mini player; paging by hand stops following. */
 export const FollowAlong: Story = {
   beforeEach: settings({ follow: true }),
   args: { mode: "listen" },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const play = await canvas.findByRole("button", { name: /^(Play|Pause)$/ });
-    if (play.getAttribute("aria-label") === "Play") await userEvent.click(play);
-    await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
-    await userEvent.click(canvas.getByRole("button", { name: "Read" }));
-    await expect(
-      await canvas.findByText("Following the narrator"),
-    ).toBeInTheDocument();
+    const canvas = await followAlong(canvasElement);
+    // The mini player replaces the page number and the page's progress bar, and sits
+    // under the text rather than over it.
+    await expect(canvas.queryByRole("progressbar")).toBeNull();
+    const page = canvas.getByRole("article").parentElement;
+    const mini = canvas.getByText("Following the narrator").closest("div");
+    await expect(page?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      mini?.getBoundingClientRect().top ?? 0,
+    );
     await expect(audio().paused).toBe(false);
     await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
     const back = await canvas.findByRole("button", {
@@ -246,6 +443,50 @@ export const FollowAlong: Story = {
     await expect(
       canvas.queryByRole("button", { name: /Back to narrator/ }),
     ).toBeNull();
+  },
+};
+
+/**
+ * Paragraphs that run across page breaks: "Back to narrator" appearing after a turn by
+ * hand doesn't change the page's height, so the page stays where it was turned to.
+ */
+export const FollowAlongPageHolds: Story = {
+  beforeEach: settings({ follow: true }),
+  args: {
+    mode: "listen",
+    client: client({
+      ...book({ index: 2 }),
+      content: mockBook.content.map((b) =>
+        b.kind === "paragraph"
+          ? { ...b, text: Array(10).fill(b.text).join(" ") }
+          : b,
+      ),
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    const page = canvas.getByRole("article").parentElement;
+    if (!page) throw new Error("no page");
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    const turned = page.scrollLeft;
+    await canvas.findByRole("button", { name: /Back to narrator/ });
+    await new Promise((r) => setTimeout(r, 300));
+    await expect(page.scrollLeft).toBe(turned);
+  },
+};
+
+/** With the controls open, the mini player behind them is out of reach too. */
+export const ControlsOverMiniPlayer: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    const canvas = await followAlong(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Show controls" }),
+    );
+    await expect(
+      canvas.getByText("Following the narrator").closest("[inert]"),
+    ).not.toBeNull();
   },
 };
 
@@ -314,13 +555,50 @@ export const ReadingKeepsListeningTime: Story = {
   },
 };
 
+// The book ends with short paragraphs, so its last page holds several.
+const endings: ContentBlock[] = Array.from({ length: 8 }, (_, k) => ({
+  id: `end-${k}`,
+  spine: mockBook.content.at(-1)?.spine ?? 0,
+  kind: "paragraph",
+  text: "And the river ran on.",
+}));
+
+/** On the book's last page, the saved position is its last block, so the book counts as finished. */
+export const LastPageFinishes: Story = {
+  args: (() => {
+    const savePosition = fn(async () => {});
+    const b = { ...book({ index: 17 }), map: null };
+    return {
+      client: {
+        ...client({ ...b, content: [...b.content, ...endings] }),
+        savePosition,
+      },
+    };
+  })(),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    let n = await laidOut(canvasElement);
+    for (;;) {
+      await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+      const next = pageNumber(canvasElement);
+      if (next === n) break;
+      n = next;
+    }
+    const save = args.client.savePosition as ReturnType<typeof fn>;
+    await waitFor(
+      () => expect(save.mock.lastCall?.[1]).toMatchObject({ blockId: "end-7" }),
+      { timeout: 5000 },
+    );
+  },
+};
+
 /** No block map yet: Listen explains instead of switching. */
 export const NotSynced: Story = {
   args: { client: client({ ...book({ index: 2 }), map: null }) },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = await showControls(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: "Listen · not synced" }),
+      canvas.getByRole("button", { name: "Listen from here · not synced" }),
     );
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Processing hasn't matched the audio to the text yet.",

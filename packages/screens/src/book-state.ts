@@ -46,11 +46,6 @@ export function chapterTitle(blocks: ContentBlock[], i: number) {
   return blocks.find((b) => b.spine === spine && b.kind === "heading")?.text;
 }
 
-/** How far through the book block `i` is, in whole percent. */
-export function readPercent(i: number, count: number) {
-  return Math.round((100 * i) / Math.max(1, count - 1));
-}
-
 /** Each chapter's (spine item's) first and last block index. */
 export function spineRanges(blocks: ContentBlock[]) {
   const out = new Map<number, [number, number]>();
@@ -80,4 +75,68 @@ export function savedMs(
 ) {
   if (mode === "listen") return playerMs;
   return map ? timeOf(map, i) : (saved?.ms ?? 0);
+}
+
+/** About a page of text, in characters: an image counts as one. */
+export const PAGE_CHARS = 1000;
+
+/** Where each block starts, in characters into the book, plus the book's end. */
+export function charStarts(blocks: ContentBlock[]) {
+  const out = [0];
+  for (const [i, b] of blocks.entries())
+    out.push((out[i] ?? 0) + (b.kind === "image" ? PAGE_CHARS : b.text.length));
+  return out;
+}
+
+/**
+ * Characters per page, over the chapters laid out so far that run past one page (a short
+ * chapter, like a part title, says nothing about a full page); `fallback` until there is one.
+ */
+export function charsPerPage(
+  measured: Iterable<[chars: number, pages: number]>,
+  fallback: number,
+) {
+  let chars = 0;
+  let pages = 0;
+  for (const [c, n] of measured)
+    if (n > 1) {
+      chars += c;
+      pages += n;
+    }
+  return Math.max(1, pages ? chars / pages : fallback);
+}
+
+/**
+ * Book-wide pages around the open chapter (blocks `first`–`last`, `pages` pages long):
+ * the other chapters are counted at `per` characters a page.
+ * shortcut: an estimate, so the total can shift a little as chapters are measured;
+ * paginate every chapter if readers notice.
+ */
+export function bookPages(
+  starts: number[],
+  first: number,
+  last: number,
+  pages: number,
+  per: number,
+) {
+  const begin = starts[first] ?? 0;
+  const end = starts[last + 1] ?? begin;
+  const before = Math.round(begin / per);
+  const after = Math.round(((starts.at(-1) ?? end) - end) / per);
+  return { before, total: before + pages + after, per, end, pages };
+}
+
+/** The block at book page `p` (from 0), a page outside the open chapter. */
+export function blockAtPage(
+  starts: number[],
+  book: ReturnType<typeof bookPages>,
+  p: number,
+) {
+  const at =
+    p < book.before
+      ? p * book.per
+      : book.end + (p - book.before - book.pages) * book.per;
+  let i = 0;
+  while (i + 2 < starts.length && (starts[i + 1] ?? 0) <= at) i++;
+  return i;
 }

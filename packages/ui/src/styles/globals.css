@@ -181,10 +181,6 @@
     background-color 300ms,
     box-shadow 300ms;
 }
-[data-block][data-picked] {
-  background: color-mix(in oklch, var(--page-ink) 7%, transparent);
-  box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-ink) 7%, transparent);
-}
 @keyframes land {
   from {
     background-color: var(--land-color);
