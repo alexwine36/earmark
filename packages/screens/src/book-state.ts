@@ -97,12 +97,15 @@ export const tocAt = (list: TocEntry[], i: number) =>
  * Per block, the first block of its chapter (`toc`), or of its spine item outside one: the
  * groups `chapterSpan` times, so a chapter's time left matches its name.
  */
-export function chapterKeys(blocks: ContentBlock[]) {
-  const list = toc(blocks);
+export function chapterKeys(blocks: ContentBlock[], list = toc(blocks)) {
   const ranges = spineRanges(blocks);
-  return blocks.map(
-    (b, i) => tocAt(list, i)?.first ?? ranges.get(b.spine)?.[0] ?? i,
-  );
+  let k = 0;
+  return blocks.map((b, i) => {
+    // Chapters run in order: walk them alongside the blocks.
+    while ((list[k]?.last ?? Infinity) < i) k++;
+    const c = list[k];
+    return c && c.first <= i ? c.first : (ranges.get(b.spine)?.[0] ?? i);
+  });
 }
 
 /** The name of the chapter holding block `i`. */

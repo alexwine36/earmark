@@ -174,6 +174,7 @@ export type Place = {
 
 /**  The one reading position of a book (one user in v1). */
 export type Position = {
+	/**  The block it's at; `""` for a book without text (an audiobook alone). */
 	blockId: string,
 	/**  Audio time of the position in ms: the playhead, or the block's start when reading. */
 	ms: number,

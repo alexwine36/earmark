@@ -19,18 +19,9 @@ impl Timeline {
     /// Files must already be in play order; see [`sort_numeric`]. Probes up to
     /// eight files at a time.
     pub fn open(files: Vec<PathBuf>) -> Result<Self> {
-        let per_thread = files.len().div_ceil(8).max(1);
-        let durations = std::thread::scope(|s| {
-            let probes: Vec<_> = files
-                .chunks(per_thread)
-                .map(|c| s.spawn(move || c.iter().map(|f| probe_ms(f)).collect::<Result<Vec<_>>>()))
-                .collect();
-            probes
-                .into_iter()
-                .map(|p| p.join().expect("a probe thread only runs ffprobe"))
-                .collect::<Result<Vec<_>>>()
-        })?
-        .concat();
+        let durations = probe_each(&files, probe_ms)
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self::from_durations(files, &durations))
     }
 
@@ -91,6 +82,25 @@ pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
         .filter_map(|l| l.strip_prefix("TAG:")?.split_once('='))
         .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
         .collect())
+}
+
+/// `probe` on each file, up to eight files at a time; the results in the files' order.
+pub fn probe_each<P: AsRef<Path> + Sync, T: Send>(
+    files: &[P],
+    probe: impl Fn(&Path) -> T + Sync,
+) -> Vec<T> {
+    let per_thread = files.len().div_ceil(8).max(1);
+    let probe = &probe;
+    std::thread::scope(|s| {
+        let probes: Vec<_> = files
+            .chunks(per_thread)
+            .map(|c| s.spawn(move || c.iter().map(|f| probe(f.as_ref())).collect::<Vec<_>>()))
+            .collect();
+        probes
+            .into_iter()
+            .flat_map(|p| p.join().expect("a probe thread only runs ffprobe"))
+            .collect()
+    })
 }
 
 /// The file's embedded chapters (M4B, some MP3s) in order: start in ms and title, `""` for

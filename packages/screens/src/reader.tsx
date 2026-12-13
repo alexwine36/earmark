@@ -31,6 +31,7 @@ import {
   PAGE_CHARS,
   pageAt,
   toc,
+  tocAt,
 } from "./book-state";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
@@ -423,6 +424,8 @@ export function Reader(p: ReaderProps) {
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
   const chapter = useMemo(() => chapterTitle(blocks, first), [blocks, first]);
+  const contentsList = useMemo(() => toc(blocks), [blocks]);
+  const contentsHere = tocAt(contentsList, first);
   // The narrator's page, where "Back to the narrator" goes: measured in this chapter.
   const backPage =
     p.onBackToNarrator && narrator !== undefined
@@ -666,13 +669,11 @@ export function Reader(p: ReaderProps) {
             The book's chapters.
           </SheetDescription>
           <ol>
-            {toc(blocks).map((c) => (
+            {contentsList.map((c) => (
               <li key={c.first}>
                 <Button
                   variant="ghost"
-                  aria-current={
-                    c.first <= first && first <= c.last ? "true" : undefined
-                  }
+                  aria-current={c === contentsHere ? "true" : undefined}
                   onClick={() => {
                     setContents(false);
                     setShown(false);

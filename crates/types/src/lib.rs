@@ -283,6 +283,7 @@ pub enum Mode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Position {
+    /// The block it's at; `""` for a book without text (an audiobook alone).
     pub block_id: String,
     /// Audio time of the position in ms: the playhead, or the block's start when reading.
     pub ms: u32,

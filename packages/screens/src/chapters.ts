@@ -1,7 +1,7 @@
 // The book page's chapters, sync map and position line, as pure functions of the book's text,
 // map and position (docs/ux.md, "Confidence" and "Core flows").
 import type { AudioChapter, Place, State } from "@repo/bindings";
-import { chapterKeys, chapterTitle, type TocEntry, toc } from "./book-state";
+import { chapterKeys, type TocEntry, toc, tocAt } from "./book-state";
 import type { BlockMap, ContentBlock } from "./client";
 import { minutes } from "./player";
 import { chapterSpan } from "./sync";
@@ -37,6 +37,13 @@ export function syncedThrough(list: Chapter[]) {
 export const audioChapterAt = (list: AudioChapter[], ms: number) =>
   list.filter((c) => c.startMs <= ms).length - 1;
 
+/** [start, end) in ms of audio chapter `k`; the whole book without chapters. */
+export const audioChapterSpan = (
+  list: AudioChapter[],
+  k: number,
+  totalMs: number,
+): [number, number] => [list[k]?.startMs ?? 0, list[k + 1]?.startMs ?? totalMs];
+
 /**
  * Where block `i`, at audio time `ms`, is: its chapter and the audio left in it. Without
  * text, the audiobook's own chapters (or the whole book) stand in.
@@ -51,15 +58,16 @@ export function placeOf(
 ): Place {
   if (!blocks.length) {
     const k = audioChapterAt(audioChapters, ms);
-    const end = audioChapters[k + 1]?.startMs ?? totalMs;
+    const end = audioChapterSpan(audioChapters, k, totalMs)[1];
     return {
       chapter: audioChapters[k]?.title ?? null,
       chapterLeftMs: totalMs ? Math.max(0, end - ms) : null,
     };
   }
-  const end = map && chapterSpan(chapterKeys(blocks), map, i, totalMs)[1];
+  const list = toc(blocks);
+  const end = map && chapterSpan(chapterKeys(blocks, list), map, i, totalMs)[1];
   return {
-    chapter: chapterTitle(blocks, i) ?? null,
+    chapter: tocAt(list, i)?.title ?? null,
     chapterLeftMs: end == null ? null : Math.max(0, end - ms),
   };
 }

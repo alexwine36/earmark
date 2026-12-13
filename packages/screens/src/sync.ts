@@ -147,13 +147,13 @@ export function chapterSpan(
   i: number,
   totalMs: number,
 ): [number, number] {
-  const spine = keys[i];
+  const key = keys[i];
   let start: number | undefined;
   for (const [j, s] of keys.entries()) {
     const t = map.blocks[j]?.startMs;
     if (t == null) continue;
-    if (s === spine) start ??= t;
-    if (spine !== undefined && s > spine) return [start ?? 0, t];
+    if (s === key) start ??= t;
+    if (key !== undefined && s > key) return [start ?? 0, t];
   }
   return [start ?? 0, totalMs];
 }

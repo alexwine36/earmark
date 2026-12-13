@@ -20,16 +20,17 @@ import {
 } from "./book-hooks";
 import {
   chapterKeys,
-  chapterTitle,
   charStarts,
   savedMs,
   sentenceAt,
   spineRanges,
   startIndex,
   through,
+  toc,
+  tocAt,
   unavailable,
 } from "./book-state";
-import { audioChapterAt, placeOf } from "./chapters";
+import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import { cover, type DataClient, type LoadedBook, loadBook } from "./client";
 import { leftMs, MiniPlayer, minutes, PlayerView, useSleep } from "./player";
 import { Reader, type Wash } from "./reader";
@@ -112,7 +113,8 @@ export function BookScreen({
       data={data}
       // Without text, there's only listening.
       initialMode={data.blocks.length ? (mode ?? "read") : "listen"}
-      start={{ block, ms }}
+      block={block}
+      ms={ms}
       onBack={onBack}
     />
   );
@@ -144,7 +146,8 @@ function Book({
   bookId,
   data,
   initialMode,
-  start: opened,
+  block,
+  ms,
   onBack,
 }: {
   client: DataClient;
@@ -152,7 +155,8 @@ function Book({
   bookId: string;
   data: LoadedBook;
   initialMode: Mode;
-  start: Pick<BookScreenProps, "block" | "ms">;
+  block?: string;
+  ms?: number;
   onBack: () => void;
 }) {
   const { book, blocks, map, position } = data;
@@ -163,7 +167,9 @@ function Book({
   useEffect(() => () => player.release(), [player]);
   const rate = usePlayerState(player, (p) => p.rate);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
-  const keys = useMemo(() => chapterKeys(blocks), [blocks]);
+  const hasText = blocks.length > 0;
+  const list = useMemo(() => toc(blocks), [blocks]);
+  const keys = useMemo(() => chapterKeys(blocks, list), [blocks, list]);
   const ranges = useMemo(() => spineRanges(blocks), [blocks]);
   const starts = useMemo(() => charStarts(blocks), [blocks]);
   const assetUrl = useCallback(
@@ -172,7 +178,7 @@ function Book({
   );
 
   const [first] = useState(() =>
-    startIndex(blocks, opened.block ?? position?.blockId),
+    startIndex(blocks, block ?? position?.blockId),
   );
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
@@ -202,7 +208,7 @@ function Book({
   useEffect(() => {
     if (book.audioMs.length === 0) return;
     const start = map && listenStart(map, first);
-    if (opened.ms !== undefined) player.seek(opened.ms, true);
+    if (ms !== undefined) player.seek(ms, true);
     else if (initialMode === "listen" && position?.mode !== "listen" && start)
       listenFrom(start);
     else
@@ -215,13 +221,12 @@ function Book({
   }, [followAlong, following, nowIndex]);
 
   const at = mode === "listen" ? nowIndex : index;
-  // An audiobook alone: its chapter, and a tick every 10 s to save the position by.
+  // The audiobook's own chapter, which times the chapter until there's a map; and for an
+  // audiobook alone, a tick every 10 s to save the position by.
   const chapters = book.audioChapters;
-  const audioAt = usePlayerState(player, (p) =>
-    blocks.length ? -1 : audioChapterAt(chapters, p.ms),
-  );
+  const audioAt = usePlayerState(player, (p) => audioChapterAt(chapters, p.ms));
   const tick = usePlayerState(player, (p) =>
-    blocks.length ? 0 : Math.floor(p.ms / 10_000),
+    hasText ? 0 : Math.floor(p.ms / 10_000),
   );
   usePositionSaver(
     client,
@@ -296,10 +301,7 @@ function Book({
   const spanOf = (i: number): [number, number] =>
     map
       ? chapterSpan(keys, map, i, totalMs)
-      : [
-          chapters[audioAt]?.startMs ?? 0,
-          chapters[audioAt + 1]?.startMs ?? totalMs,
-        ];
+      : audioChapterSpan(chapters, audioAt, totalMs);
   // The narrator's chapter: the player's, the mini player's and the sleep timer's.
   const span = spanOf(nowIndex);
   const sleep = useSleep(player, map || chapters.length ? span[1] : undefined);
@@ -326,16 +328,14 @@ function Book({
   );
 
   // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
-  const listened = blocks.length
+  const listened = hasText
     ? (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1)
     : (100 * tick * 10_000) / (totalMs || 1);
   const coverArt = {
     title: book.title,
     author: book.author,
     tint: book.tint,
-    chapter: blocks.length
-      ? chapterTitle(blocks, nowIndex)
-      : chapters[audioAt]?.title,
+    chapter: hasText ? tocAt(list, nowIndex)?.title : chapters[audioAt]?.title,
   };
 
   const settingsSheet = (
@@ -360,7 +360,7 @@ function Book({
           fontSize={settings.fontSize}
           sleep={sleep}
           onBack={onBack}
-          onRead={blocks.length ? toRead : undefined}
+          onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
           notice={barEl}
         />

@@ -9,6 +9,7 @@ import type {
   Position,
   Review,
 } from "@repo/bindings";
+import { formats } from "./library-state";
 
 export type {
   BlockMap,
@@ -70,7 +71,7 @@ export async function loadBook(
     client.getBook(id),
     client.getPosition(id),
   ]);
-  const text = book.status !== "audiobookOnly";
+  const text = formats(book).ebook;
   const [blocks, map] = await Promise.all([
     text ? client.getContent(id).catch(() => []) : [],
     text ? client.getMap(id).catch(() => null) : null,

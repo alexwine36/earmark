@@ -66,6 +66,7 @@ const { compare } = new Intl.Collator(undefined, { sensitivity: "base" });
 const byText = (k: "title" | "author") => (a: LibraryBook, b: LibraryBook) =>
   compare(a[k], b[k]);
 const byTitle = byText("title");
+const byAuthor = byText("author");
 /** An author's surname: the last word ("Forsyth, Mark" comes as "Mark Forsyth"). */
 const surname = (b: LibraryBook) => b.author.trim().split(/\s+/).at(-1) ?? "";
 
@@ -80,9 +81,7 @@ export const SORTS = {
   author: {
     label: "Author",
     compare: (a: LibraryBook, b: LibraryBook) =>
-      compare(surname(a), surname(b)) ||
-      byText("author")(a, b) ||
-      byTitle(a, b),
+      compare(surname(a), surname(b)) || byAuthor(a, b) || byTitle(a, b),
   },
 };
 export type Sort = keyof typeof SORTS;
