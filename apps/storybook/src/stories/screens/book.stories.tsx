@@ -411,6 +411,8 @@ async function followAlong(root: HTMLElement) {
   const play = await canvas.findByRole("button", { name: /^(Play|Pause)$/ });
   if (play.getAttribute("aria-label") === "Play") await userEvent.click(play);
   await canvas.findByRole("button", { name: "Pause" }, { timeout: 4000 });
+  // "Pause" shows while the file still loads; wait for the element itself to play.
+  await waitFor(() => expect(audio().paused).toBe(false), { timeout: 4000 });
   await userEvent.click(canvas.getByRole("button", { name: "Read" }));
   await expect(
     await canvas.findByText("Following the narrator"),
