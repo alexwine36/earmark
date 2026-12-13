@@ -1,7 +1,7 @@
 //! EPUB 2/3 → blocks (≈ one paragraph or heading each) with stable ids, plus the
 //! normalization used to match speech transcripts against them.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use scraper::{Html, Node};
 use serde::Serialize;
 use std::fmt;
@@ -225,11 +225,20 @@ fn read_bytes<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Resul
     let mut f = zip
         .by_name(name)
         .with_context(|| format!("missing {name} in EPUB"))?;
-    // Not with_capacity(f.size()): the zip's declared size isn't to be trusted.
+    // Not with_capacity(f.size()): the zip's declared size isn't to be trusted. Capped, so a
+    // file that inflates to gigabytes fails instead of taking the server down.
     let mut out = Vec::new();
-    f.read_to_end(&mut out)?;
+    f.by_ref().take(MAX_ENTRY + 1).read_to_end(&mut out)?;
+    ensure!(
+        out.len() as u64 <= MAX_ENTRY,
+        "{name} in EPUB is over {} MB",
+        MAX_ENTRY >> 20
+    );
     Ok(out)
 }
+
+/// The most one file inside an EPUB may hold when read.
+const MAX_ENTRY: u64 = 50 << 20;
 
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<String> {
     Ok(String::from_utf8(read_bytes(zip, name)?)?)
@@ -772,6 +781,24 @@ mod tests {
             r#"<meta name="author" content="c"/>"#,
         );
         assert_eq!(none, None);
+        // A cover that inflates past the cap is an error, not a gigabyte read.
+        let big = vec![0; MAX_ENTRY as usize + 1];
+        let path = dir.join("big.epub");
+        write_zip(
+            &path,
+            [
+                (
+                    "META-INF/container.xml",
+                    &br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#[..],
+                ),
+                (
+                    "c.opf",
+                    br#"<package><manifest><item href="c.jpg" properties="cover-image"/></manifest></package>"#,
+                ),
+                ("c.jpg", &big),
+            ],
+        );
+        assert!(read_cover(&path).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 
