@@ -9,7 +9,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { Slider } from "@repo/ui/components/slider";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowDown, ArrowLeft, List, Play, Search } from "lucide-react";
+import { ArrowDown, ArrowLeft, List, Play } from "lucide-react";
 import {
   memo,
   type PointerEvent,
@@ -108,13 +108,17 @@ export function Reader(p: ReaderProps) {
   const play = picked?.on === here ? p.playFrom?.(picked.i) : undefined;
   const pick = play ? picked?.i : undefined;
   const back = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
-  // Opening the controls moves focus to Back; closing them by keyboard, back to "Show controls".
+  const byKey = useRef(false);
+  // Opening the controls by keyboard moves focus to Back, ring and all; a tap focuses the
+  // dialog, with no ring. Closing them by keyboard goes back to "Show controls".
   useEffect(() => {
-    if (shown) back.current?.focus();
+    if (shown) (byKey.current ? back : dialog).current?.focus();
     else if (refocus.current) showButton.current?.focus();
     refocus.current = false;
+    byKey.current = false;
   }, [shown]);
   // The block to keep in view across re-layouts (resize, font size).
   const anchor = useRef(target.index);
@@ -455,7 +459,10 @@ export function Reader(p: ReaderProps) {
           ref={showButton}
           variant="ghost"
           size="sm"
-          onClick={() => setShown(true)}
+          onClick={() => {
+            byKey.current = true;
+            setShown(true);
+          }}
           className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-20"
         >
           Show controls
@@ -537,6 +544,8 @@ export function Reader(p: ReaderProps) {
               type="button"
               aria-label={label}
               onClick={() => endsSwipe() || turn(step)}
+              // Not focused by a click, so its focus tint never stays behind after a turn.
+              onMouseDown={(e) => e.preventDefault()}
               className={cn(
                 "absolute inset-y-0 w-1/3 focus-visible:bg-page-ink/5 focus-visible:outline-none",
                 side,
@@ -591,6 +600,7 @@ export function Reader(p: ReaderProps) {
             className="absolute inset-0 z-10 bg-black/40"
           />
           <div
+            ref={dialog}
             role="dialog"
             aria-label="Reading controls"
             // A click on a blank part of the panel keeps focus here, so Escape still works.
@@ -632,18 +642,8 @@ export function Reader(p: ReaderProps) {
                 p. {at + 1} of {book.total}
                 {p.left && ` · ${p.left}`}
               </p>
-              <div className="flex items-center justify-between gap-3">
-                {/* shortcut: search doesn't exist yet; wire it up when it does. */}
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  aria-label="Search"
-                  disabled
-                >
-                  <Search className="size-5" />
-                </Button>
-                {p.listen}
-              </div>
+              {/* Search goes at the left of this row once it exists (ux.md); hidden till then. */}
+              <div className="flex justify-end">{p.listen}</div>
             </div>
           </div>
         </>

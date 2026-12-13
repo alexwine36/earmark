@@ -204,13 +204,15 @@ export const Contents: Story = {
   },
 };
 
-/** Edge taps turn the page; the page number follows. */
+/** Edge taps turn the page; the page number follows. A click leaves no focus tint behind. */
 export const TurnPage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const before = await laidOut(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    const next = canvas.getByRole("button", { name: "Next page" });
+    await userEvent.click(next);
     await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 1));
+    await expect(next).not.toHaveFocus();
     const bar = canvas.getByRole("progressbar", { name: "Book progress" });
     await expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
   },
@@ -730,15 +732,20 @@ export const FollowAlongTaps: Story = {
   },
 };
 
-/** Outside follow-along, a tap on a paragraph opens the controls and never picks it. */
+/**
+ * Outside follow-along, a tap on a paragraph opens the controls and never picks it. Focus
+ * goes to the controls, not to Back, so Back shows no focus ring after a tap.
+ */
 export const TapOutsideFollowAlong: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("article", { name: "Book text" });
     await userEvent.click(block(canvasElement, 3));
-    await expect(controls(canvas)).not.toBeNull();
+    await expect(controls(canvas)).toHaveFocus();
     await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
     await expect(canvas.queryByRole("button", { name: PLAY_FROM })).toBeNull();
+    // No search yet, so no dead button for it.
+    await expect(canvas.queryByRole("button", { name: "Search" })).toBeNull();
   },
 };
 
