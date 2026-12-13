@@ -538,6 +538,29 @@ export const FollowAlong: Story = {
   },
 };
 
+/** After the switch, the landing wash fades into the narrator's wash, not to nothing. */
+export const NarratorWashAfterSwitch: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    await followAlong(canvasElement);
+    const b = await waitFor(() => {
+      const el = canvasElement.querySelector<HTMLElement>("[data-narrator]");
+      expect(el).toHaveAttribute("data-land");
+      return el as HTMLElement;
+    });
+    for (const a of b.getAnimations()) a.finish();
+    // The narrator's wash, on a block with no landing.
+    const plain = document.createElement("p");
+    plain.dataset.block = "";
+    plain.dataset.narrator = "";
+    b.after(plain);
+    const wash = getComputedStyle(plain).backgroundColor;
+    plain.remove();
+    await expect(getComputedStyle(b).backgroundColor).toBe(wash);
+  },
+};
+
 /**
  * Paragraphs that run across page breaks: "Back to the narrator" appearing after a turn by
  * hand doesn't change the page's height, so the page stays where it was turned to.

@@ -152,6 +152,8 @@
 [data-block] {
   position: relative;
   border-radius: 6px;
+  /* The washes' resting shadow, so they fade out at full size. */
+  box-shadow: 0 0 0 8px transparent;
 }
 [data-block]::before {
   content: "";
@@ -171,7 +173,7 @@
 /* Fades over 1.6 s so the eye has time to find it. */
 [data-block][data-land] {
   --land-color: var(--page-now);
-  animation: land 1.6s ease-out forwards;
+  animation: land 1.6s ease-out;
 }
 /* Guessed: fainter, over the block's whole error range. */
 [data-block][data-land="guessed"] {
@@ -188,14 +190,11 @@
   outline: 1.5px solid var(--page-mark);
   outline-offset: 6px;
 }
+/* No "to" and no fill: it fades into the block's own style, so the narrator's wash stays. */
 @keyframes land {
   from {
     background-color: var(--land-color);
     box-shadow: 0 0 0 8px var(--land-color);
-  }
-  to {
-    background-color: transparent;
-    box-shadow: 0 0 0 8px transparent;
   }
 }
 @media (prefers-reduced-motion: reduce) {
