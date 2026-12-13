@@ -682,6 +682,64 @@ mod tests {
         );
     }
 
+    /// A folder the scan can't read keeps its books (ids, positions) as they were, and
+    /// doesn't stop the rest of the library from being scanned.
+    #[test]
+    fn an_unreadable_folder_keeps_its_books() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("earmark-unread-{}", std::process::id()));
+        let (open, locked) = (root.join("open"), root.join("locked"));
+        for dir in [&open, &locked] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(open.join("A.m4b"), "a").unwrap();
+        std::fs::write(locked.join("B.m4b"), "b").unwrap();
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            root.with_extension("covers"),
+        );
+        let roots = [root.clone()];
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 2);
+        let library = || -> Vec<(String, String)> {
+            let mut l: Vec<_> = db::library(&state.db())
+                .unwrap()
+                .into_iter()
+                .map(|b| (b.title, b.id))
+                .collect();
+            l.sort();
+            l
+        };
+        let b = library()[1].1.parse().map(db::BookId).unwrap();
+        let at = types::Position {
+            block_id: "p1".into(),
+            ms: 5,
+            mode: types::Mode::Listen,
+            updated_at: 1,
+        };
+        assert!(db::save_position(&state.db(), b, &at, None).unwrap());
+        let before = library();
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&locked).is_ok() {
+            // Root reads every folder.
+            eprintln!("skipped: running as root");
+        } else {
+            std::fs::write(open.join("C.m4b"), "c").unwrap();
+            let (n, unread) = scan::scan(&state, &roots).unwrap();
+            assert_eq!((n, unread), (3, vec![locked.display().to_string()]));
+            let after = library();
+            assert_eq!([&after[0], &after[1]], [&before[0], &before[1]]);
+            assert_eq!(after[2].0, "C");
+            assert_eq!(db::position(&state.db(), b).unwrap(), Some(Some(at)));
+            // After a restart nothing says what was there, so the scan fails instead.
+            *state.items() = None;
+            assert!(scan::scan(&state, &roots).is_err());
+            assert_eq!(library(), after);
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A tree laid out like Shelfmark's, with no metadata (the audio isn't real), so books
     /// are matched by their names; then the review endpoints and rescans.
     #[tokio::test]
@@ -727,7 +785,7 @@ mod tests {
             root.with_extension("covers"),
         );
         let roots = [root.clone()];
-        assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 3);
         let app = router(state.clone());
         let call = |method: &str, uri: String, body: Option<serde_json::Value>| {
             let req = Request::builder()
@@ -831,7 +889,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         // Decisions outlive rescans.
-        assert_eq!(scan::scan(&state, &roots).unwrap(), 4);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 4);
 
         // Pair it back, and choose the other copy.
         let audio = library()
@@ -874,7 +932,7 @@ mod tests {
         // A copy that's gone leaves its book; the decisions naming it stay, in case it's back.
         let kept = db::decisions(&state.db()).unwrap();
         std::fs::remove_file(&franklin_loose).unwrap();
-        assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 3);
         assert_eq!(find(franklin).matched.state, MatchState::Confident);
         assert_eq!(db::decisions(&state.db()).unwrap(), kept);
 
