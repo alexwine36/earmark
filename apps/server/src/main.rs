@@ -528,6 +528,10 @@ mod tests {
         let (_, _, body, _) = call(get("/api/books/1")).await;
         let detail: types::BookDetail = serde_json::from_slice(&body).unwrap();
         assert_eq!(detail.audio_ms, [60_000]);
+        // ffprobe can't read the file: its chapters aren't kept, so the next open tries again.
+        assert_eq!(detail.audio_chapters, []);
+        let stored = db::audio(&state.db(), db::BookId(1)).unwrap().unwrap();
+        assert!(stored.chapters.is_none());
 
         assert_eq!(&call(get("/api/books/1/position")).await.2[..], b"null");
 

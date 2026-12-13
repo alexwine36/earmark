@@ -211,16 +211,20 @@ pub async fn audio_chapters(
     {
         return Ok(chapters);
     }
-    let (chapters, files) = tokio::task::spawn_blocking(move || {
+    let (chapters, all, files) = tokio::task::spawn_blocking(move || {
         let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        // A file ffprobe can't read counts as one chapter, so a bad file isn't probed again
-        // on every open.
-        let probed = audio::probe_each(&paths, |p| audio::probe_chapters(p).unwrap_or_default());
-        (chapters_of(&files, &probed), files)
+        let probed = audio::probe_each(&paths, |p| audio::probe_chapters(p).ok());
+        let all = probed.iter().all(Option::is_some);
+        // A file ffprobe can't read counts as one chapter, for now.
+        let probed: Vec<_> = probed.into_iter().map(Option::unwrap_or_default).collect();
+        (chapters_of(&files, &probed), all, files)
     })
     .await
     .map_err(internal)?;
-    db::save_audio_chapters(&s.db(), id, &files, &chapters).map_err(internal)?;
+    // Kept only when every file was read: a failure (the volume away a moment) is retried.
+    if all {
+        db::save_audio_chapters(&s.db(), id, &files, &chapters).map_err(internal)?;
+    }
     Ok(chapters)
 }
 

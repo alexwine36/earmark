@@ -115,14 +115,17 @@ pub fn probe_chapters(path: &Path) -> Result<Vec<(u64, String)>> {
     .filter_map(|l| {
         let (start, title) = l.split_once('|').unwrap_or((l, ""));
         let secs: f64 = start.trim().parse().ok()?;
-        // The compact format escapes `\` and `|` with a backslash.
+        // The compact format escapes `\` and `|` with a backslash, and line breaks as `\n`
+        // and the like: a space in a title.
         let mut chars = title.trim().chars();
         let mut name = String::new();
         while let Some(c) = chars.next() {
-            name.push(if c == '\\' {
-                chars.next().unwrap_or(c)
-            } else {
-                c
+            name.push(match c {
+                '\\' => match chars.next() {
+                    Some('n' | 'r' | 't' | 'b' | 'f') => ' ',
+                    e => e.unwrap_or(c),
+                },
+                c => c,
             });
         }
         Some(((secs * 1000.0) as u64, name))
@@ -380,7 +383,7 @@ mod tests {
         std::fs::write(
             &meta,
             ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=100\ntitle=Opening\n\
-             [CHAPTER]\nTIMEBASE=1/1000\nSTART=100\nEND=200\ntitle=Rats | mice\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=100\nEND=200\ntitle=Rats | mice\\\nand men\n\
              [CHAPTER]\nTIMEBASE=1/1000\nSTART=200\nEND=300\n",
         )
         .unwrap();
@@ -407,7 +410,7 @@ mod tests {
             probe_chapters(&path).unwrap(),
             [
                 (0, "Opening".into()),
-                (100, "Rats | mice".into()),
+                (100, "Rats | mice and men".into()),
                 (200, String::new())
             ]
         );

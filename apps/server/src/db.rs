@@ -290,13 +290,13 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         if let Some((_, into)) = merged.iter().find(|(from, _)| from == id) {
             // Its position moves to the book it became part of, unless that one's is newer.
             tx.prepare_cached(
-                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct, place)
-                 SELECT ?2, block_id, ms, mode, updated_at, text_pct, place FROM positions
+                // Not its place: the chapters are the merged book's now.
+                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct)
+                 SELECT ?2, block_id, ms, mode, updated_at, text_pct FROM positions
                  WHERE book_id = ?1
                  ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
                    ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
-                   text_pct = coalesce(excluded.text_pct, positions.text_pct),
-                   place = excluded.place
+                   text_pct = coalesce(excluded.text_pct, positions.text_pct), place = NULL
                  WHERE excluded.updated_at > positions.updated_at",
             )?
             .execute([id, into])?;
@@ -356,9 +356,12 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     Ok(out)
 }
 
-/// Drops a book's jobs, plan, map, probed audio and chapters, and sets its processing state.
+/// Drops a book's jobs, plan, map, probed audio and chapters, and the place the position
+/// names in them, and sets its processing state.
 fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::Result<()> {
     tx.prepare_cached("DELETE FROM jobs WHERE book_id = ?1")?
+        .execute([id])?;
+    tx.prepare_cached("UPDATE positions SET place = NULL WHERE book_id = ?1")?
         .execute([id])?;
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
@@ -433,17 +436,52 @@ fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>, text_pct: Opt
     }
 }
 
-/// "Forsyth, Mark" as "Mark Forsyth", so an author reads one way whichever file named them.
-/// Display only: the scan matches on what the files say.
+/// "Forsyth, Mark" as "Mark Forsyth", so an author reads one way whichever file named them;
+/// each of "A & B" on its own. Display only: the scan matches on what the files say.
 fn display_author(author: String) -> String {
-    match author.split_once(',') {
-        Some((last, first))
-            if !last.trim().contains(' ') && !first.contains(',') && !first.trim().is_empty() =>
-        {
-            format!("{} {}", first.trim(), last.trim())
-        }
-        _ => author,
+    if !author.contains(',') {
+        return author;
     }
+    author
+        .split(" & ")
+        .map(first_name_first)
+        .collect::<Vec<_>>()
+        .join(" & ")
+}
+
+/// "Le Guin, Ursula K." as "Ursula K. Le Guin", "King, Stephen, Jr." as "Stephen King Jr.".
+/// Left alone when what follows the comma isn't given names: a second author ("Stephen Fry,
+/// David Mitchell") or a company ("Marvel, Inc.").
+fn first_name_first(name: &str) -> String {
+    let lower = |w: &str| w.trim_end_matches('.').to_lowercase();
+    let suffix = |w: &str| matches!(lower(w).as_str(), "jr" | "sr" | "ii" | "iii" | "iv");
+    let parts: Vec<&str> = name.split(',').map(str::trim).collect();
+    let (last, given, end) = match parts[..] {
+        [last, given] => (last, given, None),
+        [last, given, end] if suffix(end) => (last, given, Some(end)),
+        _ => return name.to_owned(),
+    };
+    let words: Vec<&str> = given.split_whitespace().collect();
+    // "K." or "K": an initial ends given names, where "Mitchell" ends a full name.
+    let initial = |w: &str| {
+        let n = w.chars().count();
+        w.starts_with(char::is_uppercase) && (n == 1 || n == 2 && w.ends_with('.'))
+    };
+    let company = words.last().is_some_and(|w| {
+        matches!(
+            lower(w).as_str(),
+            "inc" | "ltd" | "llc" | "co" | "corp" | "press" | "publishing" | "publishers" | "books"
+        )
+    });
+    let given_names = words.len() == 1 || words.last().is_some_and(|w| initial(w));
+    if last.is_empty() || company || !given_names {
+        return name.to_owned();
+    }
+    [given, last]
+        .into_iter()
+        .chain(end)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
@@ -922,7 +960,8 @@ pub fn save_plan(
     let tx = conn.transaction()?;
     if release(&tx, c)? {
         tx.execute(
-            "UPDATE books SET process = ?2, spec = ?3, audio = ?4 WHERE id = ?1",
+            "UPDATE books SET process = ?2, spec = ?3, audio = ?4, audio_chapters = NULL
+             WHERE id = ?1",
             params![
                 c.id,
                 Process::Processing,
@@ -1338,6 +1377,15 @@ mod tests {
                 "Fry, Stephen, Mitchell, David",
             ),
             ("Plato,", "Plato,"),
+            ("Le Guin, Ursula K.", "Ursula K. Le Guin"),
+            ("Tolkien, J. R. R.", "J. R. R. Tolkien"),
+            ("King, Stephen, Jr.", "Stephen King Jr."),
+            ("Marvel, Inc.", "Marvel, Inc."),
+            ("Penguin, Books", "Penguin, Books"),
+            (
+                "Pratchett, Terry & Gaiman, Neil",
+                "Terry Pratchett & Neil Gaiman",
+            ),
         ] {
             assert_eq!(display_author(stored.into()), shown);
         }
