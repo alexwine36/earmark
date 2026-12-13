@@ -99,8 +99,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Text first (on the default Dusk page): the title, the page and its number; no controls until a tap. */
+/** Text first (on Dusk, the page in a dark theme): the title, the page and its number; no controls until a tap. */
 export const Read: Story = {
+  globals: { theme: "dark" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
@@ -122,6 +123,73 @@ export const Read: Story = {
 };
 
 export const ReadLight: Story = { beforeEach: settings({ page: "day" }) };
+
+/** The background an element with these data attributes and class gets, from a probe. */
+function probeBackground(
+  root: HTMLElement,
+  data: Record<string, string>,
+  className = "",
+) {
+  const probe = document.createElement("div");
+  Object.assign(probe.dataset, data);
+  probe.className = className;
+  root.append(probe);
+  const colour = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return colour;
+}
+
+const pageColour = (root: HTMLElement, page: string) =>
+  probeBackground(root, { page }, "bg-page");
+
+/** The reader's page, the element the book screen colours. */
+const readerPage = async (root: HTMLElement) =>
+  (
+    await within(root).findByRole("article", { name: "Book text" })
+  ).closest<HTMLElement>(".bg-page");
+
+/**
+ * No page picked in Aa (here a Dusk saved as the old default, with another setting): the
+ * page follows the app theme, Day in light. A pick sticks, whatever the theme.
+ */
+export const PageFollowsTheme: Story = {
+  beforeEach: () => {
+    // As stored before `pagePicked` existed.
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ page: "dusk", fontSize: 23 }),
+    );
+    return () => localStorage.removeItem(SETTINGS_KEY);
+  },
+  play: async ({ canvasElement }) => {
+    const page = await readerPage(canvasElement);
+    if (!page) throw new Error("no reader page");
+    await expect(getComputedStyle(page).backgroundColor).toBe(
+      pageColour(canvasElement, "day"),
+    );
+    document.documentElement.classList.add("dark");
+    try {
+      await expect(getComputedStyle(page).backgroundColor).toBe(
+        pageColour(canvasElement, "dusk"),
+      );
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+    // Picking Dusk in Aa keeps it in the light theme.
+    await userEvent.click(
+      await showControls(canvasElement).then((c) =>
+        c.getByRole("button", { name: "Reading settings" }),
+      ),
+    );
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole("radio", { name: /Dusk/ }));
+    await waitFor(() =>
+      expect(getComputedStyle(page).backgroundColor).toBe(
+        pageColour(canvasElement, "dusk"),
+      ),
+    );
+  },
+};
 
 const pageNumber = (root: HTMLElement) =>
   Number(root.querySelector("[data-page-number]")?.textContent);
@@ -145,6 +213,7 @@ async function showControls(root: HTMLElement) {
 
 /** A tap in the middle (on Dusk): the top bar and the bottom panel over the dimmed page. */
 export const Controls: Story = {
+  globals: { theme: "dark" },
   play: async ({ canvasElement }) => {
     const canvas = await showControls(canvasElement);
     await expect(
@@ -204,13 +273,15 @@ export const Contents: Story = {
   },
 };
 
-/** Edge taps turn the page; the page number follows. */
+/** Edge taps turn the page; the page number follows. A click leaves no focus tint behind. */
 export const TurnPage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const before = await laidOut(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    const next = canvas.getByRole("button", { name: "Next page" });
+    await userEvent.click(next);
     await waitFor(() => expect(pageNumber(canvasElement)).toBe(before + 1));
+    await expect(next).not.toHaveFocus();
     const bar = canvas.getByRole("progressbar", { name: "Book progress" });
     await expect(Number(bar.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
   },
@@ -316,6 +387,36 @@ export const ListenNoCover: Story = {
 export const ListenNoCoverDark: Story = {
   ...ListenNoCover,
   globals: { theme: "dark" },
+};
+
+const longNow = (b: MockBook): MockBook => ({
+  ...b,
+  content: b.content.map((c, i) =>
+    i === 2
+      ? {
+          ...c,
+          text: Array(6)
+            .fill("the Mole bolted down the meadow and along the hedge")
+            .join(", and "),
+        }
+      : c,
+  ),
+});
+
+/** A long "now" sentence on a phone: all of it shows, and the transport stays on screen. */
+export const ListenLongSentence: Story = {
+  args: { mode: "listen", client: client(longNow(book({ index: 2 }))) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const now = await canvas.findByTitle("Read from here");
+    await expect(now.textContent).toMatch(/hedge$/);
+    // Not cut: the button shows its whole text (its box may scroll).
+    await expect(now.scrollHeight).toBeLessThanOrEqual(now.clientHeight);
+    const play = canvas.getByRole("button", { name: /^(Play|Pause)$/ });
+    await expect(play.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      window.innerHeight,
+    );
+  },
 };
 
 /** The sentence being read now opens the reader at it. */
@@ -538,6 +639,27 @@ export const FollowAlong: Story = {
   },
 };
 
+/** After the switch, the landing wash fades into the narrator's wash, not to nothing. */
+export const NarratorWashAfterSwitch: Story = {
+  beforeEach: settings({ follow: true }),
+  args: { mode: "listen" },
+  play: async ({ canvasElement }) => {
+    await followAlong(canvasElement);
+    const b = await waitFor(() => {
+      const el = canvasElement.querySelector<HTMLElement>("[data-narrator]");
+      expect(el).toHaveAttribute("data-land");
+      return el as HTMLElement;
+    });
+    for (const a of b.getAnimations()) a.finish();
+    // The narrator's wash, on a block with no landing.
+    const wash = probeBackground(b.parentElement ?? b, {
+      block: "",
+      narrator: "",
+    });
+    await expect(getComputedStyle(b).backgroundColor).toBe(wash);
+  },
+};
+
 /**
  * Paragraphs that run across page breaks: "Back to the narrator" appearing after a turn by
  * hand doesn't change the page's height, so the page stays where it was turned to.
@@ -707,15 +829,20 @@ export const FollowAlongTaps: Story = {
   },
 };
 
-/** Outside follow-along, a tap on a paragraph opens the controls and never picks it. */
+/**
+ * Outside follow-along, a tap on a paragraph opens the controls and never picks it. Focus
+ * goes to the controls, not to Back, so Back shows no focus ring after a tap.
+ */
 export const TapOutsideFollowAlong: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("article", { name: "Book text" });
     await userEvent.click(block(canvasElement, 3));
-    await expect(controls(canvas)).not.toBeNull();
+    await expect(controls(canvas)).toHaveFocus();
     await expect(canvasElement.querySelector("[data-picked]")).toBeNull();
     await expect(canvas.queryByRole("button", { name: PLAY_FROM })).toBeNull();
+    // No search yet, so no dead button for it.
+    await expect(canvas.queryByRole("button", { name: "Search" })).toBeNull();
   },
 };
 
@@ -1040,6 +1167,50 @@ export const NotSynced: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Processing hasn't matched the audio to the text yet.",
     );
+  },
+};
+
+/** Chapter I not synced yet: sync starts at chapter II. */
+const lateSync = (b: MockBook): MockBook => ({
+  ...b,
+  map: b.map && {
+    ...b.map,
+    blocks: b.map.blocks.map((m, i) =>
+      i < 10 ? { ...m, state: "unresolved", startMs: null } : m,
+    ),
+  },
+});
+
+/**
+ * A tap on the disabled-looking Listen says why in the notice row, above the controls;
+ * it stays after they close, until the page turns.
+ */
+export const ListenExplains: Story = {
+  args: { client: client(lateSync(book({ index: 2 }))) },
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    const pill = canvas.getByRole("button", {
+      name: "Listen from here · not synced here",
+    });
+    await expect(pill).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(pill);
+    const why = canvas.getByRole("status");
+    await expect(why).toHaveTextContent(
+      "Audio sync starts at II. The Open Road.",
+    );
+    await expect(why.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas.getByRole("slider", { name: "Page" }).getBoundingClientRect().top,
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.getByRole("status")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(canvas.queryByRole("status")).toBeNull());
+    // Turning back doesn't bring it back.
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Previous page" }),
+    );
+    await laidOut(canvasElement);
+    await expect(canvas.queryByRole("status")).toBeNull();
   },
 };
 

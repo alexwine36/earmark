@@ -3,9 +3,10 @@ import type { Mode } from "@repo/bindings";
 import type { BlockMap, BookDetail, ContentBlock, Position } from "./client";
 import { listenStart, timedStep, timeOf } from "./sync";
 
-/** Why Listen can't start from block `i`, or undefined when it can. */
+/** Why Listen can't start from block `i`, in a line for the reader's notice row; or undefined. */
 export function unavailable(
   book: BookDetail,
+  blocks: ContentBlock[],
   map: BlockMap | null,
   i: number,
 ): { label: string; reason: string } | undefined {
@@ -14,22 +15,24 @@ export function unavailable(
       label: "no audio",
       reason:
         book.status === "ebookOnly"
-          ? "This book has no audiobook yet."
+          ? "This book has no audiobook."
           : "The server couldn't read this book's audio.",
     };
   if (!map)
     return {
       label: "not synced",
-      reason:
-        "Processing hasn't matched the audio to the text yet. You can listen once it has.",
+      reason: "Processing hasn't matched the audio to the text yet.",
     };
-  if (!listenStart(map, i))
-    return {
-      label: "not synced here",
-      reason:
-        "Audio sync doesn't reach this part of the book yet. It fills in as processing goes on.",
-    };
-  return undefined;
+  if (listenStart(map, i)) return undefined;
+  // Nothing at or before `i` is synced, so sync starts at the next block with a time.
+  const next = timedStep(map, i, 1);
+  const title = next > i && chapterTitle(blocks, next);
+  return {
+    label: "not synced here",
+    reason: title
+      ? `Audio sync starts at ${title}.`
+      : "Audio sync doesn't reach this part of the book yet.",
+  };
 }
 
 /** How far the narrator at `ms` is into block `i`, 0–1. */

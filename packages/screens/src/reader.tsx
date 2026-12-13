@@ -9,7 +9,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { Slider } from "@repo/ui/components/slider";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowDown, ArrowLeft, List, Play, Search } from "lucide-react";
+import { ArrowDown, ArrowLeft, List, Play } from "lucide-react";
 import {
   memo,
   type PointerEvent,
@@ -108,13 +108,17 @@ export function Reader(p: ReaderProps) {
   const play = picked?.on === here ? p.playFrom?.(picked.i) : undefined;
   const pick = play ? picked?.i : undefined;
   const back = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const showButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
-  // Opening the controls moves focus to Back; closing them by keyboard, back to "Show controls".
+  const byKey = useRef(false);
+  // Opening the controls by keyboard moves focus to Back, ring and all; a tap focuses the
+  // dialog, with no ring. Closing them by keyboard goes back to "Show controls".
   useEffect(() => {
-    if (shown) back.current?.focus();
+    if (shown) (byKey.current ? back : dialog).current?.focus();
     else if (refocus.current) showButton.current?.focus();
     refocus.current = false;
+    byKey.current = false;
   }, [shown]);
   // The block to keep in view across re-layouts (resize, font size).
   const anchor = useRef(target.index);
@@ -448,6 +452,8 @@ export function Reader(p: ReaderProps) {
       )}
     </>
   );
+  // Under the page; above the controls' panel while they're open.
+  const pageNotice = !shown && notice;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {!shown && (
@@ -455,7 +461,10 @@ export function Reader(p: ReaderProps) {
           ref={showButton}
           variant="ghost"
           size="sm"
-          onClick={() => setShown(true)}
+          onClick={() => {
+            byKey.current = true;
+            setShown(true);
+          }}
           className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-20"
         >
           Show controls
@@ -537,6 +546,8 @@ export function Reader(p: ReaderProps) {
               type="button"
               aria-label={label}
               onClick={() => endsSwipe() || turn(step)}
+              // Not focused by a click, so its focus tint never stays behind after a turn.
+              onMouseDown={(e) => e.preventDefault()}
               className={cn(
                 "absolute inset-y-0 w-1/3 focus-visible:bg-page-ink/5 focus-visible:outline-none",
                 side,
@@ -553,7 +564,7 @@ export function Reader(p: ReaderProps) {
           <div className="mx-auto w-full max-w-xl px-3 pb-3">
             {/* Tall enough for two pills: Back to the narrator and Play from here. */}
             <div className="flex h-22 flex-col items-center justify-end gap-2 pb-2">
-              {notice}
+              {pageNotice}
             </div>
             <p aria-live="polite" className="sr-only">
               {pick !== undefined &&
@@ -563,7 +574,7 @@ export function Reader(p: ReaderProps) {
           </div>
         ) : (
           <>
-            {notice && (
+            {pageNotice && (
               <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
                 {notice}
               </div>
@@ -591,6 +602,7 @@ export function Reader(p: ReaderProps) {
             className="absolute inset-0 z-10 bg-black/40"
           />
           <div
+            ref={dialog}
             role="dialog"
             aria-label="Reading controls"
             // A click on a blank part of the panel keeps focus here, so Escape still works.
@@ -617,6 +629,13 @@ export function Reader(p: ReaderProps) {
               </Button>
             </TopBar>
             <div className="absolute inset-x-3 bottom-3 z-10 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl bg-page p-4 shadow-pill">
+              {/* The notice row moves above the panel while it's open, so a tap on a
+                  disabled Listen can say why right there. */}
+              {notice && (
+                <div className="absolute inset-x-0 bottom-full mb-3 flex flex-col items-center gap-2">
+                  {notice}
+                </div>
+              )}
               <Slider
                 aria-label="Page"
                 aria-valuetext={`Page ${at + 1} of ${book.total}`}
@@ -632,18 +651,8 @@ export function Reader(p: ReaderProps) {
                 p. {at + 1} of {book.total}
                 {p.left && ` · ${p.left}`}
               </p>
-              <div className="flex items-center justify-between gap-3">
-                {/* shortcut: search doesn't exist yet; wire it up when it does. */}
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  aria-label="Search"
-                  disabled
-                >
-                  <Search className="size-5" />
-                </Button>
-                {p.listen}
-              </div>
+              {/* Search goes at the left of this row once it exists (ux.md); hidden till then. */}
+              <div className="flex justify-end">{p.listen}</div>
             </div>
           </div>
         </>

@@ -12,7 +12,12 @@ import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type Settings, usePositionSaver, useSettings } from "./book-hooks";
+import {
+  pageColor,
+  type Settings,
+  usePositionSaver,
+  useSettings,
+} from "./book-hooks";
 import {
   chapterTitle,
   charStarts,
@@ -173,6 +178,8 @@ function Book({
   const [first] = useState(() => startIndex(blocks, position));
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
+  // Why Listen can't start here, said in the notice row after a tap, until the page moves on.
+  const [why, setWhy] = useState<{ at: number; reason: string }>();
   const [target, setTarget] = useState({ index: first });
   const [wash, setWash] = useState<Wash | null>(null);
   const [bar, setBar] = useState<Bar | null>(null);
@@ -344,9 +351,21 @@ function Book({
       </>
     );
 
+  const cant = unavailable(book, blocks, map, index);
+  // Gone once the position moves, so turning back doesn't bring it back.
+  if (why && why.at !== index) setWhy(undefined);
+  const said = why?.at === index && (
+    <p
+      role="status"
+      className="rounded-full bg-page-ink px-3.5 py-2 text-sm text-page shadow-pill"
+    >
+      {why.reason}
+    </p>
+  );
+
   return (
     <div
-      data-page={settings.page}
+      data-page={pageColor(settings)}
       className="flex h-dvh flex-col bg-page text-page-ink"
     >
       <Reader
@@ -372,11 +391,20 @@ function Book({
           <ModeSwitch
             to="listen"
             label="Listen from here"
-            unavailable={unavailable(book, map, index)}
-            onSwitch={toListen}
+            unavailable={cant?.label}
+            onSwitch={
+              cant ? () => setWhy({ at: index, reason: cant.reason }) : toListen
+            }
           />
         }
-        notice={barEl}
+        notice={
+          (barEl || said) && (
+            <>
+              {barEl}
+              {said}
+            </>
+          )
+        }
         playFrom={
           followAlong && map
             ? (i) => {
@@ -454,9 +482,9 @@ function ReaderSettings({
           <ToggleGroup
             type="single"
             aria-label="Page"
-            value={settings.page}
+            value={pageColor(settings)}
             onValueChange={(v) =>
-              v && onChange({ page: v as Settings["page"] })
+              v && onChange({ page: v as Settings["page"], pagePicked: true })
             }
           >
             {PAGES.map((p) => (

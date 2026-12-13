@@ -13,7 +13,8 @@ import {
   through,
   unavailable,
 } from "./book-state";
-import type { BlockMap, BookDetail, ContentBlock } from "./client";
+import type { BlockMap, ContentBlock } from "./client";
+import { mockBook } from "./mock-client";
 
 const blocks: ContentBlock[] = [
   { id: "a", spine: 0, kind: "heading", text: "One" },
@@ -33,22 +34,12 @@ const map: BlockMap = {
     [30_000, 2],
   ],
 };
-const book = { audioMs: [60_000], status: "ready" } as BookDetail;
 const saved = {
   blockId: "c",
   ms: 31_234,
   mode: "listen",
   updatedAt: 1,
 } as const;
-
-test("Listen explains why it can't start", () => {
-  expect(unavailable(book, map, 1)).toBeUndefined();
-  expect(unavailable(book, null, 1)?.label).toBe("not synced");
-  expect(unavailable({ ...book, audioMs: [] }, map, 1)?.label).toBe("no audio");
-  const unsynced = structuredClone(map);
-  for (const b of unsynced.blocks) b.state = "unresolved";
-  expect(unavailable(book, unsynced, 1)?.label).toBe("not synced here");
-});
 
 test("reading without a map keeps the saved listening time", () => {
   expect(savedMs("read", null, 1, 0, saved)).toBe(31_234);
@@ -124,4 +115,30 @@ test("the sentence being read now", () => {
   expect(sentenceAt(text, 0.5)).toBe("Spring was moving!");
   expect(sentenceAt(text, 1)).toBe("Up we go.");
   expect(sentenceAt("", 0.5)).toBe("");
+});
+
+test("Listen says in a line why it can't start", () => {
+  const { detail: book, content, map: bookMap } = mockBook;
+  const map = bookMap;
+  if (!map) throw new Error("the mock book has a map");
+  expect(unavailable(book, content, map, 2)).toBeUndefined();
+  expect(unavailable(book, content, null, 2)?.label).toBe("not synced");
+  expect(
+    unavailable({ ...book, audioMs: [], status: "ebookOnly" }, content, map, 2)
+      ?.reason,
+  ).toBe("This book has no audiobook.");
+  // Chapter I not synced: sync starts at chapter II.
+  const late = structuredClone(map);
+  for (const b of late.blocks.slice(0, 10))
+    Object.assign(b, { state: "unresolved", startMs: null });
+  expect(unavailable(book, content, late, 2)).toEqual({
+    label: "not synced here",
+    reason: "Audio sync starts at II. The Open Road.",
+  });
+  const none = structuredClone(late);
+  for (const b of none.blocks)
+    Object.assign(b, { state: "unresolved", startMs: null });
+  expect(unavailable(book, content, none, 2)?.reason).toBe(
+    "Audio sync doesn't reach this part of the book yet.",
+  );
 });

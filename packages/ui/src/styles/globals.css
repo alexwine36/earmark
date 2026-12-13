@@ -98,7 +98,9 @@
 }
 
 /* Reader page themes, set on the reader root. */
-[data-page="day"] {
+/* "theme": no page picked in Aa yet, so Day, or Dusk in the dark theme (below). */
+[data-page="day"],
+[data-page="theme"] {
   --page: oklch(1 0 0);
   --page-ink: oklch(0.21 0.012 110);
   --page-muted: oklch(0.47 0.012 110);
@@ -113,7 +115,8 @@
   --page-now: oklch(0.86 0.05 85);
   --page-mark: oklch(0.5 0.08 100);
 }
-[data-page="dusk"] {
+[data-page="dusk"],
+.dark [data-page="theme"] {
   --page: oklch(0.17 0.006 110);
   --page-ink: oklch(0.88 0.008 100);
   --page-muted: oklch(0.68 0.01 105);
@@ -152,6 +155,8 @@
 [data-block] {
   position: relative;
   border-radius: 6px;
+  /* The washes' resting shadow, so they fade out at full size. */
+  box-shadow: 0 0 0 8px transparent;
 }
 [data-block]::before {
   content: "";
@@ -171,7 +176,7 @@
 /* Fades over 1.6 s so the eye has time to find it. */
 [data-block][data-land] {
   --land-color: var(--page-now);
-  animation: land 1.6s ease-out forwards;
+  animation: land 1.6s ease-out;
 }
 /* Guessed: fainter, over the block's whole error range. */
 [data-block][data-land="guessed"] {
@@ -188,14 +193,11 @@
   outline: 1.5px solid var(--page-mark);
   outline-offset: 6px;
 }
+/* No "to" and no fill: it fades into the block's own style, so the narrator's wash stays. */
 @keyframes land {
   from {
     background-color: var(--land-color);
     box-shadow: 0 0 0 8px var(--land-color);
-  }
-  to {
-    background-color: transparent;
-    box-shadow: 0 0 0 8px transparent;
   }
 }
 @media (prefers-reduced-motion: reduce) {

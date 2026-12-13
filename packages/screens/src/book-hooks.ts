@@ -7,6 +7,8 @@ import { useStored } from "./stored";
 
 export type Settings = {
   page: "day" | "sepia" | "dusk" | "night";
+  /** Set by a pick in Aa; until then the page follows the app theme (see `pageColor`). */
+  pagePicked: boolean;
   fontSize: number;
   layout: "paged" | "scroll";
   /** "Keep playing while I read": follow-along instead of pausing. */
@@ -20,6 +22,7 @@ const OLD_SETTINGS_KEY = "read-sync:reader";
 /** Narrow screens; wide ones get 21 px text. */
 export const DEFAULT_SETTINGS: Settings = {
   page: "dusk",
+  pagePicked: false,
   fontSize: 19,
   layout: "paged",
   follow: false,
@@ -29,6 +32,14 @@ const defaults = () => ({
   ...DEFAULT_SETTINGS,
   fontSize: globalThis.matchMedia?.("(min-width: 768px)").matches ? 21 : 19,
 });
+
+/**
+ * The page colour to show: the reader's pick, else "theme" (Day in light, Dusk in dark; see
+ * globals.css). A Dusk saved before `pagePicked` existed is the old default, stored along
+ * with another setting, so it counts as no pick.
+ */
+export const pageColor = (s: Settings) =>
+  s.pagePicked || s.page !== "dusk" ? s.page : "theme";
 
 /** The reader's settings, kept across visits. */
 export function useSettings() {
