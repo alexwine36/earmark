@@ -29,14 +29,14 @@ Open http://localhost:3000; it proxies `/api` to the server on `PORT` (8080). `s
 
 ## Run on a NAS (Docker)
 
-One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs it, pinned to `0.1`. GitHub publishes the CPU image (amd64, AVX2) to `ghcr.io/alexwine36/earmark`:
+One image holds the server and the web app (`Dockerfile`); `compose.yaml` runs it, pinned to the latest release. GitHub publishes the CPU image (amd64, AVX2) to `ghcr.io/alexwine36/earmark`:
 
-| Tag      | What it is                                                                  |
-| -------- | --------------------------------------------------------------------------- |
-| `0.1`    | the latest 0.1.x release: pin a minor version like this, it gets fixes only |
-| `0.1.0`  | exactly that release                                                        |
-| `latest` | the latest release, including the next minor version's changes              |
-| `main`   | every merge to `main`: the bleeding edge, untested by a release             |
+| Tag      | What it is                                                                |
+| -------- | ------------------------------------------------------------------------- |
+| `X.Y.Z`  | exactly that release (e.g. `0.2.0`): what `compose.yaml` pins             |
+| `X.Y`    | the latest X.Y.x release (e.g. `0.2`): pin a minor version for fixes only |
+| `latest` | the latest release, including the next minor version's changes            |
+| `main`   | every merge to `main`: the bleeding edge, untested by a release           |
 
 To build the image yourself (AVX-512 or Vulkan), build on the NAS, or build on a Mac and copy the image over.
 
@@ -69,7 +69,7 @@ New books show up at the next scan (5 minutes by default); `curl -X POST http://
 
 ## Releases
 
-Every crate and package has its own version, managed by [monochange](https://monochange.dev) from changesets. A change bumps its package and, through the dependency graph, the packages that use it: a `packages/ui` change bumps screens and the web app, not the server; a `crates/types` change bumps the server, not the web app. Three things get tags and GitHub releases: the **image** (`vX.Y.Z`, the root `package.json`), the **server** (`server/vX.Y.Z`) and the **web app** (`web/vX.Y.Z`). The image's version is what `/api/health` reports and Settings shows.
+Every crate and package has its own version, managed by [monochange](https://monochange.dev) from changesets. A change bumps its package and, through the dependency graph, the packages that use it: a `packages/ui` change bumps screens and the web app, not the server; a `crates/types` change bumps the server, not the web app. Three things get tags and GitHub releases: the **image** (`vX.Y.Z`, the root `package.json`), the **server** (`server/vX.Y.Z`) and the **web app** (`web/vX.Y.Z`). The image's version is what `/api/health` reports and Settings shows. The release PR also moves `compose.yaml`'s image pin to the new version.
 
 **A changeset per PR.** A PR that changes code adds a changeset naming the packages it changed and saying what changed for someone using Earmark. Anything that goes into the image (the server, the web app, `crates/`, `packages/`, the `Dockerfile`) also names `earmark`, the image:
 
