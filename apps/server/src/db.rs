@@ -917,16 +917,10 @@ pub enum Work {
     },
 }
 
-/// Leases a book that's processing with no jobs left to run, or a queued one while fewer
-/// than `max_processing` books are processing, so chunk work starts before every queued
-/// book is planned. A queued book is also leased when no job can run, so a free worker
-/// starts the next book rather than wait for the others' rounds.
-pub fn claim_book(
-    conn: &Connection,
-    now: u64,
-    ttl: u64,
-    max_processing: u32,
-) -> rusqlite::Result<Option<BookClaim>> {
+/// Leases a book that's processing with no jobs left to run, or a queued one when no job
+/// can run: a free worker starts the next book at once, and chunk work starts before
+/// every queued book is planned.
+pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
     let Some((id, process, spec, title, anchors)) = conn
         .prepare_cached(concat!(
@@ -935,10 +929,7 @@ pub fn claim_book(
                WHERE process IN ('queued', 'processing')
                  AND (lease_until IS NULL OR lease_until < ?1)
                  AND CASE process
-                   WHEN 'queued' THEN (
-                     SELECT count(*) FROM books
-                     WHERE process IN ('queued', 'processing') AND process = 'processing') < ?3
-                     OR NOT EXISTS (SELECT 1 FROM jobs j WHERE ",
+                   WHEN 'queued' THEN NOT EXISTS (SELECT 1 FROM jobs j WHERE ",
             runnable!(),
             ")
                    ELSE NOT EXISTS (
@@ -947,7 +938,7 @@ pub fn claim_book(
                ORDER BY id LIMIT 1)
              RETURNING id, process, spec, title, json_array_length(map, '$.anchors')",
         ))?
-        .query_row(params![now, lease, max_processing], |r| {
+        .query_row(params![now, lease], |r| {
             Ok((
                 r.get::<_, BookId>(0)?,
                 r.get::<_, Process>(1)?,
@@ -1282,9 +1273,7 @@ mod tests {
 
     /// Claims and plans the only queued book, with one chunk at 1 s.
     fn plan(conn: &mut Connection, now: u64) -> BookId {
-        let c = claim_book(conn, now, 10, 1)
-            .unwrap()
-            .expect("a queued book");
+        let c = claim_book(conn, now, 10).unwrap().expect("a queued book");
         assert!(matches!(c.work, Work::Plan { .. }));
         save_plan(conn, &c, &spec(), &[1000], 10_000).unwrap();
         c.id
@@ -1530,7 +1519,7 @@ mod tests {
     /// leased a third time, its last attempt.
     fn setup_failed_twice(conn: &mut Connection) -> Lease {
         replace_library(conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
-        let c = claim_book(conn, 0, 10, 1).unwrap().unwrap();
+        let c = claim_book(conn, 0, 10).unwrap().unwrap();
         save_plan(conn, &c, &spec(), &[0, 1000, 2000], 1000).unwrap();
         for attempt in 1..=2 {
             let l = lease_job(conn, 0, 10).unwrap().unwrap();
@@ -1570,7 +1559,7 @@ mod tests {
         // The other chunks aren't tried, and a late error doesn't queue the job again.
         finish_job(&conn, l.id, Err("Permission denied".into())).unwrap();
         assert!(lease_job(&conn, 1, 10).unwrap().is_none());
-        assert!(claim_book(&conn, 1, 10, 1).unwrap().is_none());
+        assert!(claim_book(&conn, 1, 10).unwrap().is_none());
         let detail = book(&conn, l.book_id).unwrap().unwrap();
         assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
         assert_eq!(
@@ -1613,7 +1602,7 @@ mod tests {
         replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
         let id = plan(&mut conn, 0);
         assert!(
-            claim_book(&conn, 0, 10, 1).unwrap().is_none(),
+            claim_book(&conn, 0, 10).unwrap().is_none(),
             "round still running"
         );
 
@@ -1640,7 +1629,7 @@ mod tests {
         );
 
         // The round is over (failed jobs count as done): the book is ready to resolve.
-        let c = claim_book(&conn, 100, 10, 1).unwrap().unwrap();
+        let c = claim_book(&conn, 100, 10).unwrap().unwrap();
         assert!(matches!(c.work, Work::Resolve { spec: ref s, anchors: None } if *s == spec()));
         save_round(
             &mut conn,
@@ -1658,7 +1647,7 @@ mod tests {
         // The next round's resolve knows what the last one found.
         let l = lease_job(&conn, 101, 10).unwrap().unwrap();
         finish_job(&conn, l.id, Ok(None)).unwrap();
-        let c = claim_book(&conn, 101, 10, 1).unwrap().unwrap();
+        let c = claim_book(&conn, 101, 10).unwrap().unwrap();
         assert!(matches!(
             c.work,
             Work::Resolve {
@@ -1669,25 +1658,11 @@ mod tests {
     }
 
     #[test]
-    fn queued_books_wait_for_a_free_worker() {
-        let mut conn = open(Path::new(":memory:")).unwrap();
-        let books = [
-            test_book("a", &["/a.epub"], &["/a.mp3"]),
-            test_book("b", &["/b.epub"], &["/b.mp3"]),
-        ];
-        replace_library(&mut conn, &books).unwrap();
-        plan(&mut conn, 0);
-        // One worker, one book processing: b isn't planned yet; with two it is.
-        assert!(claim_book(&conn, 0, 10, 1).unwrap().is_none());
-        assert!(claim_book(&conn, 0, 10, 2).unwrap().is_some());
-    }
-
-    #[test]
     fn a_job_stopped_by_a_shutdown_is_redone_at_the_next_start_without_using_an_attempt() {
         let path = temp_db("shutdown");
         let mut conn = open(&path).unwrap();
         replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
-        let c = claim_book(&conn, 0, 10, 1).unwrap().unwrap();
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
         save_plan(&mut conn, &c, &spec(), &[1000, 2000], 10_000).unwrap();
         let done = lease_job(&conn, 0, 10).unwrap().unwrap();
         finish_job(&conn, done.id, Ok(None)).unwrap();
@@ -1720,10 +1695,11 @@ mod tests {
         ];
         replace_library(&mut conn, &books).unwrap();
         let a = plan(&mut conn, 0);
-        // a's only job is running: with nothing to run, a worker plans b, though as many
-        // books are processing as the cap allows.
+        // While a has a job to run, b waits.
+        assert!(claim_book(&conn, 0, 10).unwrap().is_none());
+        // a's only job is running: a worker with nothing to run plans b.
         lease_job(&conn, 0, 10).unwrap().unwrap();
-        let c = claim_book(&conn, 0, 10, 1).unwrap().expect("b");
+        let c = claim_book(&conn, 0, 10).unwrap().expect("b");
         assert!(c.id != a && matches!(c.work, Work::Plan { .. }));
     }
 

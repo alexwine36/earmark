@@ -76,9 +76,20 @@ impl Policy {
     }
 
     /// Where to sample next; empty when the book is done. `sampled` holds every attempt
-    /// so far, silent or not.
+    /// so far, silent or not; `prev_anchors` how many anchors the last round had, `None`
+    /// before the first. A round that adds none is the last: the next would only sample
+    /// the same gaps closer.
     #[must_use]
-    pub fn refine(&self, res: &Resolution, sampled: &[u64], total_ms: u64) -> Vec<u64> {
+    pub fn refine(
+        &self,
+        res: &Resolution,
+        sampled: &[u64],
+        total_ms: u64,
+        prev_anchors: Option<usize>,
+    ) -> Vec<u64> {
+        if prev_anchors.is_some_and(|n| res.anchors.len() <= n) {
+            return Vec::new();
+        }
         let left = self.budget.saturating_sub(sampled.len());
         let min_spacing = (self.chunk_ms * 3).max(30_000);
         res.needs_samples(sampled, total_ms, min_spacing)
@@ -383,7 +394,7 @@ mod tests {
     /// The server's loop: sample, resolve, refine until `refine` comes back empty.
     fn run(policy: &Policy, total_ms: u64, matches: impl Fn(u64) -> Option<u32>) -> (usize, usize) {
         let starts: Vec<u32> = (0..=100).map(|b| b * 1000).collect();
-        let (mut sampled, mut samples, mut rounds) = (Vec::new(), Vec::new(), 0);
+        let (mut sampled, mut samples, mut rounds, mut anchors) = (Vec::new(), Vec::new(), 0, None);
         let mut next = policy.first_pass(total_ms);
         while !next.is_empty() {
             for at in next {
@@ -395,7 +406,8 @@ mod tests {
                 });
             }
             let res = resolve(&samples, &starts, &Params::default());
-            next = policy.refine(&res, &sampled, total_ms);
+            next = policy.refine(&res, &sampled, total_ms, anchors);
+            anchors = Some(res.anchors.len());
             rounds += 1;
             assert!(rounds < 1000, "refinement never ends");
         }
@@ -417,6 +429,13 @@ mod tests {
         assert!(run(&tight, 10 * hour, |_| None).1 <= 40);
         // A book that matches everywhere (25 chars/s) only refines its two ends.
         let (rounds, _) = run(&p, hour, |t| Some((t / 40) as u32));
+        assert!(rounds <= 4, "{rounds}");
+        // Ten silent minutes mid-book: refinement stops once a round adds no anchor, not
+        // after dozens of rounds bisecting the silence.
+        let silent = 20 * 60_000..30 * 60_000;
+        let (rounds, _) = run(&p, hour, |t| {
+            (!silent.contains(&t)).then_some((t / 40) as u32)
+        });
         assert!(rounds <= 4, "{rounds}");
     }
 }

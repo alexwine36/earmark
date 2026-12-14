@@ -194,7 +194,7 @@ fn sync(
     let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
     let mut transcribed_ms = 0u64;
     let mut queue = ctx.policy.first_pass(total);
-    let mut rounds = 0;
+    let (mut rounds, mut anchors) = (0, None);
     let round = loop {
         for at in queue.drain(..) {
             sampled_at.push(at);
@@ -211,8 +211,10 @@ fn sync(
                 &samples,
                 &sampled_at,
                 total,
+                anchors,
             )
         });
+        anchors = Some(round.resolution.anchors.len());
         match &mut round.outcome {
             Outcome::More(next) => queue = std::mem::take(next),
             Outcome::Ready | Outcome::NoMatch => break round,

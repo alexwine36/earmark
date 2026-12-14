@@ -30,7 +30,7 @@ const IDLE: Duration = Duration::from_secs(2);
 pub struct Config {
     pub engine: String,
     pub model: String,
-    /// Worker threads, which is also how many books are processed at once.
+    /// Worker threads.
     pub workers: u32,
 }
 
@@ -82,7 +82,7 @@ impl Worker {
 
     /// Does one piece of work; false when there's none, or the worker should idle first.
     fn step(&mut self) -> Result<bool> {
-        let claim = db::claim_book(&self.db(), now(), LEASE_SECS, self.cfg.workers)?;
+        let claim = db::claim_book(&self.db(), now(), LEASE_SECS)?;
         if let Some(c) = claim {
             let done = match &c.work {
                 Work::Plan {
@@ -205,9 +205,7 @@ mod tests {
         }
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
-        let c = db::claim_book(&conn, now(), LEASE_SECS, 1)
-            .unwrap()
-            .unwrap();
+        let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
         let spec = BookSpec {
             engine: "whisper-cpp".into(),
             model: "tiny.en".into(),

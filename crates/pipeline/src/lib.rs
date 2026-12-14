@@ -306,8 +306,14 @@ pub fn round(
     let map = resolution.block_map(book.book.blocks.iter().map(|b| b.id.to_string()), |o| {
         book.index.block_at(o)
     });
-    let next = policy.refine(&resolution, sampled, total_ms);
-    let outcome = outcome(next, resolution.anchors.len(), prev_anchors);
+    let next = policy.refine(&resolution, sampled, total_ms, prev_anchors);
+    let outcome = if !next.is_empty() {
+        Outcome::More(next)
+    } else if resolution.anchors.is_empty() {
+        Outcome::NoMatch
+    } else {
+        Outcome::Ready
+    };
     Round {
         resolution,
         map,
@@ -315,34 +321,9 @@ pub fn round(
     }
 }
 
-/// More chunks while the policy asks for them and the last round found new anchors: a
-/// round that found none stops, since the next would only sample the same gaps closer.
-fn outcome(next: Vec<u64>, anchors: usize, prev_anchors: Option<usize>) -> Outcome {
-    if !next.is_empty() && prev_anchors.is_none_or(|n| anchors > n) {
-        Outcome::More(next)
-    } else if anchors == 0 {
-        Outcome::NoMatch
-    } else {
-        Outcome::Ready
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_round_that_finds_no_new_anchor_is_the_last() {
-        assert_eq!(
-            outcome(vec![5], 0, None),
-            Outcome::More(vec![5]),
-            "first round"
-        );
-        assert_eq!(outcome(vec![5], 8, Some(7)), Outcome::More(vec![5]));
-        assert_eq!(outcome(vec![5], 7, Some(7)), Outcome::Ready);
-        assert_eq!(outcome(vec![5], 0, Some(0)), Outcome::NoMatch);
-        assert_eq!(outcome(vec![], 7, Some(3)), Outcome::Ready);
-    }
 
     #[test]
     fn job_json_is_camel_case_and_round_trips() {
