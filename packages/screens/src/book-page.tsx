@@ -99,7 +99,7 @@ export function BookPage({
       await client.process(bookId);
       await load();
     } catch (e) {
-      setError(`Couldn't sync again (${e}).`);
+      if (shown.current === bookId) setError(`Couldn't sync again (${e}).`);
     } finally {
       setSyncing(false);
     }
@@ -224,22 +224,25 @@ export function BookPage({
               <p className="text-sm text-muted-foreground">{sync.note}</p>
             )}
             {book.error && (
-              <p role="alert" className="mt-2 text-sm text-destructive">
+              <p role="status" className="mt-2 text-sm text-destructive">
                 {book.error}
               </p>
             )}
+            {/* Where processing failed: not on a partial sync that went fine, which would
+                come out the same, nor where the server refuses (awaiting review). */}
             {(book.status === "needsAttention" ||
-              (book.status === "ready" && book.sync < 100)) && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                disabled={syncing}
-                onClick={syncAgain}
-              >
-                Sync again
-              </Button>
-            )}
+              (book.status === "ready" && book.jobs.failed > 0)) &&
+              book.match.state !== "needsReview" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  disabled={syncing}
+                  onClick={syncAgain}
+                >
+                  Sync again
+                </Button>
+              )}
           </section>
         )}
 

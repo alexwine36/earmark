@@ -368,18 +368,56 @@ export const NeedsAttention: Story = {
   })(),
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "Permission denied",
-    );
+    await expect(
+      await canvas.findByText(/Permission denied/),
+    ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Sync again" }));
     await expect(args.client.process).toHaveBeenCalledWith("willows");
     await expect(
       await canvas.findByText(/queued for sync/),
     ).toBeInTheDocument();
-    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expect(canvas.queryByText(/Permission denied/)).toBeNull();
     await expect(
       canvas.queryByRole("button", { name: "Sync again" }),
     ).toBeNull();
+  },
+};
+
+/**
+ * Ready, short of 100% only because some text isn't narrated, and nothing failed: no Sync
+ * again, which would drop a working sync to come out the same. A failed chunk offers it.
+ */
+export const ReadyPartly: Story = {
+  args: {
+    client: mockClient(undefined, as({ status: "ready", sync: 54 })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Sync" });
+    await expect(
+      canvas.queryByRole("button", { name: "Sync again" }),
+    ).toBeNull();
+  },
+};
+
+export const ReadyWithAFailedChunk: Story = {
+  args: {
+    client: mockClient(
+      undefined,
+      as({
+        status: "ready",
+        sync: 54,
+        error: "decoding /books/a.mp3: ffmpeg failed",
+        jobs: { queued: 0, leased: 0, done: 39, failed: 1 },
+      }),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: "Sync again" }),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText(/ffmpeg failed/)).toBeInTheDocument();
   },
 };
 
