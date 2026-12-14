@@ -69,10 +69,12 @@ const byTitle = byText("title");
 const byAuthor = byText("author");
 const SUFFIX = /^(jr|sr|i{2,3}|iv)\.?$/i;
 /**
- * The first author's surname: their last word, not a Jr. ("Forsyth, Mark" comes as "Mark
- * Forsyth"; "Stephen Fry, David Mitchell" and "A & B" go by the first).
+ * The first author's surname: from the book's own sort key ("Le Guin, Ursula K."), else
+ * their last word, not a Jr. ("Forsyth, Mark" comes as "Mark Forsyth"; "Stephen Fry, David
+ * Mitchell" and "A & B" go by the first).
  */
 function surname(b: LibraryBook) {
+  if (b.authorSort) return b.authorSort.split(",")[0]?.trim() ?? "";
   const first = b.author.split(/[,;&]/)[0] ?? "";
   const words = first.trim().split(/\s+/);
   while (words.length > 1 && SUFFIX.test(words.at(-1) ?? "")) words.pop();

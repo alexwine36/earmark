@@ -14,6 +14,7 @@ fn scan(files: Files, metas: Metas) -> Vec<Item> {
             path: path.into(),
             size,
             mtime: 0,
+            links: Vec::new(),
         })
         .collect();
     let mut items = items(files);
@@ -432,8 +433,18 @@ fn ebooks_sharing_an_identifier_are_copies() {
 
 #[test]
 fn books_carry_the_files_in_use_and_every_file_as_keys() {
-    let books = match_books(&scan(NAS, &[]), &[], &HashSet::new());
+    let mut found = scan(NAS, &[]);
+    let sort = Some("Isaacson, Walter".to_string());
+    found
+        .iter_mut()
+        .find(|i| i.key == FRANKLIN_EBOOK)
+        .unwrap()
+        .meta
+        .author_sort
+        .clone_from(&sort);
+    let books = match_books(&found, &[], &HashSet::new());
     let franklin = &books[0];
+    assert_eq!(franklin.author_sort, sort, "the paired ebook's");
     assert_eq!(franklin.ebook[0].path, FRANKLIN_EBOOK);
     assert_eq!(franklin.audiobook[0].path, FRANKLIN_NESTED);
     assert_eq!(franklin.keys.len(), 3, "the unused copy's file too");
@@ -539,6 +550,25 @@ fn decisions_about_a_disc_follow_it_into_its_book() {
     // The split still keeps the ebook and the audiobook apart.
     let books = match_books(&items, &decisions, &HashSet::new());
     assert_eq!(books.len(), 2, "{books:?}");
+}
+
+#[test]
+fn decisions_about_a_hardlink_follow_the_path_kept() {
+    let (e, kept, twin) = ("/e/Title.epub", "/a/Title.m4b", "/z/Title.m4b");
+    let (dir, dir_twin) = ("/a/Parts", "/z/Parts");
+    // The scan kept one path of each file, the other as a link.
+    let mut items = scan(&[(e, 1), (kept, 1), ("/a/Parts/01.mp3", 1)], &[]);
+    for (key, link) in [(dir, "/z/Parts/01.mp3"), (kept, twin)] {
+        let item = items.iter_mut().find(|i| i.key == key).unwrap();
+        item.files[0].links = vec![link.into()];
+    }
+    let mut decisions = vec![pair(e, twin), keep(twin, &[kept]), split(e, dir_twin)];
+    assert!(fold_decisions(&mut decisions, &items));
+    assert_eq!(decisions, [pair(e, kept), split(e, dir)]);
+    assert!(!fold_decisions(&mut decisions, &items), "settled");
+    // The links are the book's keys too, so it keeps its id if the path kept goes.
+    let books = match_books(&items, &decisions, &HashSet::new());
+    assert!(books.iter().any(|b| b.keys.contains(&twin.to_string())));
 }
 
 #[test]

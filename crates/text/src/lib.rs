@@ -108,6 +108,9 @@ pub struct Metadata {
     pub title: Option<String>,
     pub authors: Vec<String>,
     pub identifiers: Vec<String>,
+    /// The first author as the book sorts them ("Le Guin, Ursula K."): its `opf:file-as`
+    /// (EPUB 2) or `file-as` refinement (EPUB 3).
+    pub author_sort: Option<String>,
 }
 
 /// The book's [`Metadata`] without reading its text.
@@ -117,21 +120,48 @@ pub struct Metadata {
 /// When the file isn't an EPUB or its OPF can't be parsed.
 pub fn read_metadata(path: &Path) -> Result<Metadata> {
     let (_, _, opf) = open_opf(path)?;
-    let doc = roxmltree::Document::parse(&opf)?;
-    let all = |name: &str| -> Vec<String> {
+    Ok(metadata_of(&roxmltree::Document::parse(&opf)?))
+}
+
+fn metadata_of(doc: &roxmltree::Document) -> Metadata {
+    fn text<'a>(n: roxmltree::Node<'a, '_>) -> Option<&'a str> {
+        n.text().map(str::trim).filter(|t| !t.is_empty())
+    }
+    let named = |name: &'static str| {
         doc.descendants()
-            .filter(|n| n.tag_name().name() == name)
-            .filter_map(|n| n.text())
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .map(String::from)
-            .collect()
+            .filter(move |n| n.tag_name().name() == name)
     };
-    Ok(Metadata {
+    let all = |name| {
+        named(name)
+            .filter_map(text)
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    let author_sort = named("creator").find(|n| text(*n).is_some()).and_then(|c| {
+        let refined = || {
+            let id = format!("#{}", c.attribute("id")?);
+            named("meta")
+                .find(|m| {
+                    m.attribute("refines") == Some(&id)
+                        && m.attribute("property") == Some("file-as")
+                })
+                .and_then(text)
+        };
+        c.attributes()
+            .find(|a| a.name() == "file-as")
+            .map(|a| a.value().trim())
+            .filter(|v| !v.is_empty())
+            .or_else(refined)
+            // Calibre's placeholder for an author it doesn't know.
+            .filter(|s| !s.eq_ignore_ascii_case("unknown"))
+            .map(String::from)
+    });
+    Metadata {
         title: all("title").into_iter().next(),
         authors: all("creator"),
         identifiers: all("identifier"),
-    })
+        author_sort,
+    }
 }
 
 /// The bytes of the EPUB's declared cover image: the manifest item EPUB 3 marks
@@ -663,6 +693,23 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_first_authors_sort_key() {
+        let sort = |creators: &str| {
+            let opf = format!(
+                r#"<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{creators}</metadata></package>"#
+            );
+            metadata_of(&roxmltree::Document::parse(&opf).unwrap()).author_sort
+        };
+        let epub2 = r#"<dc:creator opf:file-as="Le Guin, Ursula K." opf:role="aut">Ursula K. Le Guin</dc:creator><dc:creator opf:file-as="Other">Other</dc:creator>"#;
+        assert_eq!(sort(epub2).as_deref(), Some("Le Guin, Ursula K."));
+        let epub3 = r##"<dc:creator id="a"> </dc:creator><dc:creator id="b">Folger Shakespeare Library</dc:creator><meta refines="#a" property="file-as">Empty</meta><meta refines="#b" property="role">aut</meta><meta refines="#b" property="file-as">Folger Shakespeare Library</meta>"##;
+        assert_eq!(sort(epub3).as_deref(), Some("Folger Shakespeare Library"));
+        assert_eq!(sort("<dc:creator>Plato</dc:creator>"), None);
+        let unknown = r#"<dc:creator opf:file-as="Unknown">Unknown</dc:creator>"#;
+        assert_eq!(sort(unknown), None);
+    }
+
+    #[test]
     fn reads_tiny_epub() {
         let dir = std::env::temp_dir().join(format!("earmark-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -706,6 +753,7 @@ mod tests {
                 title: Some("Unruly".into()),
                 authors: vec!["David Mitchell".into()],
                 identifiers: vec!["9781405953207".into()],
+                author_sort: None,
             }
         );
         assert_eq!(

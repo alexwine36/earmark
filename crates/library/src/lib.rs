@@ -39,6 +39,9 @@ pub struct File {
     pub size: u64,
     /// Modification time, unix seconds. With `size`, says whether to read the file again.
     pub mtime: i64,
+    /// The file's other paths (hardlinks, such as another downloader's copy): not copies,
+    /// but keys of its book, so the book keeps its id if `path` goes.
+    pub links: Vec<String>,
 }
 
 impl AsRef<Path> for File {
@@ -54,6 +57,8 @@ pub struct Meta {
     pub authors: Vec<String>,
     /// The EPUB's identifiers (ISBN, UUID): ebooks sharing one are copies of one book.
     pub identifiers: Vec<String>,
+    /// The EPUB's sort key for its first author ("Le Guin, Ursula K."), if it has one.
+    pub author_sort: Option<String>,
 }
 
 impl Meta {
@@ -81,7 +86,7 @@ impl Meta {
             })
             .cloned(),
             authors,
-            identifiers: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -360,12 +365,17 @@ const fn other(f: Format) -> Format {
 pub struct Book {
     pub title: String,
     pub author: String,
+    /// The first author as the copy shown sorts them, if its metadata says (an EPUB's).
+    pub author_sort: Option<String>,
     /// The EPUB in use, if any.
     pub ebook: Vec<File>,
     /// The audiobook in use, in play order, if any.
     pub audiobook: Vec<File>,
-    /// Every file of the book, unused copies' included: matching any keeps the book's id.
+    /// Every file of the book, unused copies' included, and their links: matching any keeps
+    /// the book's id.
     pub keys: Vec<String>,
+    /// (link, path of its file) of every file of the book with links.
+    pub links: Vec<(String, String)>,
     pub matched: Match,
 }
 
@@ -622,20 +632,26 @@ fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
     }
 }
 
-/// Points decisions about a disc folder (`T/CD1`), made before discs were joined into one
-/// copy, at that copy (`T`), and drops those left naming one copy twice. True if any
-/// changed, to be stored.
+/// Points decisions about a copy that's now part of another at that copy, and drops those
+/// left naming one copy twice: a disc folder (`T/CD1`), from before discs were joined, at
+/// the joined copy (`T`); a file's other path (a hardlink) or its folder, at the copy
+/// holding the file. True if any changed, to be stored.
 #[must_use]
 pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
-    fn folded<'a>(items: &'a [Item], key: &str) -> Option<&'a str> {
+    let folded = |key: &str| -> Option<&str> {
         if items.iter().any(|i| i.key == key) {
             return None;
         }
+        let names = |p: &String| p == key || parent(p) == key;
         items
             .iter()
-            .find(|i| i.files.iter().any(|f| parent(&f.path) == key))
+            .find(|i| {
+                i.files
+                    .iter()
+                    .any(|f| parent(&f.path) == key || f.links.iter().any(names))
+            })
             .map(|i| i.key.as_str())
-    }
+    };
     let before = decisions.clone();
     for d in decisions.iter_mut() {
         let keys: Vec<&mut String> = match d {
@@ -644,7 +660,7 @@ pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
             Decision::Keep { keep, over } => std::iter::once(keep).chain(over).collect(),
         };
         for k in keys {
-            if let Some(to) = folded(items, k) {
+            if let Some(to) = folded(k) {
                 *k = to.into();
             }
         }
@@ -794,6 +810,7 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         let mut reasons: Vec<String> = reason.into_iter().collect();
         let mut sources = Vec::new();
         let mut keys = Vec::new();
+        let mut links = Vec::new();
         for g in [e, a].into_iter().flatten() {
             let format = items[groups[g][0]].format;
             if !settled[g] {
@@ -812,7 +829,10 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
                     author: sides[i].author.clone(),
                     in_use: n == 0,
                 });
-                keys.extend(items[i].files.iter().map(|f| f.path.clone()));
+                for f in &items[i].files {
+                    keys.extend(std::iter::once(&f.path).chain(&f.links).cloned());
+                    links.extend(f.links.iter().map(|l| (l.clone(), f.path.clone())));
+                }
             }
         }
         let files =
@@ -821,9 +841,11 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         Book {
             title: main.title.clone(),
             author: main.author.clone(),
+            author_sort: main.item.meta.author_sort.clone(),
             ebook: files(e),
             audiobook: files(a),
             keys,
+            links,
             matched: Match {
                 state: if reasons.is_empty() {
                     MatchState::Confident

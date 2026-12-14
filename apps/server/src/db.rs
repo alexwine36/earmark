@@ -197,6 +197,12 @@ const MIGRATIONS: &[&str] = &[
     // NULL where they aren't known yet.
     "ALTER TABLE positions ADD COLUMN place TEXT;
      ALTER TABLE books ADD COLUMN audio_chapters TEXT;",
+    // v10: the first author as the book sorts them (an EPUB's `file-as`); NULL when its
+    // files don't say, until the next scan reads them.
+    // A key that is another path of a file (a hardlink) names that file's path in `file`,
+    // so it stays one after the path is gone.
+    "ALTER TABLE books ADD COLUMN author_sort TEXT;
+     ALTER TABLE book_keys ADD COLUMN file TEXT;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -316,24 +322,41 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     .prepare_cached("SELECT files_sig, process FROM books WHERE id = ?1")?
                     .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 tx.prepare_cached(
-                    "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5
+                    "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5,
+                       author_sort = ?6
                      WHERE id = ?1",
                 )?
-                .execute(params![id, b.title, b.author, sig, matched])?;
+                .execute(params![
+                    id,
+                    b.title,
+                    b.author,
+                    sig,
+                    matched,
+                    b.author_sort
+                ])?;
                 (id, process, old_sig != sig)
             }
             None => {
                 tx.prepare_cached(
-                    "INSERT INTO books (title, author, files_sig, matched) VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO books (title, author, files_sig, matched, author_sort)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?
-                .execute(params![b.title, b.author, sig, matched])?;
+                .execute(params![
+                    b.title,
+                    b.author,
+                    sig,
+                    matched,
+                    b.author_sort
+                ])?;
                 (BookId(tx.last_insert_rowid()), None, true)
             }
         };
-        let mut key =
-            tx.prepare_cached("INSERT OR IGNORE INTO book_keys (key, book_id) VALUES (?1, ?2)")?;
+        let mut key = tx.prepare_cached(
+            "INSERT OR IGNORE INTO book_keys (key, book_id, file) VALUES (?1, ?2, ?3)",
+        )?;
         for k in &b.keys {
-            key.execute(params![k, id])?;
+            let file = b.links.iter().find(|(l, _)| l == k).map(|(_, f)| f);
+            key.execute(params![k, id, file])?;
         }
         let mut file = tx.prepare_cached(
             "INSERT INTO files (book_id, media_type, path, size) VALUES (?1, ?2, ?3, ?4)",
@@ -413,7 +436,8 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters
+  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
+  author_sort
 FROM books LEFT JOIN positions p ON p.book_id = books.id";
 
 /// Nullable stored JSON.
@@ -500,6 +524,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
         author: display_author(r.get(2)?),
+        author_sort: r.get(18)?,
         progress: progress(
             json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(),
             r.get(9)?,
@@ -646,6 +671,13 @@ pub fn has_files_under(conn: &Connection, path: &Path) -> rusqlite::Result<bool>
 pub fn files_in_use(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
     conn.prepare("SELECT path FROM files")?
         .query_map([], |r| r.get(0))?
+        .collect()
+}
+
+/// Every stored (path, path of the file it's a hardlink of).
+pub fn links(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    conn.prepare("SELECT key, file FROM book_keys WHERE file IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
 }
 
@@ -1133,6 +1165,7 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
                 path: s.to_string(),
                 size: 1,
                 mtime: 0,
+                links: Vec::new(),
             })
             .collect()
     };
@@ -1144,6 +1177,8 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
             .collect(),
         title: title.to_uppercase(),
         author: "Author".into(),
+        author_sort: None,
+        links: Vec::new(),
         ebook: files(ebook),
         audiobook: files(audiobook),
         matched: Match::default(),
@@ -1220,12 +1255,27 @@ mod tests {
         );
         let mut a = test_book("a", &["/a.epub"], &[]);
         a.title = "A renamed".into();
-        replace_library(&mut conn, &[a, test_book("c", &[], &["/c.m4b"])]).unwrap();
+        a.author_sort = Some("Le Guin, Ursula K.".into());
+        let mut c = test_book("c", &[], &["/c.m4b"]);
+        c.author_sort = Some("Folger Shakespeare Library".into());
+        replace_library(&mut conn, &[a, c]).unwrap();
         assert_eq!(
             summary(&conn),
             [
                 ("A renamed".into(), LibraryStatus::EbookOnly),
                 ("C".into(), LibraryStatus::AudiobookOnly),
+            ]
+        );
+        let sorts: Vec<_> = library(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.author_sort)
+            .collect();
+        assert_eq!(
+            sorts,
+            [
+                Some("Le Guin, Ursula K.".into()),
+                Some("Folger Shakespeare Library".into())
             ]
         );
         let files: i64 = conn
