@@ -9,6 +9,8 @@ import { chapterSpan } from "./sync";
 type Chapter = TocEntry & {
   /** Its blocks' most common sync state, the weaker on a tie; none without a map. */
   state?: State;
+  /** Some of it is in the audio; none without a map. Notes and sources never are. */
+  narrated?: boolean;
 };
 
 /** Each chapter (`toc`) in reading order, with its sync state. */
@@ -21,16 +23,18 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
     const state = (Object.keys(count) as State[]).reduce((a, b) =>
       count[b] >= count[a] ? b : a,
     );
-    return { ...c, state };
+    return { ...c, state, narrated: count.anchored + count.guessed > 0 };
   });
 }
 
-/** How many chapters from the start are synced, closely or surely, without a gap. */
+/**
+ * Of the narrated chapters, how many from the start are synced, closely or surely, without
+ * a gap, and how many there are: what the sync is measured against.
+ */
 export function syncedThrough(list: Chapter[]) {
-  const gap = list.findIndex(
-    (c) => c.state !== "anchored" && c.state !== "guessed",
-  );
-  return gap === -1 ? list.length : gap;
+  const narrated = list.filter((c) => c.narrated);
+  const gap = narrated.findIndex((c) => c.state === "unresolved");
+  return { through: gap === -1 ? narrated.length : gap, of: narrated.length };
 }
 
 /** The audio chapter playing at `ms`: its index, -1 before the first. */

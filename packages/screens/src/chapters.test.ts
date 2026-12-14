@@ -147,7 +147,30 @@ test("front matter that isn't synced doesn't stop the synced count", () => {
   // The cover, title page and Contents aren't in the audio.
   const list = chapters(headed, mapOf(headed, [0, 1, 2, 3]));
   expect(list.map((c) => c.state)).toEqual(["anchored", "anchored"]);
-  expect(syncedThrough(list)).toBe(2);
+  expect(syncedThrough(list)).toEqual({ through: 2, of: 2 });
+});
+
+test("the synced count is of the narrated chapters only", () => {
+  // A character list the front-matter rule doesn't know, two chapters, and the notes:
+  // none of the list and notes is in the audio.
+  const b = book("The Characters", "One", "Two", "Notes");
+  const list = chapters(b, mapOf(b, [0, 1, 6, 7]));
+  expect(list.map((c) => c.narrated)).toEqual([false, true, true, false]);
+  expect(syncedThrough(list)).toEqual({ through: 2, of: 2 });
+});
+
+test("the notes' sections are nested in Notes, up to the next back matter", () => {
+  const list = toc(
+    book("One", "Two", "Notes", "Chapter 1", "Chapter 2", "Index"),
+  );
+  expect(list.map((c) => [c.title, c.nested ?? false])).toEqual([
+    ["One", false],
+    ["Two", false],
+    ["Notes", false],
+    ["Chapter 1", true],
+    ["Chapter 2", true],
+    ["Index", false],
+  ]);
 });
 
 test("each chapter takes its blocks' most common sync state", () => {
@@ -166,10 +189,11 @@ test("each chapter takes its blocks' most common sync state", () => {
   ]);
   expect(
     syncedThrough([
-      { title: "1", first: 0, last: 0, state: "anchored" },
-      { title: "2", first: 1, last: 1, state: "unresolved" },
+      { title: "1", first: 0, last: 0, state: "anchored", narrated: true },
+      { title: "2", first: 1, last: 1, state: "unresolved", narrated: true },
+      { title: "3", first: 2, last: 2, state: "anchored", narrated: true },
     ]),
-  ).toBe(1);
+  ).toEqual({ through: 1, of: 3 });
 });
 
 test("the place names the chapter, and times what's left of all of it", () => {

@@ -105,7 +105,7 @@ pub struct LibraryBook {
     /// Reading position, 0–100.
     pub progress: u8,
     pub status: LibraryStatus,
-    /// Share of blocks synced to the audio, 0–100.
+    /// Share of the narrated chapters' blocks synced to the audio, 0–100 (`BlockMap::synced_pct`).
     pub sync: u8,
     /// Sync state per chapter, in reading order. Empty until processing starts.
     pub chapters: Vec<State>,
@@ -198,11 +198,21 @@ pub struct MappedBlock {
 }
 
 impl BlockMap {
-    /// Share of blocks that have a time (anchored or guessed), 0–100.
+    /// Share of blocks that have a time (anchored or guessed), 0–100, counting only the
+    /// narrated chapters (spine items with a timed block): notes and sources never are.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
-        let synced = self.blocks.iter().filter(|b| b.start_ms.is_some()).count();
-        u8::try_from(100 * synced / self.blocks.len().max(1)).expect("a share is at most 100")
+        fn spine(b: &MappedBlock) -> &str {
+            b.id.split(':').next().unwrap_or_default()
+        }
+        let timed = || self.blocks.iter().filter(|b| b.start_ms.is_some());
+        let narrated: std::collections::HashSet<_> = timed().map(spine).collect();
+        let of = self
+            .blocks
+            .iter()
+            .filter(|b| narrated.contains(&spine(b)))
+            .count();
+        u8::try_from(100 * timed().count() / of.max(1)).expect("a share is at most 100")
     }
 }
 
@@ -311,6 +321,34 @@ pub struct JobCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synced_share_counts_only_narrated_chapters() {
+        let block = |id: &str, start_ms: Option<u32>| MappedBlock {
+            id: id.into(),
+            state: if start_ms.is_some() {
+                State::Anchored
+            } else {
+                State::Unresolved
+            },
+            start_ms,
+            early_ms: None,
+            between: None,
+        };
+        let mut map = BlockMap {
+            // A chapter half synced, and notes with no narration.
+            blocks: vec![
+                block("1:p:0-9", Some(0)),
+                block("1:p:9-20", None),
+                block("2:p:0-9", None),
+                block("2:p:9-20", None),
+            ],
+            anchors: Vec::new(),
+        };
+        assert_eq!(map.synced_pct(), 50);
+        map.blocks.clear();
+        assert_eq!(map.synced_pct(), 0);
+    }
 
     #[test]
     fn export_typescript_bindings() {

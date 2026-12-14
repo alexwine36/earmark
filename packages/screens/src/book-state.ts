@@ -61,9 +61,19 @@ const FRONT =
 /** Matter anywhere, the back included, that isn't the book's: copyright, the author's note. */
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
+/** The endnotes: the sections after it ("Chapter 1", …) are its own, not the book's chapters. */
+const NOTES = /^(end ?)?notes\.?$/i;
+/** Back matter after the notes, which ends them. */
+const AFTER_NOTES =
+  /^(index|bibliography|(selected )?sources|acknowledge?ments|glossary|(illustration|photo(graph)?|picture|image) credits)\b/i;
 
-/** A chapter of the book: its name and its first and last block index. */
-export type TocEntry = { title: string; first: number; last: number };
+/** A chapter of the book: its name, its first and last block index, and if it's a section of the notes. */
+export type TocEntry = {
+  title: string;
+  first: number;
+  last: number;
+  nested?: true;
+};
 
 /**
  * The book's chapters, named one way for the book page and the reader's Contents. Front
@@ -71,7 +81,8 @@ export type TocEntry = { title: string; first: number; last: number };
  * heading is a chapter (unless it's copyright or the author's note). When most
  * items have a heading, an untitled item continues the chapter before it; else headings
  * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
- * leaving out image-only ones.
+ * leaving out image-only ones. The sections after Notes are nested in it, up to the next
+ * back matter (Index, Acknowledgements).
  */
 export function toc(blocks: ContentBlock[]) {
   const items = [...spineRanges(blocks).values()].map(([first, last]) => {
@@ -106,6 +117,12 @@ export function toc(blocks: ContentBlock[]) {
     } else if (headed) {
       if (prev?.last === first - 1) prev.last = last;
     } else if (!images) out.push({ title: `Chapter ${++n}`, first, last });
+  }
+  let notes = false;
+  for (const c of out) {
+    if (notes && AFTER_NOTES.test(c.title)) notes = false;
+    else if (notes) c.nested = true;
+    else notes = NOTES.test(c.title);
   }
   return out;
 }

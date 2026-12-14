@@ -121,15 +121,18 @@ export function PlayerView(p: PlayerViewProps) {
           </div>
           <h1 className="truncate font-reading text-xl">{p.title}</h1>
         </div>
-        {/* The whole sentence: the cover shrinks for it, and past 35% of the screen it
-            scrolls between fades, so the transport stays on screen. */}
-        <div className="mt-1 max-h-[35dvh] shrink-0 overflow-y-auto py-3 [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)]">
+        {/* The sentence in a box of four lines (at most 35% of the screen), so nothing
+            moves when it changes; a longer one scrolls between fades, from its top. */}
+        <div
+          key={p.now}
+          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)]"
+          style={{ fontSize: p.fontSize * 1.25 }}
+        >
           <button
             type="button"
             title="Read from here"
             onClick={p.onRead}
-            className="min-h-[3lh] w-full font-reading leading-snug text-pretty italic"
-            style={{ fontSize: p.fontSize * 1.25 }}
+            className="w-full text-pretty italic"
           >
             {p.now}
           </button>
