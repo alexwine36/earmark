@@ -315,12 +315,30 @@ async fn serve(cfg: Config) -> Result<()> {
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!("listening on {}", listener.local_addr()?);
-    // Engine work is blocking, so the worker runs on its own threads.
-    worker::spawn(state.clone(), cfg.worker.clone());
+    // Engine work is blocking, so the worker runs on its own threads. Without a writable
+    // model cache no model can download: books stay readable and processing waits.
+    let cache = engine::model_cache();
+    match writable(&cache) {
+        Ok(()) => worker::spawn(state.clone(), cfg.worker.clone()),
+        Err(e) => eprintln!(
+            "processing is off: {e:#}. Make {} writable by the server's user (or set HF_HOME \
+             to a folder that is) and restart.",
+            cache.display()
+        ),
+    }
     let app = app(state.clone(), &cfg.web_dir);
     tokio::spawn(scan::run(state, cfg.library_dirs, cfg.scan_interval));
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Creates `dir` if it's missing and checks a file can be written in it.
+fn writable(dir: &Path) -> Result<()> {
+    let probe = dir.join(".earmark-write-check");
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&probe, ""))
+        .and_then(|()| std::fs::remove_file(&probe))
+        .with_context(|| format!("the model cache {} isn't writable", dir.display()))
 }
 
 /// `DATA_DIR/earmark.db`, first renaming the database from before the project was called
@@ -375,6 +393,21 @@ mod tests {
         db_path(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("earmark.db")).unwrap(), "");
         assert!(dir.join("read-sync.db").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unwritable_model_cache_is_named() {
+        let dir = std::env::temp_dir().join(format!("earmark-cache-{}", std::process::id()));
+        let cache = dir.join("hf/hub");
+        writable(&cache).unwrap();
+        assert!(cache.is_dir());
+        let lock = Lock::new(&cache, 0);
+        if lock.locked() {
+            let err = format!("{:#}", writable(&cache).unwrap_err());
+            assert!(err.contains(&cache.display().to_string()), "{err}");
+        }
+        drop(lock);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

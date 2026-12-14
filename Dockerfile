@@ -49,7 +49,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 COPY --from=server /usr/local/bin/earmark-server /usr/local/bin/
 COPY --from=web /src/apps/web/dist/client /app/web
 # Models download into the Hugging Face cache on first use; keep it on the data volume.
-ENV DATA_DIR=/data HF_HOME=/data/hf WEB_DIR=/app/web PORT=8080
+# HOME too: run as another user (compose `user:`), HOME would be /, which isn't writable.
+ENV DATA_DIR=/data HF_HOME=/data/hf HOME=/data WEB_DIR=/app/web PORT=8080
 # The image's release version (docker.yml), which /api/health reports and Settings shows.
 ARG EARMARK_VERSION=dev
 ENV EARMARK_VERSION=$EARMARK_VERSION
