@@ -622,20 +622,34 @@ fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
     }
 }
 
-/// Points decisions about a disc folder (`T/CD1`), made before discs were joined into one
-/// copy, at that copy (`T`), and drops those left naming one copy twice. True if any
-/// changed, to be stored.
+/// Points decisions about a copy that's now part of another at that copy, and drops those
+/// left naming one copy twice: a disc folder (`T/CD1`), from before discs were joined, at
+/// the joined copy (`T`); a hardlink's path or folder, in `twins` as (dropped path, path
+/// kept), at the copy holding the path kept. True if any changed, to be stored.
 #[must_use]
-pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
-    fn folded<'a>(items: &'a [Item], key: &str) -> Option<&'a str> {
+pub fn fold_decisions(
+    decisions: &mut Vec<Decision>,
+    items: &[Item],
+    twins: &[(String, String)],
+) -> bool {
+    let folded = |key: &str| -> Option<&str> {
         if items.iter().any(|i| i.key == key) {
             return None;
         }
+        let kept = twins
+            .iter()
+            .find(|(d, _)| d == key || parent(d) == key)
+            .map(|(_, k)| k);
         items
             .iter()
-            .find(|i| i.files.iter().any(|f| parent(&f.path) == key))
+            .find(|i| {
+                i.files.iter().any(|f| match kept {
+                    Some(k) => f.path == *k,
+                    None => parent(&f.path) == key,
+                })
+            })
             .map(|i| i.key.as_str())
-    }
+    };
     let before = decisions.clone();
     for d in decisions.iter_mut() {
         let keys: Vec<&mut String> = match d {
@@ -644,7 +658,7 @@ pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
             Decision::Keep { keep, over } => std::iter::once(keep).chain(over).collect(),
         };
         for k in keys {
-            if let Some(to) = folded(items, k) {
+            if let Some(to) = folded(k) {
                 *k = to.into();
             }
         }

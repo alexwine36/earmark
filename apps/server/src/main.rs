@@ -771,6 +771,35 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A hardlink of a file already scanned (another downloader's copy) is the same file:
+    /// the book keeps its id and the path it used, with no copies to choose between.
+    #[test]
+    fn a_hardlink_is_one_file_not_two_copies() {
+        let root = std::env::temp_dir().join(format!("earmark-links-{}", std::process::id()));
+        let (used, link) = (root.join("z/Title.m4b"), root.join("a/Title.m4b"));
+        for dir in [root.join("a"), root.join("z")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(&used, "a").unwrap();
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            root.with_extension("covers"),
+        );
+        let roots = [root.clone()];
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
+        let before = db::library(&state.db()).unwrap();
+
+        std::fs::hard_link(&used, &link).unwrap();
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
+        let after = db::library(&state.db()).unwrap();
+        assert_eq!(after[0].id, before[0].id);
+        let keys: Vec<_> = after[0].matched.sources.iter().map(|s| &s.key).collect();
+        // The path in use, though the link's sorts first.
+        assert_eq!(keys, [used.to_str().unwrap()]);
+        assert!(after[0].matched.reasons.is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A tree laid out like Shelfmark's, with no metadata (the audio isn't real), so books
     /// are matched by their names; then the review endpoints and rescans.
     #[tokio::test]

@@ -3,7 +3,8 @@
 //! record the user's decisions and match again.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap, HashSet},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     time::{Duration, UNIX_EPOCH},
 };
@@ -32,12 +33,19 @@ fn skipped(name: &str) -> bool {
     name.starts_with('.') || HOUSEKEEPING.contains(&name)
 }
 
-/// Every file under `dir`, skipping hidden and NAS housekeeping entries and names that
+/// A file's device and inode: its hardlinks share them.
+type Inode = (u64, u64);
+
+/// Every file under `dir` with its [`Inode`], skipping hidden and NAS housekeeping entries and names that
 /// aren't UTF-8. Linked files are followed, broken links skipped; linked folders aren't
 /// followed, since one pointing up the tree would loop forever. A folder below `dir` that
 /// can't be read, or that holds an entry that can't, is logged and added to `unread`, whose
 /// books the scan keeps as they were; `dir` itself failing to list is the error.
-fn walk(dir: &Path, out: &mut Vec<File>, unread: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn walk(
+    dir: &Path,
+    out: &mut Vec<(File, Inode)>,
+    unread: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
     fn skip(unread: &mut Vec<PathBuf>, path: PathBuf, e: &std::io::Error) {
         eprintln!(
             "scan: can't read {}: {e}; keeping its books",
@@ -83,14 +91,39 @@ fn walk(dir: &Path, out: &mut Vec<File>, unread: &mut Vec<PathBuf>) -> std::io::
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            out.push(File {
-                path: p.into(),
-                size: meta.len(),
-                mtime,
-            });
+            out.push((
+                File {
+                    path: p.into(),
+                    size: meta.len(),
+                    mtime,
+                },
+                (meta.dev(), meta.ino()),
+            ));
         }
     }
     Ok(())
+}
+
+/// One path per file: hardlinks (another downloader's copy) are one file, not two copies.
+/// Keeps the path in use, so the book isn't processed again, else the first. Returns the
+/// files, and each path dropped with the one kept.
+fn one_path_each(
+    found: Vec<(File, Inode)>,
+    in_use: &HashSet<String>,
+) -> (Vec<File>, Vec<(String, String)>) {
+    let mut by_inode: BTreeMap<Inode, Vec<File>> = BTreeMap::new();
+    for (f, inode) in found {
+        by_inode.entry(inode).or_default().push(f);
+    }
+    let (mut files, mut twins) = (Vec::new(), Vec::new());
+    for mut links in by_inode.into_values() {
+        let rank = |f: &File| (!in_use.contains(&f.path), f.path.clone());
+        links.sort_by_key(rank);
+        let kept = links.remove(0);
+        twins.extend(links.into_iter().map(|f| (f.path, kept.path.clone())));
+        files.push(kept);
+    }
+    (files, twins)
 }
 
 /// The copy's OPF or tags; none (so matching goes by its names) if they can't be read.
@@ -159,6 +192,7 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
             Vec::new()
         }
     };
+    let (files, twins) = one_path_each(files, &db::files_in_use(&state.db())?);
     let mut items = library::items(files);
     items.retain(|i| !kept.iter().any(|k| k.key == i.key));
     for item in &mut items {
@@ -173,7 +207,7 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
         let mut guard = state.items();
         // Under the lock, like a review's read-change-write of decisions.
         let mut decisions = db::decisions(&state.db())?;
-        if library::fold_decisions(&mut decisions, &items) {
+        if library::fold_decisions(&mut decisions, &items, &twins) {
             db::save_decisions(&mut state.db(), &decisions)?;
         }
         *guard = Some(items);
