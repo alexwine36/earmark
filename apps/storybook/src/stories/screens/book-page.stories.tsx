@@ -338,6 +338,51 @@ export const PairedIntoAnotherBook: Story = {
   },
 };
 
+/**
+ * Processing stopped: the page says why, and "Sync again" queues the book. Once queued, the
+ * reason and the action go.
+ */
+export const NeedsAttention: Story = {
+  args: (() => {
+    let queued = false;
+    const base = mockClient(
+      undefined,
+      as({
+        status: "needsAttention",
+        error:
+          "downloading ggerganov/whisper.cpp/ggml-base.en.bin into /data/hf/hub: Permission denied (os error 13)",
+      }),
+    );
+    return {
+      client: {
+        ...base,
+        getBook: async (id: string) => {
+          const b = await base.getBook(id);
+          return queued ? { ...b, status: "queued" as const, error: null } : b;
+        },
+        process: fn(async () => {
+          queued = true;
+        }),
+      },
+    };
+  })(),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Permission denied",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Sync again" }));
+    await expect(args.client.process).toHaveBeenCalledWith("willows");
+    await expect(
+      await canvas.findByText(/queued for sync/),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByRole("alert")).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Sync again" }),
+    ).toBeNull();
+  },
+};
+
 /** An EPUB the server can't read (DRM, damaged): the rest of the page still works. */
 export const UnreadableEbook: Story = {
   args: {

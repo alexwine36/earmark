@@ -91,6 +91,20 @@ export function BookPage({
     await load();
   };
 
+  /** Processes the book again; done once the page shows it queued. */
+  const [syncing, setSyncing] = useState(false);
+  const syncAgain = async () => {
+    setSyncing(true);
+    try {
+      await client.process(bookId);
+      await load();
+    } catch (e) {
+      setError(`Couldn't sync again (${e}).`);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const tint = useTint(data?.book.tint);
   const back = (
     <Button
@@ -190,11 +204,6 @@ export function BookPage({
             read={f.ebook ? () => onOpen("read") : undefined}
             listen={f.audiobook ? () => onOpen("listen") : undefined}
           />
-          {book.error && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {book.error}
-            </p>
-          )}
         </section>
 
         {book.match.state === "needsReview" && (
@@ -213,6 +222,23 @@ export function BookPage({
             </p>
             {sync.note && (
               <p className="text-sm text-muted-foreground">{sync.note}</p>
+            )}
+            {book.error && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                {book.error}
+              </p>
+            )}
+            {(book.status === "needsAttention" ||
+              (book.status === "ready" && book.sync < 100)) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                disabled={syncing}
+                onClick={syncAgain}
+              >
+                Sync again
+              </Button>
             )}
           </section>
         )}

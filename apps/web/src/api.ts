@@ -41,6 +41,9 @@ export const httpClient: DataClient = {
   },
   review: async (id, action, review) =>
     (await send("POST", `${book(id)}/${action}`, review)).json(),
+  process: async (id) => {
+    await send("POST", `${book(id)}/process`, null);
+  },
   assetUrl: (id, href) =>
     `${book(id)}/assets/${href.split("/").map(encodeURIComponent).join("/")}`,
   coverUrl: (id, cover, size) =>
