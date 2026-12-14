@@ -1,0 +1,968 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-14T23:31:38Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.2.1",
+    "@repo/screens": "0.2.1",
+    "audio": "0.2.1",
+    "cli": "0.1.3",
+    "earmark": "0.2.1",
+    "engine": "0.1.1",
+    "index": "0.1.1",
+    "library": "0.1.3",
+    "pipeline": "0.1.3",
+    "resolver": "0.1.3",
+    "server": "0.3.1",
+    "text": "0.1.1",
+    "types": "0.3.1",
+    "web": "0.2.1"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.2.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.2.1",
+      "rendered_title": "@repo/bindings v0.2.1 (2026-12-14)",
+      "rendered_changelog_title": "@repo/bindings [0.2.1](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.2.1) (2026-12-14)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.2.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.2.1",
+      "rendered_title": "@repo/screens v0.2.1 (2026-12-14)",
+      "rendered_changelog_title": "@repo/screens [0.2.1](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.2.1) (2026-12-14)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "audio",
+      "kind": "package",
+      "version": "0.2.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "audio/v0.2.1",
+      "rendered_title": "audio v0.2.1 (2026-12-14)",
+      "rendered_changelog_title": "audio [0.2.1](https://github.com/alexwine36/earmark/releases/tag/audio/v0.2.1) (2026-12-14)",
+      "members": [
+        "audio"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.3",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.3",
+      "rendered_title": "cli v0.1.3 (2026-12-14)",
+      "rendered_changelog_title": "cli [0.1.3](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.3) (2026-12-14)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.2.1",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.2.1",
+      "rendered_title": "v0.2.1 (2026-12-14)",
+      "rendered_changelog_title": "[0.2.1](https://github.com/alexwine36/earmark/releases/tag/v0.2.1) (2026-12-14)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "engine",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "engine/v0.1.1",
+      "rendered_title": "engine v0.1.1 (2026-12-14)",
+      "rendered_changelog_title": "engine [0.1.1](https://github.com/alexwine36/earmark/releases/tag/engine/v0.1.1) (2026-12-14)",
+      "members": [
+        "engine"
+      ]
+    },
+    {
+      "id": "index",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "index/v0.1.1",
+      "rendered_title": "index v0.1.1 (2026-12-14)",
+      "rendered_changelog_title": "index [0.1.1](https://github.com/alexwine36/earmark/releases/tag/index/v0.1.1) (2026-12-14)",
+      "members": [
+        "index"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.1.3",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.1.3",
+      "rendered_title": "library v0.1.3 (2026-12-14)",
+      "rendered_changelog_title": "library [0.1.3](https://github.com/alexwine36/earmark/releases/tag/library/v0.1.3) (2026-12-14)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.1.3",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.1.3",
+      "rendered_title": "pipeline v0.1.3 (2026-12-14)",
+      "rendered_changelog_title": "pipeline [0.1.3](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.1.3) (2026-12-14)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.3",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.3",
+      "rendered_title": "resolver v0.1.3 (2026-12-14)",
+      "rendered_changelog_title": "resolver [0.1.3](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.3) (2026-12-14)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.3.1",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.3.1",
+      "rendered_title": "server v0.3.1 (2026-12-14)",
+      "rendered_changelog_title": "server [0.3.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.3.1) (2026-12-14)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "text",
+      "kind": "package",
+      "version": "0.1.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "text/v0.1.1",
+      "rendered_title": "text v0.1.1 (2026-12-14)",
+      "rendered_changelog_title": "text [0.1.1](https://github.com/alexwine36/earmark/releases/tag/text/v0.1.1) (2026-12-14)",
+      "members": [
+        "text"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.3.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.3.1",
+      "rendered_title": "types v0.3.1 (2026-12-14)",
+      "rendered_changelog_title": "types [0.3.1](https://github.com/alexwine36/earmark/releases/tag/types/v0.3.1) (2026-12-14)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.2.1",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.2.1",
+      "rendered_title": "web v0.2.1 (2026-12-14)",
+      "rendered_changelog_title": "web [0.2.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.1) (2026-12-14)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "audio",
+    "cli",
+    "earmark",
+    "engine",
+    "index",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "text",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/audio/Cargo.toml",
+    "crates/cli/Cargo.toml",
+    "crates/engine/Cargo.toml",
+    "crates/index/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/text/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "audio",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.3",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "engine",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "index",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.3",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.3",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.3",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "text",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797200000-hardlinks-author-sort.md",
+    ".changeset/1797230000-narrated-sync.md",
+    ".changeset/1797260000-model-cache-sync-again.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797200000-hardlinks-author-sort.md",
+      "summary": "Hardlinked copies of one audiobook (another downloader's) are one file, not \"2 copies\" to choose between; authors sort and show by the EPUB's own sort key, so \"Le Guin\", \"van Beethoven\" and organisations sort right",
+      "details": null,
+      "targets": [
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "text",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "37c10b00ca507d28dd3c91666325cad6064c6113",
+            "short_sha": "37c10b0",
+            "url": "https://github.com/alexwine36/earmark/commit/37c10b00ca507d28dd3c91666325cad6064c6113",
+            "authored_at": "2026-12-14T15:15:04-07:00",
+            "committed_at": "2026-12-14T15:15:04-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#31",
+            "title": "fix(library): hardlinks are one file, and authors sort by the EPUB's file-as",
+            "url": "https://github.com/alexwine36/earmark/pull/31",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "37c10b00ca507d28dd3c91666325cad6064c6113",
+            "short_sha": "37c10b0",
+            "url": "https://github.com/alexwine36/earmark/commit/37c10b00ca507d28dd3c91666325cad6064c6113",
+            "authored_at": "2026-12-14T15:15:04-07:00",
+            "committed_at": "2026-12-14T15:15:04-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#31",
+            "title": "fix(library): hardlinks are one file, and authors sort by the EPUB's file-as",
+            "url": "https://github.com/alexwine36/earmark/pull/31",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#24",
+            "title": "Library: author names with particles and organisations sort and display wrong",
+            "url": "https://github.com/alexwine36/earmark/issues/24",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#29",
+            "title": "Library: hardlinked copies of one audiobook show as two copies",
+            "url": "https://github.com/alexwine36/earmark/issues/29",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797230000-narrated-sync.md",
+      "summary": "The book page counts sync against the narrated chapters, so front matter and notes no longer make it say \"Synced through chapter 0\", with a note saying so; a book with nothing synced says \"Not synced yet\". Endnote sections sit under Notes in the chapter list, and the player's sentence no longer moves anything when it changes length",
+      "details": null,
+      "targets": [
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7d3ec0fdd6a690810cbc34c36271f68f83b3e221",
+            "short_sha": "7d3ec0f",
+            "url": "https://github.com/alexwine36/earmark/commit/7d3ec0fdd6a690810cbc34c36271f68f83b3e221",
+            "authored_at": "2026-12-14T15:15:21-07:00",
+            "committed_at": "2026-12-14T15:15:21-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#32",
+            "title": "fix(screens): count sync against narrated chapters, nest the notes, steady the read-along view",
+            "url": "https://github.com/alexwine36/earmark/pull/32",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7d3ec0fdd6a690810cbc34c36271f68f83b3e221",
+            "short_sha": "7d3ec0f",
+            "url": "https://github.com/alexwine36/earmark/commit/7d3ec0fdd6a690810cbc34c36271f68f83b3e221",
+            "authored_at": "2026-12-14T15:15:21-07:00",
+            "committed_at": "2026-12-14T15:15:21-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#32",
+            "title": "fix(screens): count sync against narrated chapters, nest the notes, steady the read-along view",
+            "url": "https://github.com/alexwine36/earmark/pull/32",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#28",
+            "title": "Book page: count sync against narrated chapters, keep the nested chapter list, and steady the read-along view",
+            "url": "https://github.com/alexwine36/earmark/issues/28",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#33",
+            "title": "Chapters: read the EPUB's own table of contents (nav.xhtml / toc.ncx) for nesting and titles",
+            "url": "https://github.com/alexwine36/earmark/issues/33",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797260000-model-cache-sync-again.md",
+      "summary": "Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user. If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "engine",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "audio",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "63c7f0afaa7b9b03f1e5572919cc49712e91d7f1",
+            "short_sha": "63c7f0a",
+            "url": "https://github.com/alexwine36/earmark/commit/63c7f0afaa7b9b03f1e5572919cc49712e91d7f1",
+            "authored_at": "2026-12-14T16:31:21-07:00",
+            "committed_at": "2026-12-14T16:31:21-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#35",
+            "title": "fix(server): models download into HF_HOME, a setup error stops the book once, and Sync again recovers it",
+            "url": "https://github.com/alexwine36/earmark/pull/35",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "63c7f0afaa7b9b03f1e5572919cc49712e91d7f1",
+            "short_sha": "63c7f0a",
+            "url": "https://github.com/alexwine36/earmark/commit/63c7f0afaa7b9b03f1e5572919cc49712e91d7f1",
+            "authored_at": "2026-12-14T16:31:21-07:00",
+            "committed_at": "2026-12-14T16:31:21-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#35",
+            "title": "fix(server): models download into HF_HOME, a setup error stops the book once, and Sync again recovers it",
+            "url": "https://github.com/alexwine36/earmark/pull/35",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#26",
+            "title": "Processing: the model download ignores HF_HOME, a fatal error retries per chunk, and a failed sync can't be recovered",
+            "url": "https://github.com/alexwine36/earmark/issues/26",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#27",
+            "title": "Server: shut down cleanly on SIGTERM, stop rounds that add nothing, start the next queued book at once",
+            "url": "https://github.com/alexwine36/earmark/issues/27",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.2.1](https://github.com/alexwine36/earmark/releases/tag/v0.2.1) (2026-12-14)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Hardlinked copies of one audiobook (another downloader's) are one file, not \"2 copies\" to choose between; authors sort and show by the EPUB's own sort key, so \"Le Guin\", \"van Beethoven\" and organisations sort right.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #31](https://github.com/alexwine36/earmark/pull/31) · _Closed issues:_ [#24](https://github.com/alexwine36/earmark/issues/24), [#29](https://github.com/alexwine36/earmark/issues/29)",
+              "- **The book page counts sync against the narrated chapters, so front matter and notes no longer make it say \"Synced through chapter 0\", with a note saying so; a book with nothing synced says \"Not synced yet\".** Endnote sections sit under Notes in the chapter list, and the player's sentence no longer moves anything when it changes length\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #32](https://github.com/alexwine36/earmark/pull/32) · _Closed issues:_ [#28](https://github.com/alexwine36/earmark/issues/28) · _Related issues:_ [#33](https://github.com/alexwine36/earmark/issues/33)",
+              "- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.2.1](https://github.com/alexwine36/earmark/releases/tag/v0.2.1) (2026-12-14)\n\n### Fixes\n\n- **Hardlinked copies of one audiobook (another downloader's) are one file, not \"2 copies\" to choose between; authors sort and show by the EPUB's own sort key, so \"Le Guin\", \"van Beethoven\" and organisations sort right.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #31](https://github.com/alexwine36/earmark/pull/31) · _Closed issues:_ [#24](https://github.com/alexwine36/earmark/issues/24), [#29](https://github.com/alexwine36/earmark/issues/29)\n- **The book page counts sync against the narrated chapters, so front matter and notes no longer make it say \"Synced through chapter 0\", with a note saying so; a book with nothing synced says \"Not synced yet\".** Endnote sections sit under Notes in the chapter list, and the player's sentence no longer moves anything when it changes length\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #32](https://github.com/alexwine36/earmark/pull/32) · _Closed issues:_ [#28](https://github.com/alexwine36/earmark/issues/28) · _Related issues:_ [#33](https://github.com/alexwine36/earmark/issues/33)\n- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.3.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.3.1) (2026-12-14)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Hardlinked copies of one audiobook (another downloader's) are one file, not \"2 copies\" to choose between; authors sort and show by the EPUB's own sort key, so \"Le Guin\", \"van Beethoven\" and organisations sort right.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #31](https://github.com/alexwine36/earmark/pull/31) · _Closed issues:_ [#24](https://github.com/alexwine36/earmark/issues/24), [#29](https://github.com/alexwine36/earmark/issues/29)",
+              "- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.3.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.3.1) (2026-12-14)\n\n### Fixes\n\n- **Hardlinked copies of one audiobook (another downloader's) are one file, not \"2 copies\" to choose between; authors sort and show by the EPUB's own sort key, so \"Le Guin\", \"van Beethoven\" and organisations sort right.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #31](https://github.com/alexwine36/earmark/pull/31) · _Closed issues:_ [#24](https://github.com/alexwine36/earmark/issues/24), [#29](https://github.com/alexwine36/earmark/issues/29)\n- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.2.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.1) (2026-12-14)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.2.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.1) (2026-12-14)\n\n### Fixes\n\n- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}

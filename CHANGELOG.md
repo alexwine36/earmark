@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.2.1](https://github.com/alexwine36/earmark/releases/tag/v0.2.1) (2026-12-14)
+
+### Fixes
+
+- **Hardlinked copies of one audiobook (another downloader's) are one file, not "2 copies" to choose between; authors sort and show by the EPUB's own sort key, so "Le Guin", "van Beethoven" and organisations sort right.**
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #31](https://github.com/alexwine36/earmark/pull/31) · _Closed issues:_ [#24](https://github.com/alexwine36/earmark/issues/24), [#29](https://github.com/alexwine36/earmark/issues/29)
+- **The book page counts sync against the narrated chapters, so front matter and notes no longer make it say "Synced through chapter 0", with a note saying so; a book with nothing synced says "Not synced yet".** Endnote sections sit under Notes in the chapter list, and the player's sentence no longer moves anything when it changes length
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #32](https://github.com/alexwine36/earmark/pull/32) · _Closed issues:_ [#28](https://github.com/alexwine36/earmark/issues/28) · _Related issues:_ [#33](https://github.com/alexwine36/earmark/issues/33)
+- **Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.** If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #35](https://github.com/alexwine36/earmark/pull/35) · _Closed issues:_ [#26](https://github.com/alexwine36/earmark/issues/26) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)
+
 ## [0.2.0](https://github.com/alexwine36/earmark/releases/tag/v0.2.0) (2026-12-14)
 
 ### Features
