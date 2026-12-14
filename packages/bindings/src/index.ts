@@ -208,6 +208,11 @@ export type ScanStatus = {
 	lastScanAt?: number | null,
 	lastSuccessAt?: number | null,
 	lastError?: string | null,
+	/**
+	 *  The folders the last successful scan couldn't read all of; their books were kept as
+	 *  they were.
+	 */
+	unreadable: string[],
 };
 
 /**  One copy of a book on disk, with what its metadata says. */

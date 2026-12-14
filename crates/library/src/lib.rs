@@ -156,7 +156,8 @@ fn file_name(path: &str) -> &str {
 }
 
 /// The copies among `files` (any order), without metadata: each EPUB and M4B is one, and
-/// a folder's other audio files are one together (a book in parts, or a lone MP3).
+/// a folder's other audio files are one together (a book in parts, or a lone MP3), and so
+/// are its disc folders' (`CD1`, `CD2`) when it has none of its own.
 ///
 /// shortcut: two single-file MP3 books loose in one folder become one book in parts;
 /// give each its own folder, or make them M4Bs.
@@ -184,7 +185,26 @@ pub fn items(files: Vec<File>) -> Vec<Item> {
             _ => {}
         }
     }
+    // A folder with no audio of its own whose audio folders are all discs (`CD1`, `Disc 2`)
+    // is one book, keyed by that folder.
+    let mut all_discs: HashMap<&str, bool> = HashMap::new();
+    for dir in folders.keys() {
+        *all_discs.entry(parent(dir)).or_insert(true) &= is_disc(file_name(dir));
+    }
+    let discs: Vec<String> = folders
+        .keys()
+        .filter(|d| all_discs[parent(d)] && !folders.contains_key(parent(d)))
+        .cloned()
+        .collect();
+    for disc in discs {
+        let files = folders.remove(&disc).unwrap_or_default();
+        folders
+            .entry(parent(&disc).into())
+            .or_default()
+            .extend(files);
+    }
     for (dir, mut files) in folders {
+        // Full paths, so discs play in order too.
         audio::sort_numeric(&mut files);
         items.push(Item {
             key: dir,
@@ -195,6 +215,17 @@ pub fn items(files: Vec<File>) -> Vec<Item> {
     }
     items.sort_by(|a, b| a.key.cmp(&b.key));
     items
+}
+
+/// Whether a folder's name is a disc's: `CD1`, `Disc 2`, `disk_03`, `Part-1`.
+fn is_disc(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["cd", "disc", "disk", "part"].iter().any(|p| {
+        name.strip_prefix(p).is_some_and(|n| {
+            let n = n.trim_start_matches([' ', '_', '-', '.']);
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+        })
+    })
 }
 
 /// Something the user decided about the library; the matcher never overrides it.
@@ -589,6 +620,45 @@ fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
         Some((a, rest)) if authors.iter().any(|x| same_author(&words(a), x)) => rest.trim().into(),
         _ => s.trim().into(),
     }
+}
+
+/// Points decisions about a disc folder (`T/CD1`), made before discs were joined into one
+/// copy, at that copy (`T`), and drops those left naming one copy twice. True if any
+/// changed, to be stored.
+#[must_use]
+pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
+    fn folded<'a>(items: &'a [Item], key: &str) -> Option<&'a str> {
+        if items.iter().any(|i| i.key == key) {
+            return None;
+        }
+        items
+            .iter()
+            .find(|i| i.files.iter().any(|f| parent(&f.path) == key))
+            .map(|i| i.key.as_str())
+    }
+    let before = decisions.clone();
+    for d in decisions.iter_mut() {
+        let keys: Vec<&mut String> = match d {
+            Decision::Pair { ebook, audiobook } => vec![ebook, audiobook],
+            Decision::Split { a, b } => vec![a, b],
+            Decision::Keep { keep, over } => std::iter::once(keep).chain(over).collect(),
+        };
+        for k in keys {
+            if let Some(to) = folded(items, k) {
+                *k = to.into();
+            }
+        }
+        if let Decision::Keep { keep, over } = d {
+            let mut seen = HashSet::new();
+            over.retain(|o| o != keep && seen.insert(o.clone()));
+        }
+    }
+    decisions.retain(|d| match d {
+        Decision::Split { a, b } => a != b,
+        Decision::Keep { over, .. } => !over.is_empty(),
+        Decision::Pair { .. } => true,
+    });
+    *decisions != before
 }
 
 /// The library's books from the copies on disk and the user's decisions (oldest first).

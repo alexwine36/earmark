@@ -197,6 +197,19 @@ fn matches_every_case() {
             ],
         ),
         (
+            "Shelfmark, an audiobook ripped disc by disc: one copy",
+            &[
+                ("/b/ebooks/Neil Gaiman/Neil Gaiman/Norse Mythology/Neil Gaiman - Norse Mythology.epub", 1),
+                ("/b/audiobooks/Neil Gaiman/Neil Gaiman/Norse Mythology/CD1/01.mp3", 1),
+                ("/b/audiobooks/Neil Gaiman/Neil Gaiman/Norse Mythology/CD2/01.mp3", 1),
+            ],
+            &[],
+            vec![],
+            vec![
+                "Norse Mythology | Neil Gaiman | e:/b/ebooks/Neil Gaiman/Neil Gaiman/Norse Mythology/Neil Gaiman - Norse Mythology.epub | a:/b/audiobooks/Neil Gaiman/Neil Gaiman/Norse Mythology | ".into(),
+            ],
+        ),
+        (
             "ebook and audio alone in one folder, subtitle only on the audio",
             UNRULY,
             UNRULY_META,
@@ -455,6 +468,77 @@ fn items_group_audio_folders_in_play_order() {
         ]
     );
     assert_eq!(found[0].files[0].path, "/a/b (2).MP3");
+}
+
+#[test]
+fn items_join_disc_folders_in_disc_order() {
+    let found = scan(
+        &[
+            ("/t/Title/CD2/01.mp3", 1),
+            ("/t/Title/CD10/01.mp3", 1),
+            ("/t/Title/CD1/02.mp3", 1),
+            ("/t/Title/CD1/01.mp3", 1),
+            ("/t/Two/Disc 1/01.mp3", 1),
+            ("/t/Two/Part_2/01.mp3", 1),
+            ("/t/Author/Book A/01.mp3", 1),
+            ("/t/Author/Book B/01.mp3", 1),
+            // A disc folder beside a book's own audio stays apart.
+            ("/t/Own/01.mp3", 1),
+            ("/t/Own/CD1/01.mp3", 1),
+        ],
+        &[],
+    );
+    let got: Vec<(&str, Vec<&str>)> = found
+        .iter()
+        .map(|i| {
+            (
+                i.key.as_str(),
+                i.files.iter().map(|f| f.path.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("/t/Author/Book A", vec!["/t/Author/Book A/01.mp3"]),
+            ("/t/Author/Book B", vec!["/t/Author/Book B/01.mp3"]),
+            ("/t/Own", vec!["/t/Own/01.mp3"]),
+            ("/t/Own/CD1", vec!["/t/Own/CD1/01.mp3"]),
+            (
+                "/t/Title",
+                vec![
+                    "/t/Title/CD1/01.mp3",
+                    "/t/Title/CD1/02.mp3",
+                    "/t/Title/CD2/01.mp3",
+                    "/t/Title/CD10/01.mp3",
+                ]
+            ),
+            (
+                "/t/Two",
+                vec!["/t/Two/Disc 1/01.mp3", "/t/Two/Part_2/01.mp3"]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn decisions_about_a_disc_follow_it_into_its_book() {
+    let (e, cd1, cd2) = ("/e/Title.epub", "/a/Title/CD1", "/a/Title/CD2");
+    let items = scan(
+        &[
+            (e, 1),
+            ("/a/Title/CD1/01.mp3", 1),
+            ("/a/Title/CD2/01.mp3", 1),
+        ],
+        &[],
+    );
+    let mut decisions = vec![split(e, cd1), split(cd1, cd2), keep(cd1, &[cd2])];
+    assert!(fold_decisions(&mut decisions, &items));
+    assert_eq!(decisions, [split(e, "/a/Title")]);
+    assert!(!fold_decisions(&mut decisions, &items), "settled");
+    // The split still keeps the ebook and the audiobook apart.
+    let books = match_books(&items, &decisions, &HashSet::new());
+    assert_eq!(books.len(), 2, "{books:?}");
 }
 
 #[test]

@@ -269,6 +269,9 @@ pub struct ScanStatus {
     #[specta(type = Option<f64>)]
     pub last_success_at: Option<u64>,
     pub last_error: Option<String>,
+    /// The folders the last successful scan couldn't read all of; their books were kept as
+    /// they were.
+    pub unreadable: Vec<String>,
 }
 
 /// Which view the reader was in.

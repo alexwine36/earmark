@@ -632,12 +632,12 @@ pub fn matched(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Match>>
     .optional()
 }
 
-/// Whether any book has a file under `dir`.
-pub fn has_files_under(conn: &Connection, dir: &Path) -> rusqlite::Result<bool> {
+/// Whether any book has a file at `path` or under it.
+pub fn has_files_under(conn: &Connection, path: &Path) -> rusqlite::Result<bool> {
     // `join("")` ends the prefix with a separator, so `/books` doesn't match `/books2`.
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM book_keys WHERE substr(key, 1, length(?1)) = ?1)",
-        [dir.join("").to_string_lossy()],
+        "SELECT EXISTS(SELECT 1 FROM book_keys WHERE key = ?1 OR substr(key, 1, length(?2)) = ?2)",
+        [path.to_string_lossy(), path.join("").to_string_lossy()],
         |r| r.get(0),
     )
 }

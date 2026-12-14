@@ -223,13 +223,21 @@ fn output(cmd: &mut Command, limit: Duration) -> Result<Output> {
     let stderr = read(child.stderr.take().map(|p| Box::new(p) as _));
     let start = Instant::now();
     let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if start.elapsed() > limit {
-            child.kill().ok();
-            child.wait().ok();
-            bail!("timed out after {}s", limit.as_secs_f32());
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() <= limit => {}
+            // Killed and reaped either way, so no child outlives the call.
+            done => {
+                child.kill().ok();
+                child.wait().ok();
+                done?;
+                // An I/O error, so callers can tell it passes from a broken file.
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("timed out after {}s", limit.as_secs_f32()),
+                )
+                .into());
+            }
         }
         std::thread::sleep(Duration::from_millis(20));
     };

@@ -136,6 +136,7 @@ export const ScanningFirstTime: Story = {
       lastScanAt: null,
       lastSuccessAt: null,
       lastError: null,
+      unreadable: [],
     }),
   },
   play: async ({ canvasElement }) => {
@@ -152,6 +153,7 @@ export const ScanFailed: Story = {
       lastScanAt: 1,
       lastSuccessAt: null,
       lastError: "/books (in LIBRARY_DIRS) isn't a readable folder",
+      unreadable: [],
     }),
   },
   play: async ({ canvasElement }) => {

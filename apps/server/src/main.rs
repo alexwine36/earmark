@@ -11,7 +11,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     str::FromStr,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -102,6 +102,8 @@ struct AppState {
     covers: PathBuf,
     /// Held while covers are updated, so a review's update and the scan's don't overlap.
     covering: Mutex<()>,
+    /// Whether an update of covers is already waiting on `covering` (`covers::update_soon`).
+    cover_waiting: AtomicBool,
     /// The books as last matched, with their ids: what `covers::update` looks at.
     matched: Mutex<Arc<Vec<(db::BookId, Book)>>>,
 }
@@ -116,6 +118,7 @@ impl AppState {
             content: tokio::sync::Mutex::default(),
             covers,
             covering: Mutex::default(),
+            cover_waiting: AtomicBool::default(),
             matched: Mutex::default(),
         })
     }
@@ -391,6 +394,29 @@ mod tests {
         assert_eq!(books.len(), 1);
         assert_eq!(books[0].id, "1");
         assert_eq!(books[0].status, LibraryStatus::EbookOnly);
+    }
+
+    /// Takes every permission off a file or folder until dropped, so a test that fails still
+    /// gives them back. False from `locked` when the lock doesn't hold (root reads anything).
+    pub struct Lock(PathBuf, std::fs::Permissions);
+
+    impl Lock {
+        pub fn new(path: &Path, mode: u32) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let was = std::fs::metadata(path).unwrap().permissions();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+            Self(path.into(), was)
+        }
+
+        pub fn locked(&self) -> bool {
+            std::fs::File::open(&self.0).is_err()
+        }
+    }
+
+    impl Drop for Lock {
+        fn drop(&mut self) {
+            std::fs::set_permissions(&self.0, self.1.clone()).ok();
+        }
     }
 
     /// A zip of `files` (name, contents) at `path`.
@@ -682,6 +708,69 @@ mod tests {
         );
     }
 
+    /// A folder the scan can't read keeps its books (ids, positions) as they were, and
+    /// doesn't stop the rest of the library from being scanned.
+    #[test]
+    fn an_unreadable_folder_keeps_its_books() {
+        let root = std::env::temp_dir().join(format!("earmark-unread-{}", std::process::id()));
+        let (open, locked, listed) = (root.join("open"), root.join("locked"), root.join("listed"));
+        for dir in [&open, &locked, &listed] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(open.join("A.m4b"), "a").unwrap();
+        std::fs::write(locked.join("B.m4b"), "b").unwrap();
+        for f in ["D.m4b", "E.m4b"] {
+            std::fs::write(listed.join(f), f).unwrap();
+        }
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            root.with_extension("covers"),
+        );
+        let roots = [root.clone()];
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 4);
+        let library = || -> Vec<(String, String)> {
+            let mut l: Vec<_> = db::library(&state.db())
+                .unwrap()
+                .into_iter()
+                .map(|b| (b.title, b.id))
+                .collect();
+            l.sort();
+            l
+        };
+        let b = library()[1].1.parse().map(db::BookId).unwrap();
+        let at = types::Position {
+            block_id: "p1".into(),
+            ms: 5,
+            mode: types::Mode::Listen,
+            updated_at: 1,
+            place: None,
+        };
+        assert!(db::save_position(&state.db(), b, &at, None).unwrap());
+        let before = library();
+
+        // Unreadable, and listed but not searchable (its files can't be read).
+        let locks = [Lock::new(&locked, 0o000), Lock::new(&listed, 0o444)];
+        if !locks[0].locked() {
+            eprintln!("skipped: running as root");
+            return;
+        }
+        std::fs::write(open.join("C.m4b"), "c").unwrap();
+        let (n, mut unread) = scan::scan(&state, &roots).unwrap();
+        unread.sort();
+        let paths = [&listed, &locked].map(|p| p.display().to_string());
+        assert_eq!((n, unread), (5, paths.to_vec()));
+        let after = library();
+        assert!(before.iter().all(|b| after.contains(b)), "{after:?}");
+        assert_eq!(after[2].0, "C");
+        assert_eq!(db::position(&state.db(), b).unwrap(), Some(Some(at)));
+        // After a restart nothing says what was there, so the scan fails instead.
+        *state.items() = None;
+        assert!(scan::scan(&state, &roots).is_err());
+        assert_eq!(library(), after);
+        drop(locks);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A tree laid out like Shelfmark's, with no metadata (the audio isn't real), so books
     /// are matched by their names; then the review endpoints and rescans.
     #[tokio::test]
@@ -727,7 +816,7 @@ mod tests {
             root.with_extension("covers"),
         );
         let roots = [root.clone()];
-        assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 3);
         let app = router(state.clone());
         let call = |method: &str, uri: String, body: Option<serde_json::Value>| {
             let req = Request::builder()
@@ -831,7 +920,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         // Decisions outlive rescans.
-        assert_eq!(scan::scan(&state, &roots).unwrap(), 4);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 4);
 
         // Pair it back, and choose the other copy.
         let audio = library()
@@ -874,7 +963,7 @@ mod tests {
         // A copy that's gone leaves its book; the decisions naming it stay, in case it's back.
         let kept = db::decisions(&state.db()).unwrap();
         std::fs::remove_file(&franklin_loose).unwrap();
-        assert_eq!(scan::scan(&state, &roots).unwrap(), 3);
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 3);
         assert_eq!(find(franklin).matched.state, MatchState::Confident);
         assert_eq!(db::decisions(&state.db()).unwrap(), kept);
 

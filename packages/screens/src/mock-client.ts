@@ -261,7 +261,12 @@ export const mockAudio = (audioMs: number[]) => (n: number) => {
 export function mockClient(
   books: LibraryBook[] = mockBooks,
   book: MockBook = mockBook,
-  scan: ScanStatus = { lastScanAt: 1, lastSuccessAt: 1, lastError: null },
+  scan: ScanStatus = {
+    lastScanAt: 1,
+    lastSuccessAt: 1,
+    lastError: null,
+    unreadable: [],
+  },
 ): DataClient {
   return {
     listBooks: async () => books,

@@ -34,12 +34,19 @@ fn skipped(name: &str) -> bool {
 
 /// Every file under `dir`, skipping hidden and NAS housekeeping entries and names that
 /// aren't UTF-8. Linked files are followed, broken links skipped; linked folders aren't
-/// followed, since one pointing up the tree would loop forever. Any other error fails the
-/// scan, so an unreadable folder never drops its books.
-fn walk(dir: &Path, out: &mut Vec<File>) -> Result<()> {
-    let entries = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
-    for entry in entries {
-        let entry = entry.with_context(|| format!("reading {}", dir.display()))?;
+/// followed, since one pointing up the tree would loop forever. A folder below `dir` that
+/// can't be read, or that holds an entry that can't, is logged and added to `unread`, whose
+/// books the scan keeps as they were; `dir` itself failing to list is the error.
+fn walk(dir: &Path, out: &mut Vec<File>, unread: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    fn skip(unread: &mut Vec<PathBuf>, path: PathBuf, e: &std::io::Error) {
+        eprintln!(
+            "scan: can't read {}: {e}; keeping its books",
+            path.display()
+        );
+        unread.push(path);
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
         let path = entry.path();
         if path
             .file_name()
@@ -50,15 +57,25 @@ fn walk(dir: &Path, out: &mut Vec<File>) -> Result<()> {
         }
         let meta = match std::fs::metadata(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            m => m.with_context(|| format!("reading {}", path.display()))?,
+            // Its folder is listed once: without search permission, none of its files read.
+            Err(e) => {
+                if !unread.iter().any(|u| u == dir) {
+                    skip(unread, dir.into(), &e);
+                }
+                continue;
+            }
+            Ok(m) => m,
         };
         if meta.is_dir() {
-            let linked = entry
-                .file_type()
-                .with_context(|| format!("reading {}", path.display()))?
-                .is_symlink();
-            if !linked {
-                walk(&path, out)?;
+            let walked = entry.file_type().and_then(|t| {
+                if t.is_symlink() {
+                    Ok(())
+                } else {
+                    walk(&path, out, unread)
+                }
+            });
+            if let Err(e) = walked {
+                skip(unread, path, &e);
             }
         } else if let Some(p) = path.to_str() {
             let mtime = meta
@@ -95,46 +112,77 @@ fn read_meta(item: &Item) -> Meta {
     })
 }
 
-/// Walks the library folders and stores the books; returns how many. Only copies whose
-/// first file is new, or changed size or modification time, are read again.
-pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<usize> {
-    let mut files = Vec::new();
+/// Walks the library folders and stores the books; returns how many, and the paths it
+/// couldn't read. Only copies whose first file is new, or changed size or modification
+/// time, are read again. The copies last seen under an unreadable path are kept as they
+/// were; before the first scan since the server started there are none, so a stored book
+/// under one fails the scan instead.
+pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
+    let (mut files, mut unread) = (Vec::new(), Vec::new());
     for root in roots {
         ensure!(
             root.is_dir(),
             "{} (in LIBRARY_DIRS) isn't a readable folder",
             root.display()
         );
-        let found = files.len();
-        walk(root, &mut files)?;
+        let found = (files.len(), unread.len());
+        walk(root, &mut files, &mut unread)
+            .with_context(|| format!("reading {}", root.display()))?;
         // Books under a missing root are deleted, with their positions and decisions.
         ensure!(
-            files.len() > found || !db::has_files_under(&state.db(), root)?,
+            (files.len(), unread.len()) != found || !db::has_files_under(&state.db(), root)?,
             "{} (in LIBRARY_DIRS) is empty; keeping its books. Is the share mounted?",
             root.display()
         );
     }
-    let prev: HashMap<String, Item> = state
+    let prev: Option<HashMap<String, Item>> = state
         .items()
-        .iter()
-        .flatten()
-        .map(|i| (i.key.clone(), i.clone()))
-        .collect();
+        .as_ref()
+        .map(|items| items.iter().map(|i| (i.key.clone(), i.clone())).collect());
+    let under_unread = |f: &File| unread.iter().any(|d| Path::new(&f.path).starts_with(d));
+    let kept: Vec<Item> = match &prev {
+        Some(prev) => prev
+            .values()
+            .filter(|i| i.files.iter().any(under_unread))
+            .cloned()
+            .collect(),
+        // shortcut: after a restart nothing says which copies were under an unreadable path,
+        // so the scan fails; rebuild them from the stored books if that keeps happening.
+        None => {
+            for d in &unread {
+                ensure!(
+                    !db::has_files_under(&state.db(), d)?,
+                    "can't read {}; keeping its books",
+                    d.display()
+                );
+            }
+            Vec::new()
+        }
+    };
     let mut items = library::items(files);
+    items.retain(|i| !kept.iter().any(|k| k.key == i.key));
     for item in &mut items {
-        item.meta = match prev.get(&item.key) {
+        item.meta = match prev.as_ref().and_then(|p| p.get(&item.key)) {
             Some(p) if p.files[0] == item.files[0] => p.meta.clone(),
             _ => read_meta(item),
         };
     }
+    items.extend(kept);
+    items.sort_by(|a, b| a.key.cmp(&b.key));
     let books = {
         let mut guard = state.items();
+        // Under the lock, like a review's read-change-write of decisions.
+        let mut decisions = db::decisions(&state.db())?;
+        if library::fold_decisions(&mut decisions, &items) {
+            db::save_decisions(&mut state.db(), &decisions)?;
+        }
         *guard = Some(items);
         rematch(state, guard.as_deref())?
     };
     // After matching, outside the lock: reviews don't wait on covers.
     covers::update(state);
-    Ok(books)
+    let unread = unread.iter().map(|d| d.display().to_string()).collect();
+    Ok((books, unread))
 }
 
 /// Matches the scanned copies into books with the user's decisions and stores them (for
@@ -181,10 +229,11 @@ pub async fn run(state: Shared, roots: Vec<PathBuf>, interval: Duration) {
             let mut status = state.scan.lock().expect("scan lock poisoned");
             status.last_scan_at = Some(now());
             match result {
-                Ok(n) => {
+                Ok((n, unread)) => {
                     eprintln!("scan: {n} books");
                     status.last_success_at = status.last_scan_at;
                     status.last_error = None;
+                    status.unreadable = unread;
                     failures = 0;
                 }
                 Err(e) => {
@@ -259,7 +308,7 @@ async fn review(
         drop(items);
         // A pairing or split can change where a book's cover comes from. In the background:
         // the scan may be rendering the whole library.
-        std::thread::spawn(move || covers::update(&s));
+        covers::update_soon(&s);
         Ok(Json(now.unwrap_or(id).to_string()))
     })
     .await
