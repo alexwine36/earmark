@@ -94,6 +94,27 @@ test("Author sorts by the first author's surname, not a Jr. or a second author",
   ]);
 });
 
+test("Author sorts by the book's own sort key when it has one", () => {
+  const books = [
+    book("Earthsea", {
+      author: "Ursula K. Le Guin",
+      authorSort: "Le Guin, Ursula K.",
+    }),
+    book("Hamlet", {
+      author: "Folger Shakespeare Library",
+      authorSort: "Folger Shakespeare Library",
+    }),
+    book("Mythos", { author: "Stephen Fry" }),
+    book("Unruly", { author: "David Mitchell" }),
+  ];
+  expect(shelf(books, "", "author").map((b) => b.id)).toEqual([
+    "Hamlet",
+    "Mythos",
+    "Earthsea",
+    "Unruly",
+  ]);
+});
+
 test("review paths start at the folder the copies share", () => {
   expect(
     shortPaths([

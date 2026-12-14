@@ -54,6 +54,8 @@ pub struct Meta {
     pub authors: Vec<String>,
     /// The EPUB's identifiers (ISBN, UUID): ebooks sharing one are copies of one book.
     pub identifiers: Vec<String>,
+    /// The EPUB's sort key for its first author ("Le Guin, Ursula K."), if it has one.
+    pub author_sort: Option<String>,
 }
 
 impl Meta {
@@ -81,7 +83,7 @@ impl Meta {
             })
             .cloned(),
             authors,
-            identifiers: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -360,6 +362,8 @@ const fn other(f: Format) -> Format {
 pub struct Book {
     pub title: String,
     pub author: String,
+    /// The first author as the copy shown sorts them, if its metadata says (an EPUB's).
+    pub author_sort: Option<String>,
     /// The EPUB in use, if any.
     pub ebook: Vec<File>,
     /// The audiobook in use, in play order, if any.
@@ -835,6 +839,7 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         Book {
             title: main.title.clone(),
             author: main.author.clone(),
+            author_sort: main.item.meta.author_sort.clone(),
             ebook: files(e),
             audiobook: files(a),
             keys,

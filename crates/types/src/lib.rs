@@ -102,6 +102,9 @@ pub struct LibraryBook {
     pub id: String,
     pub title: String,
     pub author: String,
+    /// The first author as the book sorts them ("Le Guin, Ursula K."), when its EPUB says;
+    /// `null` sorts by the surname.
+    pub author_sort: Option<String>,
     /// Reading position, 0–100.
     pub progress: u8,
     pub status: LibraryStatus,
@@ -338,6 +341,7 @@ mod tests {
             id: "a".into(),
             title: "T".into(),
             author: "A".into(),
+            author_sort: Some("A, B".into()),
             progress: 6,
             status: LibraryStatus::EbookOnly,
             sync: 0,
@@ -364,7 +368,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null}"#
+            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null}"#
         );
     }
 }

@@ -432,8 +432,18 @@ fn ebooks_sharing_an_identifier_are_copies() {
 
 #[test]
 fn books_carry_the_files_in_use_and_every_file_as_keys() {
-    let books = match_books(&scan(NAS, &[]), &[], &HashSet::new());
+    let mut found = scan(NAS, &[]);
+    let sort = Some("Isaacson, Walter".to_string());
+    found
+        .iter_mut()
+        .find(|i| i.key == FRANKLIN_EBOOK)
+        .unwrap()
+        .meta
+        .author_sort
+        .clone_from(&sort);
+    let books = match_books(&found, &[], &HashSet::new());
     let franklin = &books[0];
+    assert_eq!(franklin.author_sort, sort, "the paired ebook's");
     assert_eq!(franklin.ebook[0].path, FRANKLIN_EBOOK);
     assert_eq!(franklin.audiobook[0].path, FRANKLIN_NESTED);
     assert_eq!(franklin.keys.len(), 3, "the unused copy's file too");

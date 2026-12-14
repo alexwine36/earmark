@@ -79,6 +79,11 @@ export type LibraryBook = {
 	id: string,
 	title: string,
 	author: string,
+	/**
+	 *  The first author as the book sorts them ("Le Guin, Ursula K."), when its EPUB says;
+	 *  `null` sorts by the surname.
+	 */
+	authorSort?: string | null,
 	/**  Reading position, 0–100. */
 	progress: number,
 	status: LibraryStatus,

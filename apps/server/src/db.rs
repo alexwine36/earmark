@@ -197,6 +197,9 @@ const MIGRATIONS: &[&str] = &[
     // NULL where they aren't known yet.
     "ALTER TABLE positions ADD COLUMN place TEXT;
      ALTER TABLE books ADD COLUMN audio_chapters TEXT;",
+    // v10: the first author as the book sorts them (an EPUB's `file-as`); NULL when its
+    // files don't say, until the next scan reads them.
+    "ALTER TABLE books ADD COLUMN author_sort TEXT;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -316,17 +319,32 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     .prepare_cached("SELECT files_sig, process FROM books WHERE id = ?1")?
                     .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 tx.prepare_cached(
-                    "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5
+                    "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5,
+                       author_sort = ?6
                      WHERE id = ?1",
                 )?
-                .execute(params![id, b.title, b.author, sig, matched])?;
+                .execute(params![
+                    id,
+                    b.title,
+                    b.author,
+                    sig,
+                    matched,
+                    b.author_sort
+                ])?;
                 (id, process, old_sig != sig)
             }
             None => {
                 tx.prepare_cached(
-                    "INSERT INTO books (title, author, files_sig, matched) VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO books (title, author, files_sig, matched, author_sort)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?
-                .execute(params![b.title, b.author, sig, matched])?;
+                .execute(params![
+                    b.title,
+                    b.author,
+                    sig,
+                    matched,
+                    b.author_sort
+                ])?;
                 (BookId(tx.last_insert_rowid()), None, true)
             }
         };
@@ -413,7 +431,8 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
-  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters
+  p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
+  author_sort
 FROM books LEFT JOIN positions p ON p.book_id = books.id";
 
 /// Nullable stored JSON.
@@ -437,22 +456,24 @@ fn progress(audio: Option<&[AudioFile]>, position_ms: Option<u64>, text_pct: Opt
 }
 
 /// "Forsyth, Mark" as "Mark Forsyth", so an author reads one way whichever file named them;
-/// each of "A & B" on its own. Display only: the scan matches on what the files say.
-fn display_author(author: String) -> String {
+/// each of "A & B" on its own. One that is the book's own sort key (`sort`) is surely
+/// "Last, First". Display only: the scan matches on what the files say.
+fn display_author(author: String, sort: Option<&str>) -> String {
     if !author.contains(',') {
         return author;
     }
     author
         .split(" & ")
-        .map(first_name_first)
+        .map(|a| first_name_first(a, sort == Some(a)))
         .collect::<Vec<_>>()
         .join(" & ")
 }
 
 /// "Le Guin, Ursula K." as "Ursula K. Le Guin", "King, Stephen, Jr." as "Stephen King Jr.".
-/// Left alone when what follows the comma isn't given names: a second author ("Stephen Fry,
-/// David Mitchell") or a company ("Marvel, Inc.").
-fn first_name_first(name: &str) -> String {
+/// Unless `sorted` says it's "Last, First", left alone when what follows the comma isn't
+/// given names: a second author ("Stephen Fry, David Mitchell") or a company ("Marvel,
+/// Inc.").
+fn first_name_first(name: &str, sorted: bool) -> String {
     let lower = |w: &str| w.trim_end_matches('.').to_lowercase();
     let suffix = |w: &str| matches!(lower(w).as_str(), "jr" | "sr" | "ii" | "iii" | "iv");
     let parts: Vec<&str> = name.split(',').map(str::trim).collect();
@@ -473,7 +494,7 @@ fn first_name_first(name: &str) -> String {
             "inc" | "ltd" | "llc" | "co" | "corp" | "press" | "publishing" | "publishers" | "books"
         )
     });
-    let given_names = words.len() == 1 || words.last().is_some_and(|w| initial(w));
+    let given_names = sorted || words.len() == 1 || words.last().is_some_and(|w| initial(w));
     if last.is_empty() || company || !given_names {
         return name.to_owned();
     }
@@ -499,7 +520,8 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
-        author: display_author(r.get(2)?),
+        author: display_author(r.get(2)?, r.get::<_, Option<String>>(18)?.as_deref()),
+        author_sort: r.get(18)?,
         progress: progress(
             json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(),
             r.get(9)?,
@@ -1144,6 +1166,7 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
             .collect(),
         title: title.to_uppercase(),
         author: "Author".into(),
+        author_sort: None,
         ebook: files(ebook),
         audiobook: files(audiobook),
         matched: Match::default(),
@@ -1220,12 +1243,27 @@ mod tests {
         );
         let mut a = test_book("a", &["/a.epub"], &[]);
         a.title = "A renamed".into();
-        replace_library(&mut conn, &[a, test_book("c", &[], &["/c.m4b"])]).unwrap();
+        a.author_sort = Some("Le Guin, Ursula K.".into());
+        let mut c = test_book("c", &[], &["/c.m4b"]);
+        c.author_sort = Some("Folger Shakespeare Library".into());
+        replace_library(&mut conn, &[a, c]).unwrap();
         assert_eq!(
             summary(&conn),
             [
                 ("A renamed".into(), LibraryStatus::EbookOnly),
                 ("C".into(), LibraryStatus::AudiobookOnly),
+            ]
+        );
+        let sorts: Vec<_> = library(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.author_sort)
+            .collect();
+        assert_eq!(
+            sorts,
+            [
+                Some("Le Guin, Ursula K.".into()),
+                Some("Folger Shakespeare Library".into())
             ]
         );
         let files: i64 = conn
@@ -1387,7 +1425,23 @@ mod tests {
                 "Terry Pratchett & Neil Gaiman",
             ),
         ] {
-            assert_eq!(display_author(stored.into()), shown);
+            assert_eq!(display_author(stored.into(), None), shown);
+        }
+        // The book's own sort key settles what the rule can't tell from two authors.
+        for (stored, sort, shown) in [
+            (
+                "García Márquez, Gabriel José",
+                "García Márquez, Gabriel José",
+                "Gabriel José García Márquez",
+            ),
+            (
+                "Stephen Fry, David Mitchell",
+                "Fry, Stephen",
+                "Stephen Fry, David Mitchell",
+            ),
+            ("Marvel, Inc.", "Marvel, Inc.", "Marvel, Inc."),
+        ] {
+            assert_eq!(display_author(stored.into(), Some(sort)), shown);
         }
     }
 
