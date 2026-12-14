@@ -517,11 +517,12 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         (_, _, Some(Process::Failed)) => LibraryStatus::NeedsAttention,
     };
     let tint: Option<Tint> = json_opt(r, 12)?;
+    let author_sort: Option<String> = r.get(18)?;
     Ok(LibraryBook {
         id: r.get::<_, i64>(0)?.to_string(),
         title: r.get(1)?,
-        author: display_author(r.get(2)?, r.get::<_, Option<String>>(18)?.as_deref()),
-        author_sort: r.get(18)?,
+        author: display_author(r.get(2)?, author_sort.as_deref()),
+        author_sort,
         progress: progress(
             json_opt::<Vec<AudioFile>>(r, 8)?.as_deref(),
             r.get(9)?,

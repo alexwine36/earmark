@@ -118,7 +118,7 @@ fn one_path_each(
     let (mut files, mut twins) = (Vec::new(), Vec::new());
     for mut links in by_inode.into_values() {
         let rank = |f: &File| (!in_use.contains(&f.path), f.path.clone());
-        links.sort_by_key(rank);
+        links.sort_by_cached_key(rank);
         let kept = links.remove(0);
         twins.extend(links.into_iter().map(|f| (f.path, kept.path.clone())));
         files.push(kept);
