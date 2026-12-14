@@ -258,7 +258,7 @@ impl Runner {
     pub fn run(&mut self, job: &ChunkJob) -> Result<Option<ChunkResult>> {
         let spec = &job.book;
         self.prepare(spec)?;
-        let index = &cached(&mut self.book, &spec.epub)?.index;
+        let index = &self.book.as_ref().expect("prepared").index;
         let (_, eng) = self.engine.as_mut().expect("prepared");
         run_chunk(eng.as_mut(), &spec.timeline(), index, job.at_ms, job.len_ms)
     }

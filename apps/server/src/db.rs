@@ -1039,30 +1039,31 @@ pub fn save_round(
                     params![c.id, Process::Ready],
                 )?;
             }
-            Outcome::NoMatch => {
-                tx.execute(
-                    "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
-                    params![
-                        c.id,
-                        Process::Failed,
-                        "none of the ebook's text was found in the audio, so they may not be \
-                         the same book"
-                    ],
-                )?;
-            }
+            Outcome::NoMatch => mark_failed(
+                &tx,
+                c.id,
+                "none of the ebook's text was found in the audio, so they may not be the same \
+                 book",
+            )?,
         }
     }
     tx.commit()
+}
+
+/// The book needs attention, for `error`.
+fn mark_failed(tx: &Transaction, id: BookId, error: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
+        params![id, Process::Failed, error],
+    )?;
+    Ok(())
 }
 
 /// Planning or resolving failed: the book needs attention.
 pub fn fail_book(conn: &mut Connection, c: &BookClaim, error: &str) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     if release(&tx, c)? {
-        tx.execute(
-            "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
-            params![c.id, Process::Failed, error],
-        )?;
+        mark_failed(&tx, c.id, error)?;
     }
     tx.commit()
 }
@@ -1077,10 +1078,7 @@ pub fn stop_book(conn: &mut Connection, id: BookId, error: &str) -> rusqlite::Re
          WHERE book_id = ?1 AND state IN ('queued', 'leased')",
         params![id, error],
     )?;
-    tx.execute(
-        "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
-        params![id, Process::Failed, error],
-    )?;
+    mark_failed(&tx, id, error)?;
     tx.commit()
 }
 
