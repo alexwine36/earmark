@@ -788,6 +788,15 @@ mod tests {
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
         let before = db::library(&state.db()).unwrap();
+        let id = before[0].id.parse().map(db::BookId).unwrap();
+        let at = types::Position {
+            block_id: "p1".into(),
+            ms: 5,
+            mode: types::Mode::Listen,
+            updated_at: 1,
+            place: None,
+        };
+        assert!(db::save_position(&state.db(), id, &at, None).unwrap());
 
         std::fs::hard_link(&used, &link).unwrap();
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
@@ -797,6 +806,12 @@ mod tests {
         // The path in use, though the link's sorts first.
         assert_eq!(keys, [used.to_str().unwrap()]);
         assert!(after[0].matched.reasons.is_empty());
+
+        // The downloader removes the path kept: the link left is the same book, position
+        // and all.
+        std::fs::remove_file(&used).unwrap();
+        assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
+        assert_eq!(db::position(&state.db(), id).unwrap(), Some(Some(at)));
         std::fs::remove_dir_all(&root).ok();
     }
 

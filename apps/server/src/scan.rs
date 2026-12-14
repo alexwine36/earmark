@@ -96,6 +96,7 @@ fn walk(
                     path: p.into(),
                     size: meta.len(),
                     mtime,
+                    links: Vec::new(),
                 },
                 (meta.dev(), meta.ino()),
             ));
@@ -105,25 +106,22 @@ fn walk(
 }
 
 /// One path per file: hardlinks (another downloader's copy) are one file, not two copies.
-/// Keeps the path in use, so the book isn't processed again, else the first. Returns the
-/// files, and each path dropped with the one kept.
-fn one_path_each(
-    found: Vec<(File, Inode)>,
-    in_use: &HashSet<String>,
-) -> (Vec<File>, Vec<(String, String)>) {
+/// Keeps the path in use, so the book isn't processed again, else the first; the others
+/// are its `links`.
+fn one_path_each(found: Vec<(File, Inode)>, in_use: &HashSet<String>) -> Vec<File> {
     let mut by_inode: BTreeMap<Inode, Vec<File>> = BTreeMap::new();
     for (f, inode) in found {
         by_inode.entry(inode).or_default().push(f);
     }
-    let (mut files, mut twins) = (Vec::new(), Vec::new());
-    for mut links in by_inode.into_values() {
-        let rank = |f: &File| (!in_use.contains(&f.path), f.path.clone());
-        links.sort_by_cached_key(rank);
-        let kept = links.remove(0);
-        twins.extend(links.into_iter().map(|f| (f.path, kept.path.clone())));
-        files.push(kept);
-    }
-    (files, twins)
+    by_inode
+        .into_values()
+        .map(|mut paths| {
+            paths.sort_by_cached_key(|f| (!in_use.contains(&f.path), f.path.clone()));
+            let mut kept = paths.remove(0);
+            kept.links = paths.into_iter().map(|f| f.path).collect();
+            kept
+        })
+        .collect()
 }
 
 /// The copy's OPF or tags; none (so matching goes by its names) if they can't be read.
@@ -193,7 +191,7 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
             Vec::new()
         }
     };
-    let (files, twins) = one_path_each(files, &db::files_in_use(&state.db())?);
+    let files = one_path_each(files, &db::files_in_use(&state.db())?);
     let mut items = library::items(files);
     items.retain(|i| !kept.iter().any(|k| k.key == i.key));
     for item in &mut items {
@@ -208,7 +206,7 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
         let mut guard = state.items();
         // Under the lock, like a review's read-change-write of decisions.
         let mut decisions = db::decisions(&state.db())?;
-        if library::fold_decisions(&mut decisions, &items, &twins) {
+        if library::fold_decisions(&mut decisions, &items) {
             db::save_decisions(&mut state.db(), &decisions)?;
         }
         *guard = Some(items);

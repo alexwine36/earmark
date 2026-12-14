@@ -39,6 +39,9 @@ pub struct File {
     pub size: u64,
     /// Modification time, unix seconds. With `size`, says whether to read the file again.
     pub mtime: i64,
+    /// The file's other paths (hardlinks, such as another downloader's copy): not copies,
+    /// but keys of its book, so the book keeps its id if `path` goes.
+    pub links: Vec<String>,
 }
 
 impl AsRef<Path> for File {
@@ -628,29 +631,21 @@ fn display_title(raw: &str, authors: &[Vec<String>]) -> String {
 
 /// Points decisions about a copy that's now part of another at that copy, and drops those
 /// left naming one copy twice: a disc folder (`T/CD1`), from before discs were joined, at
-/// the joined copy (`T`); a hardlink's path or folder, in `twins` as (dropped path, path
-/// kept), at the copy holding the path kept. True if any changed, to be stored.
+/// the joined copy (`T`); a file's other path (a hardlink) or its folder, at the copy
+/// holding the file. True if any changed, to be stored.
 #[must_use]
-pub fn fold_decisions(
-    decisions: &mut Vec<Decision>,
-    items: &[Item],
-    twins: &[(String, String)],
-) -> bool {
+pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
     let folded = |key: &str| -> Option<&str> {
         if items.iter().any(|i| i.key == key) {
             return None;
         }
-        let kept = twins
-            .iter()
-            .find(|(d, _)| d == key || parent(d) == key)
-            .map(|(_, k)| k);
+        let names = |p: &String| p == key || parent(p) == key;
         items
             .iter()
             .find(|i| {
-                i.files.iter().any(|f| match kept {
-                    Some(k) => f.path == *k,
-                    None => parent(&f.path) == key,
-                })
+                i.files
+                    .iter()
+                    .any(|f| parent(&f.path) == key || f.links.iter().any(names))
             })
             .map(|i| i.key.as_str())
     };
@@ -830,7 +825,9 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
                     author: sides[i].author.clone(),
                     in_use: n == 0,
                 });
-                keys.extend(items[i].files.iter().map(|f| f.path.clone()));
+                for f in &items[i].files {
+                    keys.extend(std::iter::once(&f.path).chain(&f.links).cloned());
+                }
             }
         }
         let files =

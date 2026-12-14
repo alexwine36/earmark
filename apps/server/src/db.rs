@@ -1156,6 +1156,7 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
                 path: s.to_string(),
                 size: 1,
                 mtime: 0,
+                links: Vec::new(),
             })
             .collect()
     };
