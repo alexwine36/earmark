@@ -669,7 +669,7 @@ export function Reader(p: ReaderProps) {
           </SheetDescription>
           <ol>
             {contentsList.map((c) => (
-              <li key={c.first}>
+              <li key={c.first} className={cn(c.nested && "pl-5")}>
                 <Button
                   variant="ghost"
                   aria-current={c === contentsHere ? "true" : undefined}

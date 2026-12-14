@@ -11,7 +11,7 @@ import {
   chapters,
   placeOf,
   placeWords,
-  syncedThrough,
+  syncWords,
 } from "./chapters";
 import type { DataClient, LibraryBook, LoadedBook } from "./client";
 import { cover, loadBook } from "./client";
@@ -121,6 +121,7 @@ export function BookPage({
   const f = formats(book);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const list = chapters(blocks, map);
+  const sync = syncWords(list);
   const at = startIndex(blocks, position?.blockId);
   const audio = book.audioChapters;
   // The chapters to list: the text's, or an audiobook alone's own.
@@ -128,11 +129,13 @@ export function BookPage({
     ? list.map((c) => ({
         title: c.title,
         state: c.state,
+        nested: c.nested,
         open: () => onOpen("read", { block: blocks[c.first]?.id }),
       }))
     : audio.map((c) => ({
         title: c.title,
         state: undefined,
+        nested: undefined,
         open: () => onOpen("listen", { ms: c.startMs }),
       }));
   // The row of the saved position (by index: two audio chapters can share a start).
@@ -205,11 +208,12 @@ export function BookPage({
             </h2>
             <SyncMap states={list.map((c) => c.state)} />
             <p className="mt-2 text-sm text-muted-foreground">
-              {map
-                ? `Synced through chapter ${syncedThrough(list)} of ${list.length}`
-                : "Not synced yet"}
+              {sync.line}
               {book.status === "processing" && " · refining"}
             </p>
+            {sync.note && (
+              <p className="text-sm text-muted-foreground">{sync.note}</p>
+            )}
           </section>
         )}
 
@@ -220,8 +224,14 @@ export function BookPage({
             </h2>
             <ol>
               {rows.map((c, k) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
-                <li key={k} className="border-b">
+                <li
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
+                  key={k}
+                  className={cn(
+                    "border-b",
+                    c.nested && "pl-5 text-muted-foreground",
+                  )}
+                >
                   <button
                     type="button"
                     onClick={c.open}

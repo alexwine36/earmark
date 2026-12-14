@@ -81,6 +81,61 @@ export const ChapterTap: Story = {
   },
 };
 
+/** The fixture book with endnotes after it: Notes and two sections, none narrated. */
+const withNotes = (): MockBook => {
+  const b = as({});
+  const spine = (b.content.at(-1)?.spine ?? 0) + 1;
+  const notes = ["Notes", "Chapter 1", "Chapter 2"].flatMap((title, k) => [
+    {
+      id: `${spine + k}:h`,
+      spine: spine + k,
+      kind: "heading" as const,
+      text: title,
+    },
+    {
+      id: `${spine + k}:p`,
+      spine: spine + k,
+      kind: "paragraph" as const,
+      text: "A source.",
+    },
+  ]);
+  return {
+    ...b,
+    content: [...b.content, ...notes],
+    map: b.map && {
+      ...b.map,
+      blocks: [
+        ...b.map.blocks,
+        ...notes.map((n) => ({ id: n.id, state: "unresolved" as const })),
+      ],
+    },
+  };
+};
+
+/**
+ * Endnotes: their sections sit inside Notes, not among the chapters, and the synced count
+ * leaves them out, saying so.
+ */
+export const WithNotes: Story = {
+  args: { client: mockClient(undefined, withNotes()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Synced through chapter 2 of 3"),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByText(
+        "Notes and sources aren't narrated, so they aren't counted.",
+      ),
+    ).toBeInTheDocument();
+    const section = canvas.getByRole("button", { name: "Chapter 1" });
+    const notes = canvas.getByRole("button", { name: "Notes" });
+    await expect(section.getBoundingClientRect().left).toBeGreaterThan(
+      notes.getBoundingClientRect().left,
+    );
+  },
+};
+
 const persuasion = mockBooks.find((b) => b.id === "persuasion") as LibraryBook;
 
 /**

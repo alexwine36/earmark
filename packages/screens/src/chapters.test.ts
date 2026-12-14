@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { chapterTitle, toc } from "./book-state";
-import { chapters, placeOf, placeWords, syncedThrough } from "./chapters";
+import { chapters, placeOf, placeWords, syncWords } from "./chapters";
 import type { BlockMap, ContentBlock } from "./client";
 import { mockBook } from "./mock-client";
 
@@ -147,7 +147,87 @@ test("front matter that isn't synced doesn't stop the synced count", () => {
   // The cover, title page and Contents aren't in the audio.
   const list = chapters(headed, mapOf(headed, [0, 1, 2, 3]));
   expect(list.map((c) => c.state)).toEqual(["anchored", "anchored"]);
-  expect(syncedThrough(list)).toBe(2);
+  expect(syncWords(list).line).toBe("Synced through chapter 2 of 2");
+});
+
+test("the synced count is of the narrated chapters, known by name", () => {
+  // The cast, two chapters, the notes and a section of them: none but the chapters is
+  // in the audio.
+  const b = book("Main Characters", "One", "Two", "Notes", "Chapter 1");
+  const sync = syncWords(chapters(b, mapOf(b, [0, 1, 6, 7, 8, 9])));
+  expect(sync).toEqual({
+    line: "Synced through chapter 2 of 2",
+    note: "Notes and sources aren't narrated, so they aren't counted.",
+  });
+  // A failed chapter counts, first, between or last (a missing disc): it's a gap.
+  const three = book("One", "Two", "Three");
+  for (const [failed, through] of [
+    [[0, 1], 0],
+    [[2, 3], 1],
+    [[4, 5], 2],
+  ] as const)
+    expect(syncWords(chapters(three, mapOf(three, [...failed]))).line).toBe(
+      `Synced through chapter ${through} of 3`,
+    );
+  // One stray time in the cast doesn't make it narrated: it's not counted by its name.
+  const stray = mapOf(b, [1, 6, 7, 8, 9]);
+  expect(syncWords(chapters(b, stray)).line).toBe(
+    "Synced through chapter 2 of 2",
+  );
+  // No notes: nothing to explain.
+  expect(syncWords(chapters(three, mapOf(three))).note).toBeUndefined();
+});
+
+test("a book with nothing synced isn't synced yet, not at chapter 0 of 0", () => {
+  const b = book("One", "Two", "Notes");
+  // No match: the map has every block unsynced.
+  expect(syncWords(chapters(b, mapOf(b, [0, 1, 2, 3, 4, 5])))).toEqual({
+    line: "Not synced yet",
+  });
+  expect(syncWords(chapters(b, null))).toEqual({ line: "Not synced yet" });
+});
+
+test("the notes' sections are nested in Notes, up to the next back matter", () => {
+  const list = toc(
+    book("One", "Two", "Notes", "Chapter 1", "Chapter 2", "Index"),
+  );
+  expect(list.map((c) => [c.title, c.nested ?? false])).toEqual([
+    ["One", false],
+    ["Two", false],
+    ["Notes", false],
+    ["Chapter 1", true],
+    ["Chapter 2", true],
+    ["Index", false],
+  ]);
+  const nested = (...titles: string[]) =>
+    toc(book(...titles)).map((c) => c.nested ?? false);
+  for (const notes of ["Endnotes", "Notes and Sources", "Reference Notes"])
+    expect(nested("One", notes, "Chapter 1")).toEqual([false, false, true]);
+  // Back matter before the notes doesn't stop them.
+  expect(nested("One", "Acknowledgments", "Notes", "Part 1")).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ]);
+  // A chapter that only mentions notes isn't the notes.
+  expect(nested("One", "Notes from Underground", "Chapter 1")).toEqual([
+    false,
+    false,
+    false,
+  ]);
+});
+
+test("a Notes heading mid-book, or a chapter named Notes, nests nothing", () => {
+  const none = (...titles: string[]) =>
+    toc(book(...titles)).every((c) => !c.nested);
+  expect(none("One", "Notes", "Two")).toBe(true);
+  expect(none("One", "Notes", "Two", "Notes", "Three")).toBe(true);
+  expect(none("One", "Notes", "Chapter 5", "Two")).toBe(true);
+  // A book without headings: its numbered chapters are its own, even after a Notes.
+  expect(toc(book(null, "Notes", null, null)).every((c) => !c.nested)).toBe(
+    true,
+  );
 });
 
 test("each chapter takes its blocks' most common sync state", () => {
@@ -164,12 +244,6 @@ test("each chapter takes its blocks' most common sync state", () => {
     undefined,
     undefined,
   ]);
-  expect(
-    syncedThrough([
-      { title: "1", first: 0, last: 0, state: "anchored" },
-      { title: "2", first: 1, last: 1, state: "unresolved" },
-    ]),
-  ).toBe(1);
 });
 
 test("the place names the chapter, and times what's left of all of it", () => {

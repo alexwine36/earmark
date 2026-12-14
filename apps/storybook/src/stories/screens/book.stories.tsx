@@ -507,6 +507,31 @@ export const ListenLongSentence: Story = {
   },
 };
 
+/** The sentence changes from a long one to a short one: its box and the controls stay put. */
+export const ListenSteady: Story = {
+  args: { mode: "listen", client: client(longNow(book({ index: 2 }))) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const long = (await canvas.findByTitle("Read from here")).textContent;
+    // Where the sentence's box and the controls are: none of it may move.
+    const layout = () => {
+      const box = canvas.getByTitle("Read from here").parentElement;
+      const play = canvas.getByRole("button", { name: /^(Play|Pause)$/ });
+      const { top, height } = box?.getBoundingClientRect() ?? {};
+      return [top, height, play.getBoundingClientRect().top];
+    };
+    const before = layout();
+    // The long sentence takes about 25 s: 30 s on is always a later one.
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Forward 30 seconds" }),
+    );
+    await waitFor(() =>
+      expect(canvas.getByTitle("Read from here").textContent).not.toBe(long),
+    );
+    await expect(layout()).toEqual(before);
+  },
+};
+
 /** The sentence being read now opens the reader at it. */
 export const NowOpensReader: Story = {
   args: {

@@ -61,9 +61,25 @@ const FRONT =
 /** Matter anywhere, the back included, that isn't the book's: copyright, the author's note. */
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
+/** The endnotes' heading. */
+export const NOTES = /^((end|reference) ?)?notes( (and|on) sources)?\.?$/i;
+/** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
+const SECTION = /^(chapter|part)\s+\S+\.?$/i;
+/** Matter that isn't narrated: back matter, which also ends the notes, and the cast. */
+const UNNARRATED =
+  /^(index|bibliography|(selected )?sources|acknowledge?ments|glossary|(illustration|photo(graph)?|picture|image) credits|((main|principal) )?characters|list of characters)\b/i;
 
-/** A chapter of the book: its name and its first and last block index. */
-export type TocEntry = { title: string; first: number; last: number };
+/** Not in the audio, by its name or as a section of the notes: left out of the synced count. */
+export const unnarrated = (c: TocEntry) =>
+  !!c.nested || NOTES.test(c.title) || UNNARRATED.test(c.title);
+
+/** A chapter of the book: its name, its first and last block index, and if it's a section of the notes. */
+export type TocEntry = {
+  title: string;
+  first: number;
+  last: number;
+  nested?: true;
+};
 
 /**
  * The book's chapters, named one way for the book page and the reader's Contents. Front
@@ -71,7 +87,8 @@ export type TocEntry = { title: string; first: number; last: number };
  * heading is a chapter (unless it's copyright or the author's note). When most
  * items have a heading, an untitled item continues the chapter before it; else headings
  * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
- * leaving out image-only ones.
+ * leaving out image-only ones. The sections after a Notes heading at the back are nested
+ * in it, up to the next back matter (Index, Acknowledgements).
  */
 export function toc(blocks: ContentBlock[]) {
   const items = [...spineRanges(blocks).values()].map(([first, last]) => {
@@ -98,6 +115,7 @@ export function toc(blocks: ContentBlock[]) {
   const titled = text.filter((it) => it.title).length;
   const headed = titled > 0 && titled * 2 >= text.length;
   const out: TocEntry[] = [];
+  const numbered = new Set<TocEntry>();
   let n = 0;
   for (const { first, last, title, images } of body) {
     const prev = out.at(-1);
@@ -105,7 +123,24 @@ export function toc(blocks: ContentBlock[]) {
       if (!BACK.test(title)) out.push({ title, first, last });
     } else if (headed) {
       if (prev?.last === first - 1) prev.last = last;
-    } else if (!images) out.push({ title: `Chapter ${++n}`, first, last });
+    } else if (!images) {
+      out.push({ title: `Chapter ${++n}`, first, last });
+      numbered.add(out[out.length - 1] as TocEntry);
+    }
+  }
+  // The notes are back matter: only a Notes heading after the book's last chapter of its
+  // own (not a bare "Chapter 12" or back matter) nests what follows, up to back matter.
+  let notes = -1;
+  for (const [k, c] of out.entries())
+    if (NOTES.test(c.title)) notes = notes < 0 ? k : notes;
+    else if (
+      numbered.has(c) ||
+      (!SECTION.test(c.title) && !UNNARRATED.test(c.title))
+    )
+      notes = -1;
+  for (const c of notes < 0 ? [] : out.slice(notes + 1)) {
+    if (UNNARRATED.test(c.title)) break;
+    c.nested = true;
   }
   return out;
 }
