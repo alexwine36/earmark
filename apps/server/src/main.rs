@@ -315,17 +315,19 @@ async fn serve(cfg: Config) -> Result<()> {
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!("listening on {}", listener.local_addr()?);
-    // Engine work is blocking, so the worker runs on its own threads. Without a writable
-    // model cache no model can download: books stay readable and processing waits.
+    // Without a writable model cache a model can't download: each book then stops once,
+    // needing attention with the reason, and Sync again recovers it once the cache is fixed.
+    // A read-only cache that already holds the model still works, so this only warns.
     let cache = engine::model_cache();
-    match writable(&cache) {
-        Ok(()) => worker::spawn(state.clone(), cfg.worker.clone()),
-        Err(e) => eprintln!(
-            "processing is off: {e:#}. Make {} writable by the server's user (or set HF_HOME \
-             to a folder that is) and restart.",
+    if let Err(e) = writable(&cache) {
+        eprintln!(
+            "warning: {e:#}. Unless the model is already there, processing will fail: make {} \
+             writable by the server's user (or set HF_HOME to a folder that is).",
             cache.display()
-        ),
+        );
     }
+    // Engine work is blocking, so the worker runs on its own threads.
+    worker::spawn(state.clone(), cfg.worker.clone());
     let app = app(state.clone(), &cfg.web_dir);
     tokio::spawn(scan::run(state, cfg.library_dirs, cfg.scan_interval));
     axum::serve(listener, app).await?;

@@ -15,4 +15,4 @@ audio:
   type: fix
 ---
 
-# Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user. If the model cache isn't writable, the server names the folder at startup and processing waits. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book that isn't fully synced has too
+# Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user. If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book that isn't fully synced has too
