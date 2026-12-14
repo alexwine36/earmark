@@ -1,6 +1,6 @@
 ---
 types:
-  type: fix
+  type: none
 "@repo/screens":
   type: fix
 earmark:
