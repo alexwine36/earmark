@@ -157,6 +157,10 @@ test("the synced count is of the narrated chapters only", () => {
   const list = chapters(b, mapOf(b, [0, 1, 6, 7]));
   expect(list.map((c) => c.narrated)).toEqual([false, true, true, false]);
   expect(syncedThrough(list)).toEqual({ through: 2, of: 2 });
+  // "Two" failed to sync: between narrated chapters, it's narrated too, so a gap.
+  const three = book("One", "Two", "Three");
+  const failed = chapters(three, mapOf(three, [2, 3]));
+  expect(syncedThrough(failed)).toEqual({ through: 1, of: 3 });
 });
 
 test("the notes' sections are nested in Notes, up to the next back matter", () => {

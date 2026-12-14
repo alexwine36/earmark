@@ -198,22 +198,26 @@ pub struct MappedBlock {
 }
 
 impl BlockMap {
-    /// Share of blocks that have a time (anchored or guessed), 0–100, counting only the
-    /// narrated chapters (spine items with a timed block): notes and sources never are.
+    /// Share of blocks that have a time (anchored or guessed), 0–100, of the narrated
+    /// chapters: the spine items from the first with a timed block to the last. Front
+    /// matter, notes and sources aren't narrated; a chapter that failed between them is.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
         // The id is `text::BlockId`'s `spine:path:start-end`.
-        fn spine(b: &MappedBlock) -> &str {
-            b.id.split(':').next().unwrap_or_default()
-        }
-        let timed = || self.blocks.iter().filter(|b| b.start_ms.is_some());
-        let narrated: std::collections::HashSet<_> = timed().map(spine).collect();
-        let of = self
+        let spine = |b: &MappedBlock| b.id.split(':').next()?.parse::<u32>().ok();
+        let timed: Vec<_> = self
             .blocks
             .iter()
-            .filter(|b| narrated.contains(&spine(b)))
-            .count();
-        u8::try_from(100 * timed().count() / of.max(1)).expect("a share is at most 100")
+            .filter(|b| b.start_ms.is_some())
+            .collect();
+        let spines = timed.iter().filter_map(|b| spine(b));
+        let (Some(first), Some(last)) = (spines.clone().min(), spines.max()) else {
+            return 0;
+        };
+        let narrated = |b: &&MappedBlock| spine(b).is_some_and(|s| (first..=last).contains(&s));
+        let of = self.blocks.iter().filter(narrated).count();
+        let synced = timed.into_iter().filter(narrated).count();
+        u8::try_from(100 * synced / of.max(1)).expect("a share is at most 100")
     }
 }
 
@@ -337,12 +341,15 @@ mod tests {
             between: None,
         };
         let mut map = BlockMap {
-            // A chapter half synced, and notes with no narration.
+            // A chapter half synced, one that failed, one synced, and notes with no
+            // narration: the failed one counts, the notes don't.
             blocks: vec![
                 block("1:p:0-9", Some(0)),
                 block("1:p:9-20", None),
                 block("2:p:0-9", None),
-                block("2:p:9-20", None),
+                block("3:p:0-9", Some(9)),
+                block("4:p:0-9", None),
+                block("4:p:9-20", None),
             ],
             anchors: Vec::new(),
         };

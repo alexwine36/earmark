@@ -9,7 +9,7 @@ import { chapterSpan } from "./sync";
 type Chapter = TocEntry & {
   /** Its blocks' most common sync state, the weaker on a tie; none without a map. */
   state?: State;
-  /** Some of it is in the audio; none without a map. Notes and sources never are. */
+  /** Some of it is in the audio; unset without a map. Notes and sources never are. */
   narrated?: boolean;
 };
 
@@ -29,10 +29,12 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
 
 /**
  * Of the narrated chapters, how many from the start are synced, closely or surely, without
- * a gap, and how many there are: what the sync is measured against.
+ * a gap, and how many there are: what the sync is measured against. The narration runs
+ * from the first chapter with any of it to the last, so one that failed between is a gap.
  */
 export function syncedThrough(list: Chapter[]) {
-  const narrated = list.filter((c) => c.narrated);
+  const at = list.flatMap((c, k) => (c.narrated ? [k] : []));
+  const narrated = list.slice(at[0] ?? 0, (at.at(-1) ?? -1) + 1);
   const gap = narrated.findIndex((c) => c.state === "unresolved");
   return { through: gap === -1 ? narrated.length : gap, of: narrated.length };
 }
