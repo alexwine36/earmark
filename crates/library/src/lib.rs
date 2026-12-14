@@ -371,8 +371,11 @@ pub struct Book {
     pub ebook: Vec<File>,
     /// The audiobook in use, in play order, if any.
     pub audiobook: Vec<File>,
-    /// Every file of the book, unused copies' included: matching any keeps the book's id.
+    /// Every file of the book, unused copies' included, and their links: matching any keeps
+    /// the book's id.
     pub keys: Vec<String>,
+    /// (link, path of its file) of every file of the book with links.
+    pub links: Vec<(String, String)>,
     pub matched: Match,
 }
 
@@ -807,6 +810,7 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         let mut reasons: Vec<String> = reason.into_iter().collect();
         let mut sources = Vec::new();
         let mut keys = Vec::new();
+        let mut links = Vec::new();
         for g in [e, a].into_iter().flatten() {
             let format = items[groups[g][0]].format;
             if !settled[g] {
@@ -827,6 +831,7 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
                 });
                 for f in &items[i].files {
                     keys.extend(std::iter::once(&f.path).chain(&f.links).cloned());
+                    links.extend(f.links.iter().map(|l| (l.clone(), f.path.clone())));
                 }
             }
         }
@@ -840,6 +845,7 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
             ebook: files(e),
             audiobook: files(a),
             keys,
+            links,
             matched: Match {
                 state: if reasons.is_empty() {
                     MatchState::Confident

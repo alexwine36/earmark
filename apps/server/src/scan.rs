@@ -36,14 +36,14 @@ fn skipped(name: &str) -> bool {
 /// A file's device and inode: its hardlinks share them.
 type Inode = (u64, u64);
 
-/// Every file under `dir` with its [`Inode`], skipping hidden and NAS housekeeping entries and names that
+/// Every file under `dir` with its [`Inode`] if it has hardlinks, skipping hidden and NAS housekeeping entries and names that
 /// aren't UTF-8. Linked files are followed, broken links skipped; linked folders aren't
 /// followed, since one pointing up the tree would loop forever. A folder below `dir` that
 /// can't be read, or that holds an entry that can't, is logged and added to `unread`, whose
 /// books the scan keeps as they were; `dir` itself failing to list is the error.
 fn walk(
     dir: &Path,
-    out: &mut Vec<(File, Inode)>,
+    out: &mut Vec<(File, Option<Inode>)>,
     unread: &mut Vec<PathBuf>,
 ) -> std::io::Result<()> {
     fn skip(unread: &mut Vec<PathBuf>, path: PathBuf, e: &std::io::Error) {
@@ -98,7 +98,9 @@ fn walk(
                     mtime,
                     links: Vec::new(),
                 },
-                (meta.dev(), meta.ino()),
+                // Some network and FUSE file systems reuse inode numbers; only a file
+                // with links is grouped.
+                (meta.nlink() > 1).then(|| (meta.dev(), meta.ino())),
             ));
         }
     }
@@ -106,22 +108,65 @@ fn walk(
 }
 
 /// One path per file: hardlinks (another downloader's copy) are one file, not two copies.
-/// Keeps the path in use, so the book isn't processed again, else the first; the others
-/// are its `links`.
-fn one_path_each(found: Vec<(File, Inode)>, in_use: &HashSet<String>) -> Vec<File> {
-    let mut by_inode: BTreeMap<Inode, Vec<File>> = BTreeMap::new();
+/// Keeps the path in use, else one in a folder in use (the other parts of a book in parts
+/// stay together), else the first; the others are its `links`. Only paths with the same
+/// extension are one: a link named otherwise (none, `.m4a` for `.m4b`) is read as another
+/// kind of copy, or none.
+///
+/// shortcut: when the path kept goes and a link takes over, the files' paths change, so the
+/// book is processed again; sign the files by inode if that turns out to be common.
+fn one_path_each(found: Vec<(File, Option<Inode>)>, in_use: &HashSet<String>) -> Vec<File> {
+    let dir = |p: &str| Path::new(p).parent().map(Path::to_path_buf);
+    let used_dirs: HashSet<PathBuf> = in_use.iter().filter_map(|p| dir(p)).collect();
+    let mut files = Vec::new();
+    let mut linked: BTreeMap<(Inode, Option<String>), Vec<File>> = BTreeMap::new();
     for (f, inode) in found {
-        by_inode.entry(inode).or_default().push(f);
+        match inode {
+            Some(i) => {
+                let ext = Path::new(&f.path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_lowercase);
+                linked.entry((i, ext)).or_default().push(f);
+            }
+            None => files.push(f),
+        }
     }
-    by_inode
-        .into_values()
-        .map(|mut paths| {
-            paths.sort_by_cached_key(|f| (!in_use.contains(&f.path), f.path.clone()));
-            let mut kept = paths.remove(0);
-            kept.links = paths.into_iter().map(|f| f.path).collect();
-            kept
-        })
-        .collect()
+    files.extend(linked.into_values().map(|mut paths| {
+        paths.sort_by_cached_key(|f| {
+            let used_dir = dir(&f.path).is_some_and(|d| used_dirs.contains(&d));
+            (!in_use.contains(&f.path), !used_dir, f.path.clone())
+        });
+        let mut kept = paths.remove(0);
+        kept.links = paths.into_iter().map(|f| f.path).collect();
+        kept
+    }));
+    files
+}
+
+/// Adds to `files` the links stored last time, `known` as (link, path of its file), whose
+/// paths are gone: the book keeps those keys, and decisions naming them still find the
+/// file, after a downloader removes the path that was kept.
+fn remember_links(files: &mut [File], known: Vec<(String, String)>) {
+    let here: HashSet<String> = files
+        .iter()
+        .flat_map(|f| std::iter::once(&f.path).chain(&f.links))
+        .cloned()
+        .collect();
+    for (a, b) in known {
+        for (on, gone) in [(&a, &b), (&b, &a)] {
+            if here.contains(gone) {
+                continue;
+            }
+            if let Some(f) = files
+                .iter_mut()
+                .find(|f| f.path == *on || f.links.contains(on))
+                && !f.links.contains(gone)
+            {
+                f.links.push(gone.clone());
+            }
+        }
+    }
 }
 
 /// The copy's OPF or tags; none (so matching goes by its names) if they can't be read.
@@ -191,7 +236,15 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
             Vec::new()
         }
     };
-    let files = one_path_each(files, &db::files_in_use(&state.db())?);
+    let mut files = one_path_each(files, &db::files_in_use(&state.db())?);
+    // A link of a carried copy's file is that file, not a second copy.
+    files.retain(|f| {
+        !kept
+            .iter()
+            .flat_map(|k| &k.files)
+            .any(|k| k.links.contains(&f.path))
+    });
+    remember_links(&mut files, db::links(&state.db())?);
     let mut items = library::items(files);
     items.retain(|i| !kept.iter().any(|k| k.key == i.key));
     for item in &mut items {
@@ -423,6 +476,42 @@ mod tests {
         for name in ["#Girlboss.epub", "@Large", "Book.epub"] {
             assert!(!skipped(name), "{name}");
         }
+    }
+
+    #[test]
+    fn hardlinks_keep_one_path_each() {
+        let file = |path: &str| File {
+            path: path.into(),
+            size: 1,
+            mtime: 0,
+            links: Vec::new(),
+        };
+        let found = vec![
+            // A book in parts in use from /z: its new part stays with it.
+            (file("/a/B/03.mp3"), Some((1, 3))),
+            (file("/z/B/03.mp3"), Some((1, 3))),
+            // A link named otherwise is read as what its name says.
+            (file("/a/T.m4b"), Some((1, 4))),
+            (file("/dl/T"), Some((1, 4))),
+            // Without links, the same inode (a reused number) isn't one file.
+            (file("/a/X.m4b"), None),
+            (file("/a/Y.m4b"), None),
+        ];
+        let in_use = HashSet::from(["/z/B/01.mp3".to_string()]);
+        let mut got: Vec<(String, Vec<String>)> = one_path_each(found, &in_use)
+            .into_iter()
+            .map(|f| (f.path, f.links))
+            .collect();
+        got.sort();
+        let want = [
+            ("/a/T.m4b", vec![]),
+            ("/a/X.m4b", vec![]),
+            ("/a/Y.m4b", vec![]),
+            ("/dl/T", vec![]),
+            ("/z/B/03.mp3", vec!["/a/B/03.mp3".to_string()]),
+        ]
+        .map(|(p, l)| (p.to_string(), l));
+        assert_eq!(got, want);
     }
 
     #[test]

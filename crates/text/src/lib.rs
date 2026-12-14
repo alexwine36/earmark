@@ -152,6 +152,8 @@ fn metadata_of(doc: &roxmltree::Document) -> Metadata {
             .map(|a| a.value().trim())
             .filter(|v| !v.is_empty())
             .or_else(refined)
+            // Calibre's placeholder for an author it doesn't know.
+            .filter(|s| !s.eq_ignore_ascii_case("unknown"))
             .map(String::from)
     });
     Metadata {
@@ -703,6 +705,8 @@ mod tests {
         let epub3 = r##"<dc:creator id="a"> </dc:creator><dc:creator id="b">Folger Shakespeare Library</dc:creator><meta refines="#a" property="file-as">Empty</meta><meta refines="#b" property="role">aut</meta><meta refines="#b" property="file-as">Folger Shakespeare Library</meta>"##;
         assert_eq!(sort(epub3).as_deref(), Some("Folger Shakespeare Library"));
         assert_eq!(sort("<dc:creator>Plato</dc:creator>"), None);
+        let unknown = r#"<dc:creator opf:file-as="Unknown">Unknown</dc:creator>"#;
+        assert_eq!(sort(unknown), None);
     }
 
     #[test]

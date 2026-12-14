@@ -719,6 +719,8 @@ mod tests {
         }
         std::fs::write(open.join("A.m4b"), "a").unwrap();
         std::fs::write(locked.join("B.m4b"), "b").unwrap();
+        // Its link outside is the same file, before and while the folder can't be read.
+        std::fs::hard_link(locked.join("B.m4b"), open.join("B.m4b")).unwrap();
         for f in ["D.m4b", "E.m4b"] {
             std::fs::write(listed.join(f), f).unwrap();
         }
@@ -772,23 +774,32 @@ mod tests {
     }
 
     /// A hardlink of a file already scanned (another downloader's copy) is the same file:
-    /// the book keeps its id and the path it used, with no copies to choose between.
+    /// the book keeps its id, the path it used and the user's pairing, with no copies to
+    /// choose between; and still does after that path is removed, across a restart.
     #[test]
     fn a_hardlink_is_one_file_not_two_copies() {
         let root = std::env::temp_dir().join(format!("earmark-links-{}", std::process::id()));
-        let (used, link) = (root.join("z/Title.m4b"), root.join("a/Title.m4b"));
-        for dir in [root.join("a"), root.join("z")] {
-            std::fs::create_dir_all(dir).unwrap();
+        let ebook = root.join("e/Alpha.epub");
+        let (used, link) = (root.join("z/Zulu.m4b"), root.join("a/Zulu.m4b"));
+        for dir in ["a", "e", "z"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
         }
+        std::fs::write(&ebook, "e").unwrap();
         std::fs::write(&used, "a").unwrap();
+        let s = |p: &Path| p.to_str().unwrap().to_string();
         let state = AppState::new(
             db::open(Path::new(":memory:")).unwrap(),
             root.with_extension("covers"),
         );
+        // Titles this far apart pair only because the user said so.
+        let paired = library::Decision::Pair {
+            ebook: s(&ebook),
+            audiobook: s(&used),
+        };
+        db::save_decisions(&mut state.db(), &[paired]).unwrap();
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
-        let before = db::library(&state.db()).unwrap();
-        let id = before[0].id.parse().map(db::BookId).unwrap();
+        let id = db::library(&state.db()).unwrap()[0].id.clone();
         let at = types::Position {
             block_id: "p1".into(),
             ms: 5,
@@ -796,22 +807,26 @@ mod tests {
             updated_at: 1,
             place: None,
         };
-        assert!(db::save_position(&state.db(), id, &at, None).unwrap());
+        let book_id = id.parse().map(db::BookId).unwrap();
+        assert!(db::save_position(&state.db(), book_id, &at, None).unwrap());
+        let shown = || {
+            let books = db::library(&state.db()).unwrap();
+            let b = &books[0];
+            let keys: Vec<String> = b.matched.sources.iter().map(|x| x.key.clone()).collect();
+            (books.len(), b.id.clone(), keys, b.matched.reasons.clone())
+        };
 
         std::fs::hard_link(&used, &link).unwrap();
-        assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
-        let after = db::library(&state.db()).unwrap();
-        assert_eq!(after[0].id, before[0].id);
-        let keys: Vec<_> = after[0].matched.sources.iter().map(|s| &s.key).collect();
+        scan::scan(&state, &roots).unwrap();
         // The path in use, though the link's sorts first.
-        assert_eq!(keys, [used.to_str().unwrap()]);
-        assert!(after[0].matched.reasons.is_empty());
+        assert_eq!(shown(), (1, id.clone(), vec![s(&ebook), s(&used)], vec![]));
 
-        // The downloader removes the path kept: the link left is the same book, position
-        // and all.
+        // The downloader removes the path kept while the server is down.
         std::fs::remove_file(&used).unwrap();
-        assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
-        assert_eq!(db::position(&state.db(), id).unwrap(), Some(Some(at)));
+        *state.items() = None;
+        scan::scan(&state, &roots).unwrap();
+        assert_eq!(shown(), (1, id, vec![s(&ebook), s(&link)], vec![]));
+        assert_eq!(db::position(&state.db(), book_id).unwrap(), Some(Some(at)));
         std::fs::remove_dir_all(&root).ok();
     }
 
