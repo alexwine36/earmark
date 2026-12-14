@@ -1068,17 +1068,29 @@ pub fn fail_book(conn: &mut Connection, c: &BookClaim, error: &str) -> rusqlite:
     tx.commit()
 }
 
-/// A job found the book can't be processed (the model can't be downloaded, the EPUB
-/// can't be read): the book needs attention, with `error`, and its jobs left are failed,
-/// so it fails once, not once per chunk.
-pub fn stop_book(conn: &mut Connection, id: BookId, error: &str) -> rusqlite::Result<()> {
+/// A job couldn't start: the model can't be downloaded or loaded, or the EPUB can't be read.
+/// The job is queued again, so the next try is the same job, until it's out of attempts;
+/// then the book needs attention, with `error`, and its jobs left are failed, so the book
+/// fails once, not once per chunk. Nothing happens to a job no longer leased: the book was
+/// restarted meanwhile, and its new run stands.
+pub fn setup_failed(conn: &mut Connection, lease: &Lease, error: &str) -> rusqlite::Result<()> {
+    if lease.attempts < MAX_ATTEMPTS {
+        return finish_job(conn, lease.id, Err(error.into()));
+    }
     let tx = conn.transaction()?;
-    tx.execute(
-        "UPDATE jobs SET state = 'failed', lease_until = NULL, error = ?2
-         WHERE book_id = ?1 AND state IN ('queued', 'leased')",
-        params![id, error],
+    let leased: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM jobs WHERE id = ?1 AND state = 'leased')",
+        [lease.id],
+        |r| r.get(0),
     )?;
-    mark_failed(&tx, id, error)?;
+    if leased {
+        tx.execute(
+            "UPDATE jobs SET state = 'failed', lease_until = NULL, error = ?2
+             WHERE book_id = ?1 AND state IN ('queued', 'leased')",
+            params![lease.book_id, error],
+        )?;
+        mark_failed(&tx, lease.book_id, error)?;
+    }
     tx.commit()
 }
 
@@ -1089,6 +1101,8 @@ pub struct Lease {
     /// The book's, for the logs.
     pub title: String,
     pub job: ChunkJob,
+    /// This one included.
+    pub attempts: i64,
 }
 
 /// Leases the next runnable job: queued, or leased by a worker whose lease ran out (it
@@ -1100,7 +1114,7 @@ pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opti
         let next = conn
             .prepare_cached(
                 "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
-                   j.state = 'leased' AND j.attempts >= ?2, b.title
+                   j.state = 'leased' AND j.attempts >= ?2, b.title, j.attempts + 1
                  FROM jobs j JOIN books b ON b.id = j.book_id
                  WHERE j.state IN ('queued', 'leased') AND (j.state = 'queued' OR j.lease_until < ?1)
                  ORDER BY j.book_id, j.id LIMIT 1",
@@ -1115,6 +1129,7 @@ pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opti
                         at_ms: r.get(2)?,
                         len_ms: r.get(3)?,
                     },
+                    attempts: r.get(7)?,
                 };
                 Ok((lease, r.get::<_, bool>(5)?))
             })
@@ -1480,28 +1495,81 @@ mod tests {
         assert_eq!(decisions(&conn).unwrap(), ds[1..]);
     }
 
+    /// A planned book with three chunks; its first job leased and failed to start twice, and
+    /// leased a third time, its last attempt.
+    fn setup_failed_twice(conn: &mut Connection) -> Lease {
+        replace_library(conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
+        let c = claim_book(conn, 0, 10, 1).unwrap().unwrap();
+        save_plan(conn, &c, &spec(), &[0, 1000, 2000], 1000).unwrap();
+        for attempt in 1..=2 {
+            let l = lease_job(conn, 0, 10).unwrap().unwrap();
+            assert_eq!(l.attempts, attempt);
+            setup_failed(conn, &l, "offline").unwrap();
+            let detail = book(conn, c.id).unwrap().unwrap();
+            assert_eq!(
+                (detail.book.status, detail.error),
+                (LibraryStatus::Processing, None),
+                "not stopped before its last attempt"
+            );
+        }
+        let l = lease_job(conn, 0, 10).unwrap().unwrap();
+        assert_eq!(
+            (l.job.at_ms, l.attempts),
+            (0, MAX_ATTEMPTS),
+            "the same job again"
+        );
+        l
+    }
+
     #[test]
-    fn a_stopped_book_fails_once_and_can_be_queued_again() {
+    fn a_setup_failure_that_passes_leaves_the_book_processing() {
         let mut conn = open(Path::new(":memory:")).unwrap();
-        replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
-        let c = claim_book(&conn, 0, 10, 1).unwrap().unwrap();
-        let id = c.id;
-        save_plan(&mut conn, &c, &spec(), &[0, 1000, 2000], 1000).unwrap();
-        let l = lease_job(&conn, 0, 10).unwrap().unwrap();
-        stop_book(&mut conn, id, "downloading into /hf/hub: Permission denied").unwrap();
-        // The other two chunks aren't tried, and the leased one's late error doesn't queue it.
+        let l = setup_failed_twice(&mut conn);
+        finish_job(&conn, l.id, Ok(None)).unwrap();
+        let detail = book(&conn, l.book_id).unwrap().unwrap();
+        assert_eq!(detail.book.status, LibraryStatus::Processing);
+        assert_eq!((detail.jobs.done, detail.jobs.queued), (1, 2));
+    }
+
+    #[test]
+    fn a_setup_failure_that_lasts_stops_the_book_once() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let l = setup_failed_twice(&mut conn);
+        setup_failed(&mut conn, &l, "downloading into /hf/hub: Permission denied").unwrap();
+        // The other chunks aren't tried, and a late error doesn't queue the job again.
         finish_job(&conn, l.id, Err("Permission denied".into())).unwrap();
         assert!(lease_job(&conn, 1, 10).unwrap().is_none());
         assert!(claim_book(&conn, 1, 10, 1).unwrap().is_none());
-        let detail = book(&conn, id).unwrap().unwrap();
+        let detail = book(&conn, l.book_id).unwrap().unwrap();
         assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
         assert_eq!(
             detail.error.as_deref(),
             Some("downloading into /hf/hub: Permission denied")
         );
+        assert_eq!(detail.jobs.failed, 3);
         // Sync again.
-        assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
-        let detail = book(&conn, id).unwrap().unwrap();
+        assert!(matches!(
+            requeue(&mut conn, l.book_id).unwrap(),
+            Requeue::Queued
+        ));
+        let detail = book(&conn, l.book_id).unwrap().unwrap();
+        assert_eq!(
+            (detail.book.status, detail.error),
+            (LibraryStatus::Queued, None)
+        );
+    }
+
+    #[test]
+    fn a_setup_failure_after_a_restart_leaves_the_new_run() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let l = setup_failed_twice(&mut conn);
+        // Sync again while the last attempt is still downloading.
+        assert!(matches!(
+            requeue(&mut conn, l.book_id).unwrap(),
+            Requeue::Queued
+        ));
+        setup_failed(&mut conn, &l, "offline").unwrap();
+        let detail = book(&conn, l.book_id).unwrap().unwrap();
         assert_eq!(
             (detail.book.status, detail.error),
             (LibraryStatus::Queued, None)

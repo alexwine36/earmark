@@ -80,7 +80,7 @@ impl Worker {
         self.state.db()
     }
 
-    /// Does one piece of work; false when there's none.
+    /// Does one piece of work; false when there's none, or the worker should idle first.
     fn step(&mut self) -> Result<bool> {
         let claim = db::claim_book(&self.db(), now(), LEASE_SECS, self.cfg.workers)?;
         if let Some(c) = claim {
@@ -101,9 +101,13 @@ impl Worker {
             return Ok(false);
         };
         if let Err(e) = self.runner.prepare(&lease.job.book) {
-            eprintln!("{:?} ({}): {e:#}", lease.title, lease.book_id);
-            db::stop_book(&mut self.db(), lease.book_id, &format!("{e:#}"))?;
-            return Ok(true);
+            eprintln!(
+                "{:?} ({}), attempt {}: {e:#}",
+                lease.title, lease.book_id, lease.attempts
+            );
+            db::setup_failed(&mut self.db(), &lease, &format!("{e:#}"))?;
+            // Idle before trying again, so a passing blip (DNS, a share) can clear.
+            return Ok(false);
         }
         let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
@@ -185,8 +189,8 @@ mod tests {
     use super::*;
     use crate::tests::Lock;
 
-    /// An unwritable model cache without the model: the book stops once, needing
-    /// attention with a reason that names the cache, and no chunk is tried again.
+    /// An unwritable model cache without the model: after its tries, the book stops once,
+    /// needing attention with a reason that names the cache, and no other chunk is tried.
     #[test]
     fn a_model_that_cannot_download_stops_the_book_once() {
         let home = std::env::temp_dir().join(format!("earmark-worker-hf-{}", std::process::id()));
@@ -224,8 +228,16 @@ mod tests {
             policy: Policy::default(),
             runner: Runner::default(),
         };
-        assert!(w.step().unwrap());
-        assert!(!w.step().unwrap(), "nothing is left to try");
+        let status = |w: &Worker| db::book(&w.db(), c.id).unwrap().unwrap().book.status;
+        for _ in 0..2 {
+            w.step().unwrap();
+            assert_eq!(status(&w), LibraryStatus::Processing, "tried again");
+        }
+        w.step().unwrap();
+        assert!(
+            db::lease_job(&w.db(), now(), LEASE_SECS).unwrap().is_none(),
+            "nothing is left to try"
+        );
         let detail = db::book(&w.db(), c.id).unwrap().unwrap();
         assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
         let error = detail.error.unwrap();
