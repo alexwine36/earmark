@@ -23,13 +23,16 @@ pub struct CandleWhisper {
 
 impl CandleWhisper {
     pub fn load(model: &str, language: &str) -> Result<Self> {
-        let repo = hf_hub::api::sync::Api::new()?.model(format!("openai/whisper-{model}"));
-        let get = |f: &str| {
-            repo.get(f)
-                .with_context(|| format!("downloading {model}/{f}"))
-        };
-        let config: Config = serde_json::from_slice(&std::fs::read(get("config.json")?)?)?;
-        let tokenizer = Tokenizer::from_file(get("tokenizer.json")?).map_err(anyhow::Error::msg)?;
+        let repo = format!("openai/whisper-{model}");
+        let get = |f: &str| crate::fetch(&repo, f);
+        let config = get("config.json")?;
+        let reading = || format!("reading {}", config.display());
+        let config: Config = serde_json::from_slice(&std::fs::read(&config).with_context(reading)?)
+            .with_context(reading)?;
+        let tokenizer = get("tokenizer.json")?;
+        let tokenizer = Tokenizer::from_file(&tokenizer)
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("reading {}", tokenizer.display()))?;
         let weights = get("model.safetensors")?;
 
         #[cfg(feature = "candle-metal")]
@@ -37,7 +40,8 @@ impl CandleWhisper {
         #[cfg(not(feature = "candle-metal"))]
         let device = Device::Cpu;
 
-        let vb = unsafe { VarBuilder::from_mmaped_safetensors(&[weights], m::DTYPE, &device)? };
+        let vb = unsafe { VarBuilder::from_mmaped_safetensors(&[&weights], m::DTYPE, &device) }
+            .with_context(|| format!("reading {}", weights.display()))?;
         let tok = |t: &str| {
             tokenizer
                 .token_to_id(t)

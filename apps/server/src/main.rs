@@ -315,12 +315,32 @@ async fn serve(cfg: Config) -> Result<()> {
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!("listening on {}", listener.local_addr()?);
+    // Without a writable model cache a model can't download: each book then stops once,
+    // needing attention with the reason, and Sync again recovers it once the cache is fixed.
+    // A read-only cache that already holds the model still works, so this only warns.
+    let cache = engine::model_cache();
+    if let Err(e) = writable(&cache) {
+        eprintln!(
+            "warning: {e:#}. Unless the model is already there, processing will fail: make {} \
+             writable by the server's user (or set HF_HOME to a folder that is).",
+            cache.display()
+        );
+    }
     // Engine work is blocking, so the worker runs on its own threads.
     worker::spawn(state.clone(), cfg.worker.clone());
     let app = app(state.clone(), &cfg.web_dir);
     tokio::spawn(scan::run(state, cfg.library_dirs, cfg.scan_interval));
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Creates `dir` if it's missing and checks a file can be written in it.
+fn writable(dir: &Path) -> Result<()> {
+    let probe = dir.join(".earmark-write-check");
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&probe, ""))
+        .and_then(|()| std::fs::remove_file(&probe))
+        .with_context(|| format!("the model cache {} isn't writable", dir.display()))
 }
 
 /// `DATA_DIR/earmark.db`, first renaming the database from before the project was called
@@ -375,6 +395,21 @@ mod tests {
         db_path(&dir).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("earmark.db")).unwrap(), "");
         assert!(dir.join("read-sync.db").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unwritable_model_cache_is_named() {
+        let dir = std::env::temp_dir().join(format!("earmark-cache-{}", std::process::id()));
+        let cache = dir.join("hf/hub");
+        writable(&cache).unwrap();
+        assert!(cache.is_dir());
+        let lock = Lock::new(&cache, 0);
+        if lock.locked() {
+            let err = format!("{:#}", writable(&cache).unwrap_err());
+            assert!(err.contains(&cache.display().to_string()), "{err}");
+        }
+        drop(lock);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

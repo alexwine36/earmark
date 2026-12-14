@@ -181,7 +181,7 @@ fn ffprobe(path: &Path, entries: &str, format: &str) -> Result<String> {
             .arg(path),
         LIMIT,
     )
-    .context("running ffprobe")?;
+    .with_context(|| format!("running ffprobe on {}", path.display()))?;
     if !out.status.success() {
         bail!("ffprobe failed on {}", path.display());
     }

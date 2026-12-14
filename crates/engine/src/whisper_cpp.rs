@@ -13,17 +13,15 @@ pub struct WhisperCpp {
 
 impl WhisperCpp {
     pub fn load(model: &str, language: &str) -> Result<Self> {
-        let path = hf_hub::api::sync::Api::new()?
-            .model("ggerganov/whisper.cpp".into())
-            .get(&format!("ggml-{model}.bin"))
-            .with_context(|| format!("downloading ggml-{model}.bin"))?;
+        let path = crate::fetch("ggerganov/whisper.cpp", &format!("ggml-{model}.bin"))?;
         whisper_rs::install_logging_hooks(); // silences whisper.cpp's stderr chatter
         // The CPU features this build uses (AVX2, AVX512...): checks the Docker build flags.
         eprintln!("whisper.cpp: {}", whisper_rs::print_system_info());
         let ctx = WhisperContext::new_with_params(
             path.to_str().context("non-utf8 model path")?,
             WhisperContextParameters::default(),
-        )?;
+        )
+        .with_context(|| format!("loading {}", path.display()))?;
         let english_only = !ctx.is_multilingual();
         Ok(Self {
             name: format!("whisper-cpp/{model}"),

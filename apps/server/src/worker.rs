@@ -80,7 +80,7 @@ impl Worker {
         self.state.db()
     }
 
-    /// Does one piece of work; false when there's none.
+    /// Does one piece of work; false when there's none, or the worker should idle first.
     fn step(&mut self) -> Result<bool> {
         let claim = db::claim_book(&self.db(), now(), LEASE_SECS, self.cfg.workers)?;
         if let Some(c) = claim {
@@ -100,6 +100,15 @@ impl Worker {
         let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
             return Ok(false);
         };
+        if let Err(e) = self.runner.prepare(&lease.job.book) {
+            eprintln!(
+                "{:?} ({}), attempt {}: {e:#}",
+                lease.title, lease.book_id, lease.attempts
+            );
+            db::setup_failed(&mut self.db(), &lease, &format!("{e:#}"))?;
+            // Idle before trying again, so a passing blip (DNS, a share) can clear.
+            return Ok(false);
+        }
         let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
             eprintln!(
@@ -167,5 +176,75 @@ impl Worker {
             self.policy.chunk_ms,
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use pipeline::AudioFile;
+    use types::LibraryStatus;
+
+    use super::*;
+    use crate::tests::Lock;
+
+    /// An unwritable model cache without the model: after its tries, the book stops once,
+    /// needing attention with a reason that names the cache, and no other chunk is tried.
+    #[test]
+    fn a_model_that_cannot_download_stops_the_book_once() {
+        let home = std::env::temp_dir().join(format!("earmark-worker-hf-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let _lock = Lock::new(&home, 0);
+        // SAFETY: nextest runs each test in its own process, so no thread reads the
+        // environment meanwhile. The endpoint is unreachable: nothing downloads.
+        unsafe {
+            std::env::set_var("HF_HOME", &home);
+            std::env::set_var("HF_ENDPOINT", "http://127.0.0.1:9");
+        }
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        db::replace_library(&mut conn, &[db::test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
+        let c = db::claim_book(&conn, now(), LEASE_SECS, 1)
+            .unwrap()
+            .unwrap();
+        let spec = BookSpec {
+            engine: "whisper-cpp".into(),
+            model: "tiny.en".into(),
+            language: "en".into(),
+            epub: "/a.epub".into(),
+            audio: vec![AudioFile {
+                path: "/a.mp3".into(),
+                ms: 60_000,
+            }],
+        };
+        db::save_plan(&mut conn, &c, &spec, &[0, 20_000, 40_000], 20_000).unwrap();
+        let mut w = Worker {
+            state: AppState::new(conn, PathBuf::new()),
+            cfg: Arc::new(Config {
+                engine: spec.engine.clone(),
+                model: spec.model.clone(),
+                workers: 1,
+            }),
+            policy: Policy::default(),
+            runner: Runner::default(),
+        };
+        let status = |w: &Worker| db::book(&w.db(), c.id).unwrap().unwrap().book.status;
+        for _ in 0..2 {
+            w.step().unwrap();
+            assert_eq!(status(&w), LibraryStatus::Processing, "tried again");
+        }
+        w.step().unwrap();
+        assert!(
+            db::lease_job(&w.db(), now(), LEASE_SECS).unwrap().is_none(),
+            "nothing is left to try"
+        );
+        let detail = db::book(&w.db(), c.id).unwrap().unwrap();
+        assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
+        let error = detail.error.unwrap();
+        assert!(
+            error.contains(&home.join("hub").display().to_string()),
+            "{error}"
+        );
+        assert_eq!((detail.jobs.failed, detail.jobs.queued), (3, 0));
     }
 }

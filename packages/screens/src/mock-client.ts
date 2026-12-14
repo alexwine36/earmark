@@ -277,6 +277,7 @@ export function mockClient(
     getPosition: async () => book.position,
     savePosition: async () => {},
     review: async (id) => id,
+    process: async () => {},
     assetUrl: () => RIVER_SVG,
     coverUrl: () => COVER_SVG,
   };

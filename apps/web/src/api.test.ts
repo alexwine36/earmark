@@ -46,3 +46,16 @@ test("httpClient's review answers the id of the book that holds the files now", 
     "3",
   );
 });
+
+test("httpClient's process posts to the book's process endpoint", async () => {
+  let sent: [string, RequestInit | undefined] | undefined;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    sent = [url, init];
+    return new Response(null, { status: 202 });
+  }) as unknown as typeof fetch;
+  await httpClient.process("7");
+  expect([sent?.[0], sent?.[1]?.method]).toEqual([
+    "/api/books/7/process",
+    "POST",
+  ]);
+});
