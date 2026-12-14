@@ -1,7 +1,14 @@
 // The book page's chapters, sync map and position line, as pure functions of the book's text,
 // map and position (docs/ux.md, "Confidence" and "Core flows").
 import type { AudioChapter, Place, State } from "@repo/bindings";
-import { chapterKeys, type TocEntry, toc, tocAt } from "./book-state";
+import {
+  chapterKeys,
+  NOTES,
+  type TocEntry,
+  toc,
+  tocAt,
+  unnarrated,
+} from "./book-state";
 import type { BlockMap, ContentBlock } from "./client";
 import { minutes } from "./player";
 import { chapterSpan } from "./sync";
@@ -9,8 +16,6 @@ import { chapterSpan } from "./sync";
 type Chapter = TocEntry & {
   /** Its blocks' most common sync state, the weaker on a tie; none without a map. */
   state?: State;
-  /** Some of it is in the audio; unset without a map. Notes and sources never are. */
-  narrated?: boolean;
 };
 
 /** Each chapter (`toc`) in reading order, with its sync state. */
@@ -23,20 +28,27 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
     const state = (Object.keys(count) as State[]).reduce((a, b) =>
       count[b] >= count[a] ? b : a,
     );
-    return { ...c, state, narrated: count.anchored + count.guessed > 0 };
+    return { ...c, state };
   });
 }
 
 /**
- * Of the narrated chapters, how many from the start are synced, closely or surely, without
- * a gap, and how many there are: what the sync is measured against. The narration runs
- * from the first chapter with any of it to the last, so one that failed between is a gap.
+ * The book page's sync line: of the narrated chapters (not `unnarrated`), how many from the
+ * start are synced, closely or surely, without a gap; and when notes are left out of that
+ * count, a note saying so. Nothing narrated synced (no map, no match) isn't synced yet.
  */
-export function syncedThrough(list: Chapter[]) {
-  const at = list.flatMap((c, k) => (c.narrated ? [k] : []));
-  const narrated = list.slice(at[0] ?? 0, (at.at(-1) ?? -1) + 1);
-  const gap = narrated.findIndex((c) => c.state === "unresolved");
-  return { through: gap === -1 ? narrated.length : gap, of: narrated.length };
+export function syncWords(list: Chapter[]): { line: string; note?: string } {
+  const narrated = list.filter((c) => !unnarrated(c));
+  const synced = (c: Chapter) =>
+    c.state === "anchored" || c.state === "guessed";
+  if (!narrated.some(synced)) return { line: "Not synced yet" };
+  const gap = narrated.findIndex((c) => !synced(c));
+  return {
+    line: `Synced through chapter ${gap === -1 ? narrated.length : gap} of ${narrated.length}`,
+    note: list.some((c) => NOTES.test(c.title))
+      ? "Notes and sources aren't narrated, so they aren't counted."
+      : undefined,
+  };
 }
 
 /** The audio chapter playing at `ms`: its index, -1 before the first. */

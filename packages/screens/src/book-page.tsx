@@ -11,7 +11,7 @@ import {
   chapters,
   placeOf,
   placeWords,
-  syncedThrough,
+  syncWords,
 } from "./chapters";
 import type { DataClient, LibraryBook, LoadedBook } from "./client";
 import { cover, loadBook } from "./client";
@@ -121,7 +121,7 @@ export function BookPage({
   const f = formats(book);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const list = chapters(blocks, map);
-  const synced = syncedThrough(list);
+  const sync = syncWords(list);
   const at = startIndex(blocks, position?.blockId);
   const audio = book.audioChapters;
   // The chapters to list: the text's, or an audiobook alone's own.
@@ -208,15 +208,11 @@ export function BookPage({
             </h2>
             <SyncMap states={list.map((c) => c.state)} />
             <p className="mt-2 text-sm text-muted-foreground">
-              {map
-                ? `Synced through chapter ${synced.through} of ${synced.of}`
-                : "Not synced yet"}
+              {sync.line}
               {book.status === "processing" && " · refining"}
             </p>
-            {map && synced.of < list.length && (
-              <p className="text-sm text-muted-foreground">
-                Notes and sources aren't narrated, so they aren't counted.
-              </p>
+            {sync.note && (
+              <p className="text-sm text-muted-foreground">{sync.note}</p>
             )}
           </section>
         )}

@@ -105,7 +105,7 @@ pub struct LibraryBook {
     /// Reading position, 0–100.
     pub progress: u8,
     pub status: LibraryStatus,
-    /// Share of the narrated chapters' blocks synced to the audio, 0–100 (`BlockMap::synced_pct`).
+    /// Share of blocks synced to the audio, 0–100.
     pub sync: u8,
     /// Sync state per chapter, in reading order. Empty until processing starts.
     pub chapters: Vec<State>,
@@ -198,26 +198,12 @@ pub struct MappedBlock {
 }
 
 impl BlockMap {
-    /// Share of blocks that have a time (anchored or guessed), 0–100, of the narrated
-    /// chapters: the spine items from the first with a timed block to the last. Front
-    /// matter, notes and sources aren't narrated; a chapter that failed between them is.
+    /// Share of blocks that have a time (anchored or guessed), 0–100.
+    // Whole-book progress, shown while processing; the book page counts narrated chapters.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
-        // The id is `text::BlockId`'s `spine:path:start-end`.
-        let spine = |b: &MappedBlock| b.id.split(':').next()?.parse::<u32>().ok();
-        let timed: Vec<_> = self
-            .blocks
-            .iter()
-            .filter(|b| b.start_ms.is_some())
-            .collect();
-        let spines = timed.iter().filter_map(|b| spine(b));
-        let (Some(first), Some(last)) = (spines.clone().min(), spines.max()) else {
-            return 0;
-        };
-        let narrated = |b: &&MappedBlock| spine(b).is_some_and(|s| (first..=last).contains(&s));
-        let of = self.blocks.iter().filter(narrated).count();
-        let synced = timed.into_iter().filter(narrated).count();
-        u8::try_from(100 * synced / of.max(1)).expect("a share is at most 100")
+        let synced = self.blocks.iter().filter(|b| b.start_ms.is_some()).count();
+        u8::try_from(100 * synced / self.blocks.len().max(1)).expect("a share is at most 100")
     }
 }
 
@@ -326,37 +312,6 @@ pub struct JobCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn synced_share_counts_only_narrated_chapters() {
-        let block = |id: &str, start_ms: Option<u32>| MappedBlock {
-            id: id.into(),
-            state: if start_ms.is_some() {
-                State::Anchored
-            } else {
-                State::Unresolved
-            },
-            start_ms,
-            early_ms: None,
-            between: None,
-        };
-        let mut map = BlockMap {
-            // A chapter half synced, one that failed, one synced, and notes with no
-            // narration: the failed one counts, the notes don't.
-            blocks: vec![
-                block("1:p:0-9", Some(0)),
-                block("1:p:9-20", None),
-                block("2:p:0-9", None),
-                block("3:p:0-9", Some(9)),
-                block("4:p:0-9", None),
-                block("4:p:9-20", None),
-            ],
-            anchors: Vec::new(),
-        };
-        assert_eq!(map.synced_pct(), 50);
-        map.blocks.clear();
-        assert_eq!(map.synced_pct(), 0);
-    }
 
     #[test]
     fn export_typescript_bindings() {

@@ -521,14 +521,13 @@ export const ListenSteady: Story = {
       return [top, height, play.getBoundingClientRect().top];
     };
     const before = layout();
-    await waitFor(async () => {
-      await userEvent.click(
-        canvas.getByRole("button", { name: "Forward 30 seconds" }),
-      );
-      await expect(canvas.getByTitle("Read from here").textContent).not.toBe(
-        long,
-      );
-    });
+    // The long sentence takes about 25 s: 30 s on is always a later one.
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Forward 30 seconds" }),
+    );
+    await waitFor(() =>
+      expect(canvas.getByTitle("Read from here").textContent).not.toBe(long),
+    );
     await expect(layout()).toEqual(before);
   },
 };

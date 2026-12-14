@@ -82,7 +82,7 @@ export type LibraryBook = {
 	/**  Reading position, 0–100. */
 	progress: number,
 	status: LibraryStatus,
-	/**  Share of the narrated chapters' blocks synced to the audio, 0–100 (`BlockMap::synced_pct`). */
+	/**  Share of blocks synced to the audio, 0–100. */
 	sync: number,
 	/**  Sync state per chapter, in reading order. Empty until processing starts. */
 	chapters: State[],
