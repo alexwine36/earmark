@@ -1,0 +1,1683 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-14T05:30:59Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.2.0",
+    "@repo/screens": "0.2.0",
+    "@repo/ui": "0.1.0",
+    "audio": "0.2.0",
+    "cli": "0.1.2",
+    "earmark": "0.2.0",
+    "library": "0.1.2",
+    "pipeline": "0.1.2",
+    "resolver": "0.1.2",
+    "server": "0.3.0",
+    "types": "0.3.0",
+    "web": "0.2.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.2.0",
+      "rendered_title": "@repo/bindings v0.2.0 (2026-12-14)",
+      "rendered_changelog_title": "@repo/bindings [0.2.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.2.0) (2026-12-14)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.2.0",
+      "rendered_title": "@repo/screens v0.2.0 (2026-12-14)",
+      "rendered_changelog_title": "@repo/screens [0.2.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.2.0) (2026-12-14)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "@repo/ui",
+      "kind": "package",
+      "version": "0.1.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/ui/v0.1.0",
+      "rendered_title": "@repo/ui v0.1.0 (2026-12-14)",
+      "rendered_changelog_title": "@repo/ui [0.1.0](https://github.com/alexwine36/earmark/releases/tag/@repo/ui/v0.1.0) (2026-12-14)",
+      "members": [
+        "@repo/ui"
+      ]
+    },
+    {
+      "id": "audio",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "audio/v0.2.0",
+      "rendered_title": "audio v0.2.0 (2026-12-14)",
+      "rendered_changelog_title": "audio [0.2.0](https://github.com/alexwine36/earmark/releases/tag/audio/v0.2.0) (2026-12-14)",
+      "members": [
+        "audio"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.2",
+      "rendered_title": "cli v0.1.2 (2026-12-14)",
+      "rendered_changelog_title": "cli [0.1.2](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.2) (2026-12-14)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.2.0",
+      "rendered_title": "v0.2.0 (2026-12-14)",
+      "rendered_changelog_title": "[0.2.0](https://github.com/alexwine36/earmark/releases/tag/v0.2.0) (2026-12-14)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.1.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.1.2",
+      "rendered_title": "library v0.1.2 (2026-12-14)",
+      "rendered_changelog_title": "library [0.1.2](https://github.com/alexwine36/earmark/releases/tag/library/v0.1.2) (2026-12-14)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.1.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.1.2",
+      "rendered_title": "pipeline v0.1.2 (2026-12-14)",
+      "rendered_changelog_title": "pipeline [0.1.2](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.1.2) (2026-12-14)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.2",
+      "rendered_title": "resolver v0.1.2 (2026-12-14)",
+      "rendered_changelog_title": "resolver [0.1.2](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.2) (2026-12-14)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.3.0",
+      "rendered_title": "server v0.3.0 (2026-12-14)",
+      "rendered_changelog_title": "server [0.3.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.3.0) (2026-12-14)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.3.0",
+      "rendered_title": "types v0.3.0 (2026-12-14)",
+      "rendered_changelog_title": "types [0.3.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.3.0) (2026-12-14)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.2.0",
+      "rendered_title": "web v0.2.0 (2026-12-14)",
+      "rendered_changelog_title": "web [0.2.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.0) (2026-12-14)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "@repo/ui",
+    "audio",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "crates/audio/Cargo.toml",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json",
+    "packages/ui/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "audio",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797127525-repo-ui.md",
+    ".changeset/1797127725-repo-screens.md",
+    ".changeset/1797127868-repo-screens.md",
+    ".changeset/1797128400-repo-screens.md",
+    ".changeset/1797131011-repo-screens.md",
+    ".changeset/1797136152-repo-screens.md",
+    ".changeset/1797139072-server.md",
+    ".changeset/1797140000-book-page-chapters.md",
+    ".changeset/1797143342-repo-screens.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797127525-repo-ui.md",
+      "summary": "Books without a cover get a generated one, coloured from the title, and square audiobook art is no longer cropped",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "aefa4e302ee253ad76231f8ea8283a3586b129e2",
+            "short_sha": "aefa4e3",
+            "url": "https://github.com/alexwine36/earmark/commit/aefa4e302ee253ad76231f8ea8283a3586b129e2",
+            "authored_at": "2026-12-12T19:50:23-07:00",
+            "committed_at": "2026-12-12T19:50:23-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#11",
+            "title": "feat(ui): BookCover, with the generated cover and the cover-edge progress bar",
+            "url": "https://github.com/alexwine36/earmark/pull/11",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "aefa4e302ee253ad76231f8ea8283a3586b129e2",
+            "short_sha": "aefa4e3",
+            "url": "https://github.com/alexwine36/earmark/commit/aefa4e302ee253ad76231f8ea8283a3586b129e2",
+            "authored_at": "2026-12-12T19:50:23-07:00",
+            "committed_at": "2026-12-12T19:50:23-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#11",
+            "title": "feat(ui): BookCover, with the generated cover and the cover-edge progress bar",
+            "url": "https://github.com/alexwine36/earmark/pull/11",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/1797127725-repo-screens.md",
+      "summary": "The reader shows only the text, the book title and the page number; tap the middle of the page for the controls (contents, a page scrubber and Listen from here) and the edges to turn the page",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "04ef6ca1575a116509d1239d0435d434d59bc39b",
+            "short_sha": "04ef6ca",
+            "url": "https://github.com/alexwine36/earmark/commit/04ef6ca1575a116509d1239d0435d434d59bc39b",
+            "authored_at": "2026-12-12T19:55:56-07:00",
+            "committed_at": "2026-12-12T19:55:56-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#12",
+            "title": "feat(screens): text-first reader, with the controls on a tap",
+            "url": "https://github.com/alexwine36/earmark/pull/12",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "04ef6ca1575a116509d1239d0435d434d59bc39b",
+            "short_sha": "04ef6ca",
+            "url": "https://github.com/alexwine36/earmark/commit/04ef6ca1575a116509d1239d0435d434d59bc39b",
+            "authored_at": "2026-12-12T19:55:56-07:00",
+            "committed_at": "2026-12-12T19:55:56-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#12",
+            "title": "feat(screens): text-first reader, with the controls on a tap",
+            "url": "https://github.com/alexwine36/earmark/pull/12",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/1797127868-repo-screens.md",
+      "summary": "The player takes the cover's colour and shows the cover, the sentence being read and a sleep timer",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "short_sha": "effe133",
+            "url": "https://github.com/alexwine36/earmark/commit/effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "authored_at": "2026-12-12T21:32:18-07:00",
+            "committed_at": "2026-12-12T21:32:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#13",
+            "title": "feat(screens): the player tinted from the cover, and the follow-along mini player",
+            "url": "https://github.com/alexwine36/earmark/pull/13",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "short_sha": "effe133",
+            "url": "https://github.com/alexwine36/earmark/commit/effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "authored_at": "2026-12-12T21:32:18-07:00",
+            "committed_at": "2026-12-12T21:32:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#13",
+            "title": "feat(screens): the player tinted from the cover, and the follow-along mini player",
+            "url": "https://github.com/alexwine36/earmark/pull/13",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/1797128400-repo-screens.md",
+      "summary": "The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel",
+      "details": null,
+      "targets": [
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "157321ca8d8722ac9a2d01bd3aac3d8f582daa96",
+            "short_sha": "157321c",
+            "url": "https://github.com/alexwine36/earmark/commit/157321ca8d8722ac9a2d01bd3aac3d8f582daa96",
+            "authored_at": "2026-12-12T19:53:05-07:00",
+            "committed_at": "2026-12-12T19:53:05-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#14",
+            "title": "feat(screens): the library and the book page in the A/C design",
+            "url": "https://github.com/alexwine36/earmark/pull/14",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "157321ca8d8722ac9a2d01bd3aac3d8f582daa96",
+            "short_sha": "157321c",
+            "url": "https://github.com/alexwine36/earmark/commit/157321ca8d8722ac9a2d01bd3aac3d8f582daa96",
+            "authored_at": "2026-12-12T19:53:05-07:00",
+            "committed_at": "2026-12-12T19:53:05-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#14",
+            "title": "feat(screens): the library and the book page in the A/C design",
+            "url": "https://github.com/alexwine36/earmark/pull/14",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/1797131011-repo-screens.md",
+      "summary": "Reading along with the narrator shows a mini player in the cover's colour, a way back to the narrator's page, and Play from here on a tapped paragraph",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "short_sha": "effe133",
+            "url": "https://github.com/alexwine36/earmark/commit/effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "authored_at": "2026-12-12T21:32:18-07:00",
+            "committed_at": "2026-12-12T21:32:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#13",
+            "title": "feat(screens): the player tinted from the cover, and the follow-along mini player",
+            "url": "https://github.com/alexwine36/earmark/pull/13",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "short_sha": "effe133",
+            "url": "https://github.com/alexwine36/earmark/commit/effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "authored_at": "2026-12-12T21:32:18-07:00",
+            "committed_at": "2026-12-12T21:32:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#13",
+            "title": "feat(screens): the player tinted from the cover, and the follow-along mini player",
+            "url": "https://github.com/alexwine36/earmark/pull/13",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/1797136152-repo-screens.md",
+      "summary": "Play from here starts playing even while paused and says when it starts at the last synced point; the mini player's time left and the sleep timer stay with the narrator's chapter; the player has Aa for text size and Keep playing while I read",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "short_sha": "effe133",
+            "url": "https://github.com/alexwine36/earmark/commit/effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "authored_at": "2026-12-12T21:32:18-07:00",
+            "committed_at": "2026-12-12T21:32:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#13",
+            "title": "feat(screens): the player tinted from the cover, and the follow-along mini player",
+            "url": "https://github.com/alexwine36/earmark/pull/13",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "short_sha": "effe133",
+            "url": "https://github.com/alexwine36/earmark/commit/effe1334d8209b219dc9aeb8e16a411530aced3c",
+            "authored_at": "2026-12-12T21:32:18-07:00",
+            "committed_at": "2026-12-12T21:32:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#13",
+            "title": "feat(screens): the player tinted from the cover, and the follow-along mini player",
+            "url": "https://github.com/alexwine36/earmark/pull/13",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/1797139072-server.md",
+      "summary": "A folder the scan can't read no longer stops every scan, and its books are kept as they were; an audiobook ripped into CD1/CD2 folders is one book; a broken file's cover is no longer redone on every scan",
+      "details": null,
+      "targets": [
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "audio",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2b84b620c8d90b9696b4fa2ea9006801b8eab3cc",
+            "short_sha": "2b84b62",
+            "url": "https://github.com/alexwine36/earmark/commit/2b84b620c8d90b9696b4fa2ea9006801b8eab3cc",
+            "authored_at": "2026-12-13T22:30:41-07:00",
+            "committed_at": "2026-12-13T22:30:41-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#20",
+            "title": "fix(server): scan past unreadable folders, join disc folders, stop retrying broken covers",
+            "url": "https://github.com/alexwine36/earmark/pull/20",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2b84b620c8d90b9696b4fa2ea9006801b8eab3cc",
+            "short_sha": "2b84b62",
+            "url": "https://github.com/alexwine36/earmark/commit/2b84b620c8d90b9696b4fa2ea9006801b8eab3cc",
+            "authored_at": "2026-12-13T22:30:41-07:00",
+            "committed_at": "2026-12-13T22:30:41-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#20",
+            "title": "fix(server): scan past unreadable folders, join disc folders, stop retrying broken covers",
+            "url": "https://github.com/alexwine36/earmark/pull/20",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#4",
+            "title": "Library scan: one unreadable folder stops every scan",
+            "url": "https://github.com/alexwine36/earmark/issues/4",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#5",
+            "title": "Library scan: an audiobook split into CD1/CD2 subfolders shows as two copies",
+            "url": "https://github.com/alexwine36/earmark/issues/5",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#9",
+            "title": "Covers: a permanently broken file is retried on every scan",
+            "url": "https://github.com/alexwine36/earmark/issues/9",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797140000-book-page-chapters.md",
+      "summary": "Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters. Chapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button",
+      "details": null,
+      "targets": [
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "audio",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "bf69221bdc3319a35be3fad00f0a23cdbdf499ff",
+            "short_sha": "bf69221",
+            "url": "https://github.com/alexwine36/earmark/commit/bf69221bdc3319a35be3fad00f0a23cdbdf499ff",
+            "authored_at": "2026-12-13T12:26:43-07:00",
+            "committed_at": "2026-12-13T12:26:43-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#23",
+            "title": "feat(screens): the book page's chapters open the book there, and an audiobook alone plays",
+            "url": "https://github.com/alexwine36/earmark/pull/23",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "bf69221bdc3319a35be3fad00f0a23cdbdf499ff",
+            "short_sha": "bf69221",
+            "url": "https://github.com/alexwine36/earmark/commit/bf69221bdc3319a35be3fad00f0a23cdbdf499ff",
+            "authored_at": "2026-12-13T12:26:43-07:00",
+            "committed_at": "2026-12-13T12:26:43-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#23",
+            "title": "feat(screens): the book page's chapters open the book there, and an audiobook alone plays",
+            "url": "https://github.com/alexwine36/earmark/pull/23",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#17",
+            "title": "Book page: tapping a chapter opens the reader there",
+            "url": "https://github.com/alexwine36/earmark/issues/17",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#24",
+            "title": "Library: author names with particles and organisations sort and display wrong",
+            "url": "https://github.com/alexwine36/earmark/issues/24",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797143342-repo-screens.md",
+      "summary": "The reader's page follows the app theme (Day in light, Dusk in dark) until you pick one in Aa; tapping a disabled \"Listen from here\" says why; the player shows the whole sentence being read; the narrator's highlight stays after switching to Read; no more focus ring or grey band after a tap in the reader; no dead Search button; the web app has a favicon",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d0d975a73ee959f393d1456fd1dc59836ab91b35",
+            "short_sha": "d0d975a",
+            "url": "https://github.com/alexwine36/earmark/commit/d0d975a73ee959f393d1456fd1dc59836ab91b35",
+            "authored_at": "2026-12-13T12:07:02-07:00",
+            "committed_at": "2026-12-13T12:07:02-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#22",
+            "title": "fix(screens): reader and player polish from the A/C design check",
+            "url": "https://github.com/alexwine36/earmark/pull/22",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d0d975a73ee959f393d1456fd1dc59836ab91b35",
+            "short_sha": "d0d975a",
+            "url": "https://github.com/alexwine36/earmark/commit/d0d975a73ee959f393d1456fd1dc59836ab91b35",
+            "authored_at": "2026-12-13T12:07:02-07:00",
+            "committed_at": "2026-12-13T12:07:02-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#22",
+            "title": "fix(screens): reader and player polish from the A/C design check",
+            "url": "https://github.com/alexwine36/earmark/pull/22",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#4",
+            "title": "Library scan: one unreadable folder stops every scan",
+            "url": "https://github.com/alexwine36/earmark/issues/4",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.2.0](https://github.com/alexwine36/earmark/releases/tag/v0.2.0) (2026-12-14)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Books without a cover get a generated one, coloured from the title, and square audiobook art is no longer cropped\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #11](https://github.com/alexwine36/earmark/pull/11)",
+              "#### The reader shows only the text, the book title and the page number; tap the middle of the page for the controls (contents, a page scrubber and Listen from here) and the edges to turn the page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #12](https://github.com/alexwine36/earmark/pull/12)",
+              "#### The player takes the cover's colour and shows the cover, the sentence being read and a sleep timer\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)",
+              "#### The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #14](https://github.com/alexwine36/earmark/pull/14)",
+              "#### Reading along with the narrator shows a mini player in the cover's colour, a way back to the narrator's page, and Play from here on a tapped paragraph\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)",
+              "#### Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.\n\nChapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #23](https://github.com/alexwine36/earmark/pull/23) · _Closed issues:_ [#17](https://github.com/alexwine36/earmark/issues/17) · _Related issues:_ [#24](https://github.com/alexwine36/earmark/issues/24)",
+              "#### The reader's page follows the app theme (Day in light, Dusk in dark) until you pick one in Aa; tapping a disabled \"Listen from here\" says why; the player shows the whole sentence being read; the narrator's highlight stays after switching to Read; no more focus ring or grey band after a tap in the reader; no dead Search button; the web app has a favicon\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #22](https://github.com/alexwine36/earmark/pull/22) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Play from here starts playing even while paused and says when it starts at the last synced point; the mini player's time left and the sleep timer stay with the narrator's chapter; the player has Aa for text size and Keep playing while I read.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)",
+              "- **A folder the scan can't read no longer stops every scan, and its books are kept as they were; an audiobook ripped into CD1/CD2 folders is one book; a broken file's cover is no longer redone on every scan.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #20](https://github.com/alexwine36/earmark/pull/20) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4), [#5](https://github.com/alexwine36/earmark/issues/5), [#9](https://github.com/alexwine36/earmark/issues/9)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.2.0](https://github.com/alexwine36/earmark/releases/tag/v0.2.0) (2026-12-14)\n\n### Features\n\n#### Books without a cover get a generated one, coloured from the title, and square audiobook art is no longer cropped\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #11](https://github.com/alexwine36/earmark/pull/11)\n\n#### The reader shows only the text, the book title and the page number; tap the middle of the page for the controls (contents, a page scrubber and Listen from here) and the edges to turn the page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #12](https://github.com/alexwine36/earmark/pull/12)\n\n#### The player takes the cover's colour and shows the cover, the sentence being read and a sleep timer\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)\n\n#### The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #14](https://github.com/alexwine36/earmark/pull/14)\n\n#### Reading along with the narrator shows a mini player in the cover's colour, a way back to the narrator's page, and Play from here on a tapped paragraph\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)\n\n#### Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.\n\nChapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #23](https://github.com/alexwine36/earmark/pull/23) · _Closed issues:_ [#17](https://github.com/alexwine36/earmark/issues/17) · _Related issues:_ [#24](https://github.com/alexwine36/earmark/issues/24)\n\n#### The reader's page follows the app theme (Day in light, Dusk in dark) until you pick one in Aa; tapping a disabled \"Listen from here\" says why; the player shows the whole sentence being read; the narrator's highlight stays after switching to Read; no more focus ring or grey band after a tap in the reader; no dead Search button; the web app has a favicon\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #22](https://github.com/alexwine36/earmark/pull/22) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)\n\n### Fixes\n\n- **Play from here starts playing even while paused and says when it starts at the last synced point; the mini player's time left and the sleep timer stay with the narrator's chapter; the player has Aa for text size and Keep playing while I read.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)\n- **A folder the scan can't read no longer stops every scan, and its books are kept as they were; an audiobook ripped into CD1/CD2 folders is one book; a broken file's cover is no longer redone on every scan.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #20](https://github.com/alexwine36/earmark/pull/20) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4), [#5](https://github.com/alexwine36/earmark/issues/5), [#9](https://github.com/alexwine36/earmark/issues/9)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.3.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.3.0) (2026-12-14)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #14](https://github.com/alexwine36/earmark/pull/14)",
+              "#### Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.\n\nChapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #23](https://github.com/alexwine36/earmark/pull/23) · _Closed issues:_ [#17](https://github.com/alexwine36/earmark/issues/17) · _Related issues:_ [#24](https://github.com/alexwine36/earmark/issues/24)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **A folder the scan can't read no longer stops every scan, and its books are kept as they were; an audiobook ripped into CD1/CD2 folders is one book; a broken file's cover is no longer redone on every scan.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #20](https://github.com/alexwine36/earmark/pull/20) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4), [#5](https://github.com/alexwine36/earmark/issues/5), [#9](https://github.com/alexwine36/earmark/issues/9)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.3.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.3.0) (2026-12-14)\n\n### Features\n\n#### The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #14](https://github.com/alexwine36/earmark/pull/14)\n\n#### Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.\n\nChapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #23](https://github.com/alexwine36/earmark/pull/23) · _Closed issues:_ [#17](https://github.com/alexwine36/earmark/issues/17) · _Related issues:_ [#24](https://github.com/alexwine36/earmark/issues/24)\n\n### Fixes\n\n- **A folder the scan can't read no longer stops every scan, and its books are kept as they were; an audiobook ripped into CD1/CD2 folders is one book; a broken file's cover is no longer redone on every scan.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #20](https://github.com/alexwine36/earmark/pull/20) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4), [#5](https://github.com/alexwine36/earmark/issues/5), [#9](https://github.com/alexwine36/earmark/issues/9)"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.2.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.0) (2026-12-14)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #14](https://github.com/alexwine36/earmark/pull/14)",
+              "#### Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.\n\nChapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #23](https://github.com/alexwine36/earmark/pull/23) · _Closed issues:_ [#17](https://github.com/alexwine36/earmark/issues/17) · _Related issues:_ [#24](https://github.com/alexwine36/earmark/issues/24)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Play from here starts playing even while paused and says when it starts at the last synced point; the mini player's time left and the sleep timer stay with the narrator's chapter; the player has Aa for text size and Keep playing while I read.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)",
+              "- **The reader's page follows the app theme (Day in light, Dusk in dark) until you pick one in Aa; tapping a disabled \"Listen from here\" says why; the player shows the whole sentence being read; the narrator's highlight stays after switching to Read; no more focus ring or grey band after a tap in the reader; no dead Search button; the web app has a favicon.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #22](https://github.com/alexwine36/earmark/pull/22) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.2.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.0) (2026-12-14)\n\n### Features\n\n#### The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #14](https://github.com/alexwine36/earmark/pull/14)\n\n#### Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.\n\nChapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #23](https://github.com/alexwine36/earmark/pull/23) · _Closed issues:_ [#17](https://github.com/alexwine36/earmark/issues/17) · _Related issues:_ [#24](https://github.com/alexwine36/earmark/issues/24)\n\n### Fixes\n\n- **Play from here starts playing even while paused and says when it starts at the last synced point; the mini player's time left and the sleep timer stay with the narrator's chapter; the player has Aa for text size and Keep playing while I read.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #13](https://github.com/alexwine36/earmark/pull/13)\n- **The reader's page follows the app theme (Day in light, Dusk in dark) until you pick one in Aa; tapping a disabled \"Listen from here\" says why; the player shows the whole sentence being read; the narrator's highlight stays after switching to Read; no more focus ring or grey band after a tap in the reader; no dead Search button; the web app has a favicon.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #22](https://github.com/alexwine36/earmark/pull/22) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
