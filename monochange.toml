@@ -22,6 +22,8 @@ tag = true
 release = true
 version_format = "primary"
 changelog = "CHANGELOG.md"
+# The release PR stamps each new version into compose.yaml, so compose users get every release.
+versioned_files = [{ path = "compose.yaml", regex = 'ghcr\.io/alexwine36/earmark:(?<version>\d+\.\d+\.\d+)' }]
 
 [package.server]
 path = "apps/server"
