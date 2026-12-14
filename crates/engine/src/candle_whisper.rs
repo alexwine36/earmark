@@ -23,11 +23,8 @@ pub struct CandleWhisper {
 
 impl CandleWhisper {
     pub fn load(model: &str, language: &str) -> Result<Self> {
-        let repo = hf_hub::api::sync::Api::new()?.model(format!("openai/whisper-{model}"));
-        let get = |f: &str| {
-            repo.get(f)
-                .with_context(|| format!("downloading {model}/{f}"))
-        };
+        let repo = format!("openai/whisper-{model}");
+        let get = |f: &str| crate::fetch(&repo, f);
         let config: Config = serde_json::from_slice(&std::fs::read(get("config.json")?)?)?;
         let tokenizer = Tokenizer::from_file(get("tokenizer.json")?).map_err(anyhow::Error::msg)?;
         let weights = get("model.safetensors")?;
