@@ -236,17 +236,30 @@ impl Runner {
         cached(&mut self.book, epub)
     }
 
+    /// Loads the engine and reads the book a job of `spec` needs, unless they're loaded.
+    /// Its errors are the book's, not one chunk's: no retry of a chunk fixes them.
+    ///
     /// # Errors
     ///
-    /// When the engine can't be loaded, or the chunk can't be decoded or transcribed.
-    pub fn run(&mut self, job: &ChunkJob) -> Result<Option<ChunkResult>> {
-        let spec = &job.book;
+    /// When the engine can't be loaded (the model can't be downloaded, say) or the EPUB
+    /// can't be read.
+    pub fn prepare(&mut self, spec: &BookSpec) -> Result<()> {
         if self.engine.as_ref().is_none_or(|(k, _)| !k.matches(spec)) {
             let eng = engine::load(&spec.engine, &spec.model, &spec.language)?;
             self.engine = Some((EngineKey::of(spec), eng));
         }
+        cached(&mut self.book, &spec.epub)?;
+        Ok(())
+    }
+
+    /// # Errors
+    ///
+    /// As `prepare`, or when the chunk can't be decoded or transcribed.
+    pub fn run(&mut self, job: &ChunkJob) -> Result<Option<ChunkResult>> {
+        let spec = &job.book;
+        self.prepare(spec)?;
         let index = &cached(&mut self.book, &spec.epub)?.index;
-        let (_, eng) = self.engine.as_mut().expect("just loaded");
+        let (_, eng) = self.engine.as_mut().expect("prepared");
         run_chunk(eng.as_mut(), &spec.timeline(), index, job.at_ms, job.len_ms)
     }
 }

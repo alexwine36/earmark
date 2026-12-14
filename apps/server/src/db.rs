@@ -1067,6 +1067,23 @@ pub fn fail_book(conn: &mut Connection, c: &BookClaim, error: &str) -> rusqlite:
     tx.commit()
 }
 
+/// A job found the book can't be processed (the model can't be downloaded, the EPUB
+/// can't be read): the book needs attention, with `error`, and its jobs left are failed,
+/// so it fails once, not once per chunk.
+pub fn stop_book(conn: &mut Connection, id: BookId, error: &str) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "UPDATE jobs SET state = 'failed', lease_until = NULL, error = ?2
+         WHERE book_id = ?1 AND state IN ('queued', 'leased')",
+        params![id, error],
+    )?;
+    tx.execute(
+        "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
+        params![id, Process::Failed, error],
+    )?;
+    tx.commit()
+}
+
 /// A leased chunk job.
 pub struct Lease {
     pub id: i64,
@@ -1125,7 +1142,8 @@ pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opti
     }
 }
 
-/// Posts a job's outcome. An error queues it again until it's out of attempts.
+/// Posts a job's outcome. An error queues it again until it's out of attempts. A job no
+/// longer leased (its book stopped meanwhile) stays as it is.
 pub fn finish_job(
     conn: &Connection,
     id: i64,
@@ -1134,17 +1152,21 @@ pub fn finish_job(
     match outcome {
         Ok(result) => {
             conn.prepare_cached(
-                "UPDATE jobs SET state = 'done', result = ?2, lease_until = NULL WHERE id = ?1",
+                "UPDATE jobs SET state = 'done', result = ?2, lease_until = NULL
+                 WHERE id = ?1 AND state = 'leased'",
             )?
             .execute(params![id, to_json(&result)?])?;
         }
         Err(e) => {
-            conn.execute(
+            let posted = conn.execute(
                 "UPDATE jobs SET error = ?2, lease_until = NULL,
                    state = CASE WHEN attempts >= ?3 THEN 'failed' ELSE 'queued' END
-                 WHERE id = ?1",
+                 WHERE id = ?1 AND state = 'leased'",
                 params![id, e, MAX_ATTEMPTS],
             )?;
+            if posted == 0 {
+                return Ok(());
+            }
             // A job that's given up on shows on its book.
             conn.execute(
                 "UPDATE books SET error = ?2
@@ -1458,6 +1480,34 @@ mod tests {
         assert_eq!(decisions(&conn).unwrap(), ds);
         save_decisions(&mut conn, &ds[1..]).unwrap();
         assert_eq!(decisions(&conn).unwrap(), ds[1..]);
+    }
+
+    #[test]
+    fn a_stopped_book_fails_once_and_can_be_queued_again() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
+        let c = claim_book(&conn, 0, 10, 1).unwrap().unwrap();
+        let id = c.id;
+        save_plan(&mut conn, &c, &spec(), &[0, 1000, 2000], 1000).unwrap();
+        let l = lease_job(&conn, 0, 10).unwrap().unwrap();
+        stop_book(&mut conn, id, "downloading into /hf/hub: Permission denied").unwrap();
+        // The other two chunks aren't tried, and the leased one's late error doesn't queue it.
+        finish_job(&conn, l.id, Err("Permission denied".into())).unwrap();
+        assert!(lease_job(&conn, 1, 10).unwrap().is_none());
+        assert!(claim_book(&conn, 1, 10, 1).unwrap().is_none());
+        let detail = book(&conn, id).unwrap().unwrap();
+        assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
+        assert_eq!(
+            detail.error.as_deref(),
+            Some("downloading into /hf/hub: Permission denied")
+        );
+        // Sync again.
+        assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
+        let detail = book(&conn, id).unwrap().unwrap();
+        assert_eq!(
+            (detail.book.status, detail.error),
+            (LibraryStatus::Queued, None)
+        );
     }
 
     #[test]

@@ -100,6 +100,11 @@ impl Worker {
         let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
             return Ok(false);
         };
+        if let Err(e) = self.runner.prepare(&lease.job.book) {
+            eprintln!("{:?} ({}): {e:#}", lease.title, lease.book_id);
+            db::stop_book(&mut self.db(), lease.book_id, &format!("{e:#}"))?;
+            return Ok(true);
+        }
         let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
             eprintln!(
