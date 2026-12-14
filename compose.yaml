@@ -2,9 +2,9 @@
 # Image tags: README, "Run on a NAS (Docker)".
 services:
   earmark:
-    # Pinned to a minor version: 0.1.x fixes only. Bump it for the next minor release (its
-    # notes: the GitHub release). Built yourself: earmark:latest, or earmark:vulkan.
-    image: ghcr.io/alexwine36/earmark:0.1
+    # Pinned to the latest release; each release PR moves it to the new version (its notes:
+    # the GitHub release). Built yourself: earmark:latest, or earmark:vulkan.
+    image: ghcr.io/alexwine36/earmark:0.2.0
     container_name: earmark
     restart: unless-stopped
     env_file: .env
