@@ -202,6 +202,7 @@ impl BlockMap {
     /// narrated chapters (spine items with a timed block): notes and sources never are.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
+        // The id is `text::BlockId`'s `spine:path:start-end`.
         fn spine(b: &MappedBlock) -> &str {
             b.id.split(':').next().unwrap_or_default()
         }

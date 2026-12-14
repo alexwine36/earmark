@@ -62,7 +62,7 @@ const FRONT =
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 /** The endnotes: the sections after it ("Chapter 1", …) are its own, not the book's chapters. */
-const NOTES = /^(end ?)?notes\.?$/i;
+const NOTES = /^((end|reference) ?)?notes( (and|on) sources)?\.?$/i;
 /** Back matter after the notes, which ends them. */
 const AFTER_NOTES =
   /^(index|bibliography|(selected )?sources|acknowledge?ments|glossary|(illustration|photo(graph)?|picture|image) credits)\b/i;

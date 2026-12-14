@@ -171,6 +171,12 @@ test("the notes' sections are nested in Notes, up to the next back matter", () =
     ["Chapter 2", true],
     ["Index", false],
   ]);
+  const nested = (notes: string) =>
+    toc(book("One", notes, "Chapter 1")).map((c) => c.nested ?? false);
+  for (const notes of ["Endnotes", "Notes and Sources", "Reference Notes"])
+    expect(nested(notes)).toEqual([false, false, true]);
+  // A chapter that only mentions notes isn't the notes.
+  expect(nested("Notes from Underground")).toEqual([false, false, false]);
 });
 
 test("each chapter takes its blocks' most common sync state", () => {
