@@ -46,7 +46,7 @@ pub fn spawn(state: Arc<AppState>, cfg: Config) {
                 policy: Policy::default(),
                 runner: Runner::default(),
             };
-            loop {
+            while !w.state.stopping() {
                 let busy = match catch_unwind(AssertUnwindSafe(|| w.step())) {
                     Ok(Ok(busy)) => busy,
                     Ok(Err(e)) => {

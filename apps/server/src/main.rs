@@ -26,7 +26,10 @@ use axum::{
 };
 use library::{Book, Item};
 use rusqlite::Connection;
-use tokio::sync::Notify;
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::Notify,
+};
 use tower_http::services::{ServeDir, ServeFile};
 use types::{Health, LibraryBook, ScanStatus};
 
@@ -95,6 +98,8 @@ struct AppState {
     items: Mutex<Option<Vec<Item>>>,
     /// Wakes the scan loop early (`POST /api/library/scan`).
     trigger: Notify,
+    /// Set once the server is shutting down: the workers take no more work.
+    stop: tokio::sync::watch::Sender<bool>,
     /// shortcut: only the last book opened is kept parsed (one user reads one book at a
     /// time); keep a few once several readers share a server.
     content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
@@ -115,6 +120,7 @@ impl AppState {
             scan: Mutex::default(),
             items: Mutex::default(),
             trigger: Notify::new(),
+            stop: tokio::sync::watch::Sender::new(false),
             content: tokio::sync::Mutex::default(),
             covers,
             covering: Mutex::default(),
@@ -134,6 +140,10 @@ impl AppState {
 
     fn items(&self) -> MutexGuard<'_, Option<Vec<Item>>> {
         self.items.lock().expect("items lock poisoned")
+    }
+
+    fn stopping(&self) -> bool {
+        *self.stop.borrow()
     }
 
     fn db(&self) -> MutexGuard<'_, Connection> {
@@ -303,7 +313,12 @@ fn main() -> Result<()> {
     {
         return Err(e).context("reading .env");
     }
-    tokio::runtime::Runtime::new()?.block_on(serve(Config::from_env()?))
+    let rt = tokio::runtime::Runtime::new()?;
+    let served = rt.block_on(serve(Config::from_env()?));
+    // Exits without waiting for a scan in progress: it writes nothing once the database
+    // is closed.
+    rt.shutdown_background();
+    served
 }
 
 async fn serve(cfg: Config) -> Result<()> {
@@ -314,6 +329,9 @@ async fn serve(cfg: Config) -> Result<()> {
         cfg.data_dir.join("covers"),
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
+    // `docker stop` sends SIGTERM, then kills the server 10 s later.
+    let mut term = signal(SignalKind::terminate())?;
+    let mut int = signal(SignalKind::interrupt())?;
     eprintln!("listening on {}", listener.local_addr()?);
     // Without a writable model cache a model can't download: each book then stops once,
     // needing attention with the reason, and Sync again recovers it once the cache is fixed.
@@ -329,8 +347,36 @@ async fn serve(cfg: Config) -> Result<()> {
     // Engine work is blocking, so the worker runs on its own threads.
     worker::spawn(state.clone(), cfg.worker.clone());
     let app = app(state.clone(), &cfg.web_dir);
-    tokio::spawn(scan::run(state, cfg.library_dirs, cfg.scan_interval));
-    axum::serve(listener, app).await?;
+    tokio::spawn(scan::run(
+        state.clone(),
+        cfg.library_dirs,
+        cfg.scan_interval,
+    ));
+    let mut stopped = state.stop.subscribe();
+    let server = axum::serve(listener, app).with_graceful_shutdown({
+        let state = state.clone();
+        async move {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+            }
+            eprintln!("shutting down");
+            state.stop.send_replace(true);
+        }
+    });
+    tokio::select! {
+        served = server => served?,
+        // A response still streaming (audio) after a moment is cut off.
+        () = async {
+            stopped.wait_for(|s| *s).await.ok();
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        } => {}
+    }
+    // A chunk still running is dropped: its job is queued again, the attempt not counted,
+    // and redone at the next start. Closing checkpoints the WAL into the database file.
+    let conn = std::mem::replace(&mut *state.db(), Connection::open_in_memory()?);
+    db::release_leases(&conn, true)?;
+    conn.close().map_err(|(_, e)| e)?;
     Ok(())
 }
 
