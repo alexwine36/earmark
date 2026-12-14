@@ -89,7 +89,7 @@ impl Worker {
                     ebook_files,
                     audiobook_files,
                 } => self.plan(&c, ebook_files, audiobook_files),
-                Work::Resolve(spec) => self.resolve(&c, spec),
+                Work::Resolve { spec, anchors } => self.resolve(&c, spec, *anchors),
             };
             if let Err(e) = done {
                 eprintln!("{:?} ({}): {e:#}", c.title, c.id);
@@ -141,7 +141,7 @@ impl Worker {
 
     /// A round is over: resolve everything sampled so far, store the map, and queue the
     /// next round while the policy asks for one.
-    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec) -> Result<()> {
+    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec, anchors: Option<usize>) -> Result<()> {
         let jobs = db::round_inputs(&self.db(), c.id)?;
         let sampled: Vec<u64> = jobs.iter().map(|(at, _)| *at).collect();
         let samples: Vec<Sample> = jobs
@@ -156,6 +156,7 @@ impl Worker {
             &samples,
             &sampled,
             spec.timeline().total_ms(),
+            anchors,
         );
         let next = match &round.outcome {
             Outcome::More(at) => format!("{} more chunks", at.len()),

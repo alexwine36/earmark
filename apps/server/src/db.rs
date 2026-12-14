@@ -97,6 +97,14 @@ fn to_json<T: Serialize>(v: &T) -> rusqlite::Result<String> {
 /// A job that fails this many times (errors or expired leases) is given up on.
 const MAX_ATTEMPTS: i64 = 3;
 
+/// SQL: job `j` can be leased now (`?1` is now): queued, or leased by a worker whose lease
+/// ran out.
+macro_rules! runnable {
+    () => {
+        "j.state IN ('queued', 'leased') AND (j.state = 'queued' OR j.lease_until < ?1)"
+    };
+}
+
 /// The v2 schema, frozen. Databases older than v2 held only derived data and are recreated
 /// at v2; from v2 on, `MIGRATIONS` upgrade them step by step, keeping user data.
 const SCHEMA_V2: &str = "
@@ -892,12 +900,17 @@ pub enum Work {
         audiobook_files: Vec<String>,
     },
     /// A round is over: resolve it.
-    Resolve(BookSpec),
+    Resolve {
+        spec: BookSpec,
+        /// The anchors the last round found; `None` before the first round.
+        anchors: Option<usize>,
+    },
 }
 
 /// Leases a book that's processing with no jobs left to run, or a queued one while fewer
 /// than `max_processing` books are processing, so chunk work starts before every queued
-/// book is planned.
+/// book is planned. A queued book is also leased when no job can run, so a free worker
+/// starts the next book rather than wait for the others' rounds.
 pub fn claim_book(
     conn: &Connection,
     now: u64,
@@ -905,8 +918,8 @@ pub fn claim_book(
     max_processing: u32,
 ) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
-    let Some((id, process, spec, title)) = conn
-        .prepare_cached(
+    let Some((id, process, spec, title, anchors)) = conn
+        .prepare_cached(concat!(
             "UPDATE books SET lease_until = ?2 WHERE id = (
                SELECT id FROM books
                WHERE process IN ('queued', 'processing')
@@ -915,18 +928,22 @@ pub fn claim_book(
                    WHEN 'queued' THEN (
                      SELECT count(*) FROM books
                      WHERE process IN ('queued', 'processing') AND process = 'processing') < ?3
+                     OR NOT EXISTS (SELECT 1 FROM jobs j WHERE ",
+            runnable!(),
+            ")
                    ELSE NOT EXISTS (
                      SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
                  END
                ORDER BY id LIMIT 1)
-             RETURNING id, process, spec, title",
-        )?
+             RETURNING id, process, spec, title, json_array_length(map, '$.anchors')",
+        ))?
         .query_row(params![now, lease, max_processing], |r| {
             Ok((
                 r.get::<_, BookId>(0)?,
                 r.get::<_, Process>(1)?,
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<usize>>(4)?,
             ))
         })
         .optional()?
@@ -934,7 +951,10 @@ pub fn claim_book(
         return Ok(None);
     };
     let work = match (process, spec) {
-        (Process::Processing, Some(spec)) => Work::Resolve(parse(&spec, 2)?),
+        (Process::Processing, Some(spec)) => Work::Resolve {
+            spec: parse(&spec, 2)?,
+            anchors,
+        },
         _ => {
             let files = |media_type: &str| -> rusqlite::Result<Vec<String>> {
                 conn.prepare_cached(
@@ -1112,13 +1132,14 @@ pub struct Lease {
 pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<Lease>> {
     loop {
         let next = conn
-            .prepare_cached(
+            .prepare_cached(concat!(
                 "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
                    j.state = 'leased' AND j.attempts >= ?2, b.title, j.attempts + 1
                  FROM jobs j JOIN books b ON b.id = j.book_id
-                 WHERE j.state IN ('queued', 'leased') AND (j.state = 'queued' OR j.lease_until < ?1)
-                 ORDER BY j.book_id, j.id LIMIT 1",
-            )?
+                 WHERE ",
+                runnable!(),
+                " ORDER BY j.book_id, j.id LIMIT 1",
+            ))?
             .query_row(params![now, MAX_ATTEMPTS], |r| {
                 let lease = Lease {
                     id: r.get(0)?,
@@ -1610,7 +1631,7 @@ mod tests {
 
         // The round is over (failed jobs count as done): the book is ready to resolve.
         let c = claim_book(&conn, 100, 10, 1).unwrap().unwrap();
-        assert!(matches!(c.work, Work::Resolve(ref s) if *s == spec()));
+        assert!(matches!(c.work, Work::Resolve { spec: ref s, anchors: None } if *s == spec()));
         save_round(
             &mut conn,
             &c,
@@ -1624,6 +1645,17 @@ mod tests {
         .unwrap();
         assert_eq!(round_inputs(&conn, id).unwrap(), [(1000, None), (5, None)]);
         assert_eq!(book(&conn, id).unwrap().unwrap().round, Some(1));
+        // The next round's resolve knows what the last one found.
+        let l = lease_job(&conn, 101, 10).unwrap().unwrap();
+        finish_job(&conn, l.id, Ok(None)).unwrap();
+        let c = claim_book(&conn, 101, 10, 1).unwrap().unwrap();
+        assert!(matches!(
+            c.work,
+            Work::Resolve {
+                anchors: Some(0),
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1638,6 +1670,22 @@ mod tests {
         // One worker, one book processing: b isn't planned yet; with two it is.
         assert!(claim_book(&conn, 0, 10, 1).unwrap().is_none());
         assert!(claim_book(&conn, 0, 10, 2).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_free_worker_starts_the_next_book() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let books = [
+            test_book("a", &["/a.epub"], &["/a.mp3"]),
+            test_book("b", &["/b.epub"], &["/b.mp3"]),
+        ];
+        replace_library(&mut conn, &books).unwrap();
+        let a = plan(&mut conn, 0);
+        // a's only job is running: with nothing to run, a worker plans b, though as many
+        // books are processing as the cap allows.
+        lease_job(&conn, 0, 10).unwrap().unwrap();
+        let c = claim_book(&conn, 0, 10, 1).unwrap().expect("b");
+        assert!(c.id != a && matches!(c.work, Work::Plan { .. }));
     }
 
     fn temp_db(name: &str) -> std::path::PathBuf {
