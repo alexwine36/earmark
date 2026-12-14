@@ -13,7 +13,7 @@ services:
       # by their paths, so moving the mount would make every book new and drop its position.
       LIBRARY_DIRS: /media/books
     ports:
-      - "8080:8080"
+      - "8080:8080" # host:container; change the host side if 8080 is taken (e.g. "8081:8080")
     volumes:
       - ./data:/data # database and model cache; must be writable by uid 1000 (or set `user:`)
       - /path/to/books:/media/books:ro # the NAS folder holding the ebooks and audiobooks
@@ -21,8 +21,8 @@ services:
     # whisper.cpp runs one thread per CPU the container may use; cap it to keep the NAS
     # responsive (and it can be faster: busy-waiting threads fight anything else running).
     # cpus: 8
-    # Vulkan image only: pass the GPU through. group_add needs the host's render group id
-    # (`getent group render`, often 105 or 109).
+    # Vulkan image only: pass the GPU through. group_add needs the host's render group id:
+    # `getent group render` on the NAS prints it.
     # devices:
     #   - /dev/dri:/dev/dri
     # group_add:

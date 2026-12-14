@@ -63,7 +63,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Open `http://<nas>:8080`. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
+Open `http://<nas>:8080`. If 8080 is already taken on the NAS (qBittorrent's web UI often uses it), change the host side of `ports` in `compose.yaml`, e.g. `"8081:8080"`, and open that port instead. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
 
 New books show up at the next scan (5 minutes by default); `curl -X POST http://<nas>:8080/api/library/scan` scans now. Nothing is authenticated yet, so keep the server on the LAN.
 
