@@ -256,29 +256,38 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
 }
 
 /// CSRF protection for every `/api` request that changes something, signed in or not
-/// (sign-in too: another site mustn't sign a visitor into its account). Its `Origin` must
-/// be `PUBLIC_URL`'s, or without that, match `Host`. A request without `Origin` isn't
-/// from a browser, which always sends it on these; one with `Authorization` isn't either.
+/// (sign-in too: another site mustn't sign a visitor into its account), as Go's
+/// `CrossOriginProtection` does it. A browser's `Sec-Fetch-Site` must say `same-origin` (or
+/// `none`: typed in); a sibling subdomain is `same-site`, and refused. Without it, `Origin`
+/// must be `PUBLIC_URL`'s, or without that, match `Host`. A request with neither isn't from
+/// a browser, which always sends them on these; one with `Authorization` isn't either.
 pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> Response {
     let h = req.headers();
     let reads = matches!(*req.method(), Method::GET | Method::HEAD);
-    let foreign = h.get(header::ORIGIN).is_some_and(|o| {
-        let o = o.to_str().unwrap_or_default();
-        match &s.auth.config.origin {
-            Some(expected) => !o.eq_ignore_ascii_case(expected),
-            None => {
-                let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
-                o.split_once("://")
-                    .is_none_or(|(_, a)| host.is_none_or(|h| !a.eq_ignore_ascii_case(h)))
-            }
-        }
-    });
+    let fetch_site = h.get("sec-fetch-site").map(|v| v.as_bytes());
+    let foreign = fetch_site.map_or_else(
+        || {
+            h.get(header::ORIGIN).is_some_and(|o| {
+                let o = o.to_str().unwrap_or_default();
+                match &s.auth.config.origin {
+                    Some(expected) => !o.eq_ignore_ascii_case(expected),
+                    None => {
+                        let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
+                        o.split_once("://")
+                            .is_none_or(|(_, a)| host.is_none_or(|h| !a.eq_ignore_ascii_case(h)))
+                    }
+                }
+            })
+        },
+        |site| !matches!(site, b"same-origin" | b"none"),
+    );
     if !reads && foreign && !h.contains_key(header::AUTHORIZATION) {
         let o = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         eprintln!(
-            "refused {} {}: Origin {o:?} isn't this server's (set PUBLIC_URL to the URL people open)",
+            "refused {} {}: Origin {o:?}, Sec-Fetch-Site {:?}: not this server's (set PUBLIC_URL to the URL people open)",
             req.method(),
-            req.uri().path()
+            req.uri().path(),
+            fetch_site.map(String::from_utf8_lossy),
         );
         return failure(
             StatusCode::FORBIDDEN,
@@ -938,6 +947,18 @@ mod tests {
         )
         .await;
         assert_eq!(script.status, StatusCode::NO_CONTENT);
+        // A browser that sends Sec-Fetch-Site is judged by it: a sibling subdomain
+        // (same-site) is another site too.
+        for (site, status) in [
+            ("cross-site", StatusCode::FORBIDDEN),
+            ("same-site", StatusCode::FORBIDDEN),
+            ("same-origin", StatusCode::NO_CONTENT),
+        ] {
+            let mut req = from(None, "PUT", "/api/books/1/position", position.clone());
+            req.headers_mut()
+                .insert("sec-fetch-site", HeaderValue::from_static(site));
+            assert_eq!(send(&app, req).await.status, status, "{site}");
+        }
 
         // With PUBLIC_URL, only its origin, whatever the Host (behind a proxy).
         let (s, app) = server(Config {

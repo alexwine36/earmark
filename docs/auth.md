@@ -250,7 +250,7 @@ A `middleware::from_fn_with_state` on the private router:
 3. A disabled user's sessions are deleted at disable time, so there is no per-request check of that.
 4. The `User` (id, role) goes into the request's extensions; handlers that need it take `Extension<User>`.
 
-**The Origin check** is a second layer, over all of `/api`, public routes included: a request other than `GET`/`HEAD` whose `Origin` doesn't match `PUBLIC_URL` (or, without it, `Host`) is `403`. That, with `SameSite=Lax`, is the CSRF protection, and it covers sign-in (another site mustn't sign a visitor into its own account) and sign-out. A request without `Origin` passes: browsers send it on every such request, so it isn't from one; nor is a request with `Authorization`, which a browser never adds by itself.
+**The Origin check** is a second layer, over all of `/api`, public routes included, as Go's `CrossOriginProtection` does it. A request other than `GET`/`HEAD` with `Sec-Fetch-Site` passes only when it is `same-origin` or `none` (a sibling subdomain sends `same-site`, and is refused). Without that header, its `Origin` must match `PUBLIC_URL` (or, without it, `Host`). Anything else is `403`. That, with `SameSite=Lax`, is the CSRF protection, and it covers sign-in (another site mustn't sign a visitor into its own account) and sign-out. A request with neither header passes: browsers send them on every such request, so it isn't from one; nor is a request with `Authorization`, which a browser never adds by itself.
 
 Admin-only routes check `role` in one small extractor (`Admin`), used by the handlers that need it.
 

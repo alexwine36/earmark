@@ -69,7 +69,7 @@ New books show up at the next scan (5 minutes by default); an admin's `POST /api
 
 ### Signing in
 
-Earmark has accounts: each reader has their own positions and settings (theme, tint, library size, the reader's Aa settings); the library is shared, and only an admin changes it (rescan, Sync again, the review actions). Until the first admin exists, the server is *in setup* and shows nothing else. Two ways out:
+Earmark has accounts: each reader has their own positions and settings (theme, tint, library size, the reader's Aa settings); the library is shared, and only an admin changes it (rescan, Sync again, the review actions). Until the first admin exists, the server is _in setup_ and shows nothing else. Two ways out:
 
 - **From the environment** (headless, no UI step): set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (a file holding the password; `ADMIN_PASSWORD` works too, not both) in `.env` or `compose.yaml`, which shows a compose `secrets:` entry. At start the server creates the admin and logs `created admin "<name>" from ADMIN_USERNAME`. Once the admin exists, the variables are ignored.
 - **The setup page**: without them, the server logs a code at every start while in setup, `setup: open http://<this server>:8080/setup and enter code 4F7K-9QXD`. Open `/setup`, enter the code, and choose the admin's username and password (at least 8 characters).
