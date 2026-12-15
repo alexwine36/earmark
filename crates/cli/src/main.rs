@@ -3,7 +3,7 @@ use audio::Timeline;
 use clap::{Args, Parser, Subcommand};
 use engine::Engine;
 use pipeline::{CachedBook, ChunkResult, Outcome};
-use resolver::{BlockMap, Params, Policy, Resolution, Sample, State};
+use resolver::{BlockMap, Params, Policy, Progress, Resolution, Sample, State};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -194,7 +194,7 @@ fn sync(
     let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
     let mut transcribed_ms = 0u64;
     let mut queue = ctx.policy.first_pass(total);
-    let (mut rounds, mut anchors) = (0, None);
+    let (mut rounds, mut progress) = (0, Progress::default());
     let round = loop {
         for at in queue.drain(..) {
             sampled_at.push(at);
@@ -211,10 +211,10 @@ fn sync(
                 &samples,
                 &sampled_at,
                 total,
-                anchors,
+                progress,
             )
         });
-        anchors = Some(round.resolution.anchors.len());
+        progress = round.progress;
         match &mut round.outcome {
             Outcome::More(next) => queue = std::mem::take(next),
             Outcome::Ready | Outcome::NoMatch => break round,

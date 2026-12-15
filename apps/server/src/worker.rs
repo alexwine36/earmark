@@ -13,7 +13,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use pipeline::{BookSpec, Outcome, Runner};
-use resolver::{Params, Policy, Sample};
+use resolver::{Params, Policy, Progress, Sample};
 use rusqlite::Connection;
 
 use crate::{
@@ -89,7 +89,7 @@ impl Worker {
                     ebook_files,
                     audiobook_files,
                 } => self.plan(&c, ebook_files, audiobook_files),
-                Work::Resolve { spec, anchors } => self.resolve(&c, spec, *anchors),
+                Work::Resolve { spec, progress } => self.resolve(&c, spec, *progress),
             };
             if let Err(e) = done {
                 eprintln!("{:?} ({}): {e:#}", c.title, c.id);
@@ -141,7 +141,7 @@ impl Worker {
 
     /// A round is over: resolve everything sampled so far, store the map, and queue the
     /// next round while the policy asks for one.
-    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec, anchors: Option<usize>) -> Result<()> {
+    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec, progress: Progress) -> Result<()> {
         let jobs = db::round_inputs(&self.db(), c.id)?;
         let sampled: Vec<u64> = jobs.iter().map(|(at, _)| *at).collect();
         let samples: Vec<Sample> = jobs
@@ -156,7 +156,7 @@ impl Worker {
             &samples,
             &sampled,
             spec.timeline().total_ms(),
-            anchors,
+            progress,
         );
         let next = match &round.outcome {
             Outcome::More(at) => format!("{} more chunks", at.len()),
@@ -173,6 +173,7 @@ impl Worker {
             &mut self.db(),
             c,
             &round.map,
+            round.progress.stalled,
             &round.outcome,
             self.policy.chunk_ms,
         )?;

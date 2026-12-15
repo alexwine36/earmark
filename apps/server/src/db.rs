@@ -8,6 +8,7 @@ use std::{
 
 use library::{Book, Decision};
 use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
+use resolver::Progress;
 use rusqlite::{
     Connection, OptionalExtension, Row, ToSql, Transaction, params,
     types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, Type, ValueRef},
@@ -211,6 +212,8 @@ const MIGRATIONS: &[&str] = &[
     // so it stays one after the path is gone.
     "ALTER TABLE books ADD COLUMN author_sort TEXT;
      ALTER TABLE book_keys ADD COLUMN file TEXT;",
+    // v11: how many rounds in a row found no new anchor (`Progress::stalled`).
+    "ALTER TABLE books ADD COLUMN stalled INTEGER NOT NULL DEFAULT 0;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -406,7 +409,7 @@ fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::
         .execute([id])?;
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
-           map = NULL, audio = NULL, audio_chapters = NULL
+           map = NULL, stalled = 0, audio = NULL, audio_chapters = NULL
          WHERE id = ?1",
     )?
     .execute(params![id, process])?;
@@ -912,8 +915,8 @@ pub enum Work {
     /// A round is over: resolve it.
     Resolve {
         spec: BookSpec,
-        /// The anchors the last round found; `None` before the first round.
-        anchors: Option<usize>,
+        /// How refinement went before this round.
+        progress: Progress,
     },
 }
 
@@ -922,7 +925,7 @@ pub enum Work {
 /// every queued book is planned.
 pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
-    let Some((id, process, spec, title, anchors)) = conn
+    let Some((id, process, spec, title, mut progress)) = conn
         .prepare_cached(concat!(
             "UPDATE books SET lease_until = ?2 WHERE id = (
                SELECT id FROM books
@@ -936,7 +939,7 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
                      SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
                  END
                ORDER BY id LIMIT 1)
-             RETURNING id, process, spec, title, json_array_length(map, '$.anchors')",
+             RETURNING id, process, spec, title, json_array_length(map, '$.anchors'), stalled",
         ))?
         .query_row(params![now, lease], |r| {
             Ok((
@@ -944,7 +947,10 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
                 r.get::<_, Process>(1)?,
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, String>(3)?,
-                r.get::<_, Option<usize>>(4)?,
+                Progress {
+                    anchors: r.get(4)?,
+                    stalled: r.get(5)?,
+                },
             ))
         })
         .optional()?
@@ -952,10 +958,19 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
         return Ok(None);
     };
     let work = match (process, spec) {
-        (Process::Processing, Some(spec)) => Work::Resolve {
-            spec: parse(&spec, 2)?,
-            anchors,
-        },
+        (Process::Processing, Some(spec)) => {
+            let transcribed: bool = conn
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM jobs WHERE book_id = ?1 AND state = 'done'
+                       AND round = (SELECT max(round) FROM jobs WHERE book_id = ?1))",
+                )?
+                .query_row([id], |r| r.get(0))?;
+            progress.anchors = progress.anchors.filter(|_| transcribed);
+            Work::Resolve {
+                spec: parse(&spec, 2)?,
+                progress,
+            }
+        }
         _ => {
             let files = |media_type: &str| -> rusqlite::Result<Vec<String>> {
                 conn.prepare_cached(
@@ -1038,19 +1053,21 @@ pub fn round_inputs(
         .collect()
 }
 
-/// Stores a round's map, then queues the next round or ends processing.
+/// Stores a round's map and `Progress::stalled`, then queues the next round or ends
+/// processing.
 pub fn save_round(
     conn: &mut Connection,
     c: &BookClaim,
     map: &BlockMap,
+    stalled: u32,
     outcome: &Outcome,
     len_ms: u64,
 ) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     if release(&tx, c)? {
         tx.execute(
-            "UPDATE books SET map = ?2, sync = ?3 WHERE id = ?1",
-            params![c.id, to_json(map)?, map.synced_pct()],
+            "UPDATE books SET map = ?2, sync = ?3, stalled = ?4 WHERE id = ?1",
+            params![c.id, to_json(map)?, map.synced_pct(), stalled],
         )?;
         match outcome {
             Outcome::More(at) => insert_jobs(&tx, c.id, at, len_ms)?,
@@ -1630,7 +1647,11 @@ mod tests {
 
         // The round is over (failed jobs count as done): the book is ready to resolve.
         let c = claim_book(&conn, 100, 10).unwrap().unwrap();
-        assert!(matches!(c.work, Work::Resolve { spec: ref s, anchors: None } if *s == spec()));
+        // Its only chunk failed: the round transcribed nothing.
+        assert!(matches!(
+            c.work,
+            Work::Resolve { spec: ref s, progress } if *s == spec() && progress == Progress::default()
+        ));
         save_round(
             &mut conn,
             &c,
@@ -1638,23 +1659,40 @@ mod tests {
                 blocks: vec![],
                 anchors: vec![],
             },
+            2,
             &Outcome::More(vec![5]),
             10_000,
         )
         .unwrap();
         assert_eq!(round_inputs(&conn, id).unwrap(), [(1000, None), (5, None)]);
         assert_eq!(book(&conn, id).unwrap().unwrap().round, Some(1));
-        // The next round's resolve knows what the last one found.
+        // The next round's resolve knows how refinement went; its chunk was transcribed
+        // (as silence).
         let l = lease_job(&conn, 101, 10).unwrap().unwrap();
         finish_job(&conn, l.id, Ok(None)).unwrap();
         let c = claim_book(&conn, 101, 10).unwrap().unwrap();
-        assert!(matches!(
-            c.work,
-            Work::Resolve {
-                anchors: Some(0),
-                ..
-            }
-        ));
+        let progress = Progress {
+            anchors: Some(0),
+            stalled: 2,
+        };
+        assert!(matches!(c.work, Work::Resolve { progress: p, .. } if p == progress));
+        // A round whose chunks all failed has nothing to compare: it can't count as one
+        // that found nothing.
+        let empty = BlockMap {
+            blocks: vec![],
+            anchors: vec![],
+        };
+        save_round(&mut conn, &c, &empty, 2, &Outcome::More(vec![7]), 10_000).unwrap();
+        for now in 102..105 {
+            let l = lease_job(&conn, now, 10).unwrap().unwrap();
+            finish_job(&conn, l.id, Err("share down".into())).unwrap();
+        }
+        let c = claim_book(&conn, 105, 10).unwrap().unwrap();
+        let progress = Progress {
+            anchors: None,
+            stalled: 2,
+        };
+        assert!(matches!(c.work, Work::Resolve { progress: p, .. } if p == progress));
     }
 
     #[test]
