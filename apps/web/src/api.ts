@@ -48,9 +48,7 @@ export const httpClient: DataClient = {
     (
       await send("POST", "/api/auth/setup", { code, username, password })
     ).json(),
-  signOut: async () => {
-    await send("POST", "/api/auth/sign-out", null);
-  },
+  signOut: async () => (await send("POST", "/api/auth/sign-out", null)).json(),
   savePreference: async (key, value) => {
     await send("PUT", `/api/me/preferences/${encodeURIComponent(key)}`, value);
   },
@@ -80,3 +78,21 @@ const audioUrl = (id: string, n: number) => `${book(id)}/audio/${n}`;
 
 export const createPlayer = (id: string, audioMs: number[]) =>
   webPlayer(audioMs, (n) => audioUrl(id, n));
+
+/** The account pages' search: why the provider's sign-in failed, if it did. */
+export const failedSearch = (s: Record<string, unknown>) => ({
+  error: typeof s.error === "string" ? s.error : undefined,
+  detail: typeof s.detail === "string" ? s.detail : undefined,
+});
+
+/** The account screens' provider props, from the page's search; `next`: where to end up. */
+export const providerProps = (
+  search: ReturnType<typeof failedSearch>,
+  next = "/",
+) => ({
+  onProvider: () =>
+    location.assign(`/api/auth/oidc/start?next=${encodeURIComponent(next)}`),
+  error: search.error
+    ? { code: search.error, detail: search.detail }
+    : undefined,
+});

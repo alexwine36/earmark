@@ -17,8 +17,13 @@ services:
       # ADMIN_USERNAME: admin
       # ADMIN_PASSWORD_FILE: /run/secrets/earmark_admin_password
       # PUBLIC_URL: https://earmark.example.com
+      # Sign-in through a provider (README, "Signing in"; every variable is in .env.example).
+      # OIDC_ISSUER: https://auth.example.com/application/o/earmark/
+      # OIDC_CLIENT_ID: earmark
+      # OIDC_CLIENT_SECRET_FILE: /run/secrets/earmark_oidc_client_secret
     # secrets:
     #   - earmark_admin_password
+    #   - earmark_oidc_client_secret
     ports:
       - "8080:8080" # host:container; change the host side if 8080 is taken (e.g. "8081:8080")
     volumes:
@@ -34,7 +39,10 @@ services:
     #   - /dev/dri:/dev/dri
     # group_add:
     #   - "105"
-# A file holding the admin's password, for ADMIN_PASSWORD_FILE above.
+# Files holding the admin's password and the provider's client secret, for the _FILE
+# variables above.
 # secrets:
 #   earmark_admin_password:
 #     file: ./admin_password.txt
+#   earmark_oidc_client_secret:
+#     file: ./oidc_client_secret.txt

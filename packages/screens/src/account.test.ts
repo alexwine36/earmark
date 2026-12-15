@@ -49,6 +49,10 @@ test("the root route sends the signed-out to sign in, and back after", () => {
   const setup = { ...out, setup: true };
   expect(redirect(setup, "/books/7", "/books/7")).toBe("/setup");
   expect(redirect(setup, "/sign-in", "/sign-in")).toBe("/setup");
+  // A failed provider sign-in shows its message on the setup page.
+  expect(redirect(setup, "/sign-in", "/sign-in?error=oidc_no_account")).toBe(
+    "/setup?error=oidc_no_account",
+  );
   expect(redirect(setup, "/setup", "/setup")).toBeUndefined();
   // Signed in (or sign-in off): on, and away from the account pages.
   const signedIn = { ...out, user: me("1") };

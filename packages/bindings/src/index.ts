@@ -20,6 +20,8 @@ export type AuthStatus = {
 	setup: boolean,
 	/**  `AUTH_DISABLED`: no sign-in at all. */
 	disabled: boolean,
+	/**  The sign-in provider's button, when OIDC is on. */
+	oidc?: OidcSignIn | null,
 };
 
 export type BlockKind = { kind: "paragraph" } | { kind: "heading" } | 
@@ -196,6 +198,13 @@ export type Me = {
 /**  Which view the reader was in. */
 export type Mode = "read" | "listen";
 
+/**  How the sign-in page offers the provider (`OIDC_BUTTON_TEXT`, `OIDC_AUTO_LAUNCH`). */
+export type OidcSignIn = {
+	buttonText: string,
+	/**  Go to the provider without showing the page, unless the URL has `?local`. */
+	autoLaunch: boolean,
+};
+
 /**
  *  Where a position is in its book, worked out by the client when it saves the position
  *  (the naming rule for chapters is the client's), so the library can say it in words.
@@ -263,6 +272,12 @@ export type Setup = {
 export type SignIn = {
 	username: string,
 	password: string,
+};
+
+/**  `POST /api/auth/sign-out`. */
+export type SignedOut = {
+	/**  Where the app goes next to end the provider's session too; `None`: the sign-in page. */
+	logoutUrl?: string | null,
 };
 
 /**  One copy of a book on disk, with what its metadata says. */

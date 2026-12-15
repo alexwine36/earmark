@@ -1348,9 +1348,29 @@ pub struct Account {
 }
 
 pub fn account(conn: &Connection, username: &str) -> rusqlite::Result<Option<Account>> {
+    account_where(conn, "username = ?1", [username])
+}
+
+/// The account linked to an OIDC identity (issuer, `sub`).
+pub fn oidc_account(
+    conn: &Connection,
+    (issuer, subject): (&str, &str),
+) -> rusqlite::Result<Option<Account>> {
+    account_where(
+        conn,
+        "oidc_issuer = ?1 AND oidc_subject = ?2",
+        [issuer, subject],
+    )
+}
+
+fn account_where(
+    conn: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Option<Account>> {
     conn.query_row(
-        "SELECT id, role, password_hash, disabled FROM users WHERE username = ?1",
-        [username],
+        &format!("SELECT id, role, password_hash, disabled FROM users WHERE {filter}"),
+        params,
         |r| {
             Ok(Account {
                 user: User {
@@ -1366,11 +1386,12 @@ pub fn account(conn: &Connection, username: &str) -> rusqlite::Result<Option<Acc
 }
 
 /// Starts a session for `user` (its token's hash), and records the sign-in. Sessions unused
-/// for `max_age` seconds go first.
+/// for `max_age` seconds go first. `id_token`: an OIDC sign-in's, the provider's logout hint.
 pub fn create_session(
     conn: &Connection,
     token_hash: &str,
     user: i64,
+    id_token: Option<&str>,
     now: u64,
     max_age: u64,
 ) -> rusqlite::Result<()> {
@@ -1379,8 +1400,9 @@ pub fn create_session(
         [now, max_age],
     )?;
     conn.execute(
-        "INSERT INTO sessions (token_hash, user_id, created_at, seen_at) VALUES (?1, ?2, ?3, ?3)",
-        params![token_hash, user, now],
+        "INSERT INTO sessions (token_hash, user_id, created_at, seen_at, id_token)
+         VALUES (?1, ?2, ?3, ?3, ?4)",
+        params![token_hash, user, now, id_token],
     )?;
     conn.execute(
         "UPDATE users SET last_login_at = ?2 WHERE id = ?1",
@@ -1424,9 +1446,15 @@ pub fn session_user(
     Ok(Some((user, renewed)))
 }
 
-pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])?;
-    Ok(())
+/// Ends a session; its ID token, if it was an OIDC sign-in's.
+pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "DELETE FROM sessions WHERE token_hash = ?1 RETURNING id_token",
+        [token_hash],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
 }
 
 /// The user as `GET /api/auth` shows them, with their preferences.
@@ -1488,6 +1516,113 @@ pub fn usernames(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare("SELECT username FROM users WHERE username IS NOT NULL ORDER BY username")?
         .query_map([], |r| r.get(0))?
         .collect()
+}
+
+/// What an OIDC identity's first sign-in matches an account by (`OIDC_LINK_BY`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkBy {
+    Email,
+    Username,
+}
+
+/// The accounts not linked to an OIDC identity yet whose email (any case) or username is
+/// `value`.
+pub fn unlinked(conn: &Connection, by: LinkBy, value: &str) -> rusqlite::Result<Vec<User>> {
+    let matches = match by {
+        LinkBy::Email => "lower(email) = lower(?1)",
+        LinkBy::Username => "username = ?1",
+    };
+    conn.prepare(&format!(
+        "SELECT id, role FROM users WHERE {matches} AND oidc_subject IS NULL ORDER BY id"
+    ))?
+    .query_map([value], |r| {
+        Ok(User {
+            id: r.get(0)?,
+            role: role_at(r, 1)?,
+        })
+    })?
+    .collect()
+}
+
+/// Links `user` to an OIDC identity (issuer, `sub`).
+pub fn link_oidc(
+    conn: &Connection,
+    user: i64,
+    (issuer, subject): (&str, &str),
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3 WHERE id = ?1",
+        params![user, issuer, subject],
+    )?;
+    Ok(())
+}
+
+/// An account for an OIDC identity, with no local password, named `name` or, when that is
+/// taken, `name2`, `name3`…: the placeholder first admin completed (`first_admin`, while in
+/// setup), else a new user. Its id.
+pub fn register_oidc(
+    conn: &Connection,
+    name: &str,
+    email: Option<&str>,
+    (issuer, subject): (&str, &str),
+    first_admin: bool,
+    now: u64,
+) -> rusqlite::Result<i64> {
+    let mut username = name.to_owned();
+    for n in 2.. {
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1)",
+            [&username],
+            |r| r.get(0),
+        )?;
+        if !taken {
+            break;
+        }
+        username = format!("{name}{n}");
+    }
+    let completed = first_admin
+        && conn.execute(
+            "UPDATE users SET username = ?2, email = ?3, oidc_issuer = ?4, oidc_subject = ?5
+             WHERE id = ?1 AND username IS NULL",
+            params![FIRST_ADMIN, username, email, issuer, subject],
+        )? == 1;
+    if completed {
+        return Ok(FIRST_ADMIN);
+    }
+    conn.execute(
+        "INSERT INTO users (username, email, role, oidc_issuer, oidc_subject, created_at)
+         VALUES (?1, ?2, 'user', ?3, ?4, ?5)",
+        params![username, email, issuer, subject, now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Whether no admin but `user` can sign in (one with a username, turned on): demoting,
+/// disabling or deleting `user`, if they are an admin, would leave the server without one.
+pub fn last_admin(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin' AND disabled = 0
+                              AND username IS NOT NULL AND id != ?1)",
+        [user],
+        |r| r.get(0),
+    )
+}
+
+/// Sets `user`'s role, unless that would demote the last admin who can sign in; whether it
+/// was set.
+pub fn set_role(conn: &Connection, user: i64, role: Role) -> rusqlite::Result<bool> {
+    if role == Role::User && last_admin(conn, user)? {
+        return Ok(false);
+    }
+    let role = match role {
+        Role::Admin => "admin",
+        Role::User => "user",
+    };
+    conn.execute(
+        "UPDATE users SET role = ?2 WHERE id = ?1",
+        params![user, role],
+    )?;
+    Ok(true)
 }
 
 /// A reader who isn't an admin, as an admin would add them (phase W).

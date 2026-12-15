@@ -11,7 +11,7 @@ const meta = {
   title: "Screens/Sign in",
   component: SignInScreen,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onSignedIn: fn() },
+  args: { client: mockClient(), onSignedIn: fn(), onProvider: fn() },
 } satisfies Meta<typeof SignInScreen>;
 
 export default meta;
@@ -35,10 +35,63 @@ export const SignIn: Story = {
   },
 };
 
+/** With a sign-in provider: its button, and why the last try there failed. */
+const withProvider = (autoLaunch: boolean) => ({
+  ...mockClient(),
+  auth: async () => ({
+    user: null,
+    setup: false,
+    disabled: false,
+    oidc: { buttonText: "Sign in with Authentik", autoLaunch },
+  }),
+});
+
+/** The provider's words are quoted, and cut short: anyone can write them in a link. */
+export const ProviderRefused: Story = {
+  args: {
+    client: withProvider(false),
+    error: {
+      code: "oidc_exchange",
+      detail: `The code has expired.${" x".repeat(200)}`,
+    },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const alert = canvas.getByRole("alert");
+    await expect(alert).toHaveTextContent(
+      "The sign-in provider refused the sign-in: The code has expired.",
+    );
+    await expect(alert.textContent?.length).toBeLessThan(260);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Sign in with Authentik" }),
+    );
+    await expect(args.onProvider).toHaveBeenCalledOnce();
+  },
+};
+
+/** Auto-launch goes straight to the provider, unless `?local` asks for the form. */
+export const AutoLaunch: Story = {
+  args: { client: withProvider(true) },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Sign in with Authentik" });
+    await expect(args.onProvider).toHaveBeenCalled();
+  },
+};
+
+export const AutoLaunchLocal: Story = {
+  args: { client: withProvider(true), local: true },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Sign in with Authentik" });
+    await expect(args.onProvider).not.toHaveBeenCalled();
+  },
+};
+
 /** The first run: the code from the server's log, then the admin's account. */
 export const Setup: StoryObj<typeof SetupScreen> = {
   render: (args) => <SetupScreen {...args} />,
-  args: { client: mockClient(), onDone: fn() },
+  args: { client: mockClient(), onDone: fn(), onProvider: fn() },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("At least 8 characters.")).toBeVisible();
@@ -56,5 +109,26 @@ export const Setup: StoryObj<typeof SetupScreen> = {
     );
     await userEvent.click(canvas.getByRole("button", { name: "Create admin" }));
     await expect(args.onDone).toHaveBeenCalled();
+  },
+};
+
+/** In setup with a provider: its admin group's members sign in there; a refusal shows. */
+export const SetupWithProvider: StoryObj<typeof SetupScreen> = {
+  render: (args) => <SetupScreen {...args} />,
+  args: {
+    client: withProvider(true),
+    onDone: fn(),
+    onProvider: fn(),
+    error: { code: "oidc_no_account" },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "No account here matches your sign-in.",
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Sign in with Authentik" }),
+    );
+    await expect(args.onProvider).toHaveBeenCalledOnce();
   },
 };

@@ -294,6 +294,25 @@ pub struct AuthStatus {
     pub setup: bool,
     /// `AUTH_DISABLED`: no sign-in at all.
     pub disabled: bool,
+    /// The sign-in provider's button, when OIDC is on.
+    pub oidc: Option<OidcSignIn>,
+}
+
+/// How the sign-in page offers the provider (`OIDC_BUTTON_TEXT`, `OIDC_AUTO_LAUNCH`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcSignIn {
+    pub button_text: String,
+    /// Go to the provider without showing the page, unless the URL has `?local`.
+    pub auto_launch: bool,
+}
+
+/// `POST /api/auth/sign-out`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedOut {
+    /// Where the app goes next to end the provider's session too; `None`: the sign-in page.
+    pub logout_url: Option<String>,
 }
 
 /// `POST /api/auth/sign-in`.
@@ -385,7 +404,9 @@ mod tests {
             .register::<AuthStatus>()
             .register::<SignIn>()
             .register::<Setup>()
-            .register::<AuthFailure>();
+            .register::<AuthFailure>()
+            .register::<OidcSignIn>()
+            .register::<SignedOut>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"

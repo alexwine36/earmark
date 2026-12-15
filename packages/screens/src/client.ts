@@ -8,8 +8,10 @@ import type {
   LibraryBook,
   LibraryStatus,
   Me,
+  OidcSignIn,
   Position,
   Review,
+  SignedOut,
 } from "@repo/bindings";
 import { formats } from "./library-state";
 
@@ -21,8 +23,10 @@ export type {
   Health,
   LibraryBook,
   Me,
+  OidcSignIn,
   Position,
   Review,
+  SignedOut,
 };
 
 /**
@@ -36,7 +40,8 @@ export interface DataClient {
   signIn(username: string, password: string): Promise<Me>;
   /** Completes the first admin with the code from the server's log, and signs them in. */
   setup(code: string, username: string, password: string): Promise<Me>;
-  signOut(): Promise<void>;
+  /** Ends the session; for an OIDC one, where to end the provider's too. */
+  signOut(): Promise<SignedOut>;
   /** Replaces one of the user's preference stores (`earmark:appearance`, `earmark:reader`). */
   savePreference(key: string, value: unknown): Promise<void>;
   listBooks(): Promise<LibraryBook[]>;
