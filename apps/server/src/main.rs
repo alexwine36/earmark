@@ -375,7 +375,7 @@ async fn serve(cfg: Config) -> Result<()> {
     // A chunk still running is dropped: its job is queued again, the attempt not counted,
     // and redone at the next start. Closing checkpoints the WAL into the database file.
     let conn = std::mem::replace(&mut *state.db(), Connection::open_in_memory()?);
-    db::release_leases(&conn, true)?;
+    db::release_leases(&conn, Some(now()))?;
     conn.close().map_err(|(_, e)| e)?;
     Ok(())
 }

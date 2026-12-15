@@ -227,18 +227,21 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
     // shortcut: every lease belongs to this process's workers, so leases left by a previous
     // run are dead and released now rather than after they expire; keep remote workers'
     // leases once they exist.
-    release_leases(&conn, false)?;
+    release_leases(&conn, None)?;
     Ok(conn)
 }
 
 /// Queues every leased job again and frees every claimed book: the workers holding them
-/// are gone. `refund` takes back the attempt each leased job used, for work stopped on
-/// purpose (the server shutting down) rather than by a crash, which counts.
-pub fn release_leases(conn: &Connection, refund: bool) -> rusqlite::Result<()> {
+/// are gone. With `stopped_at`, the server is shutting down on purpose: a job whose lease
+/// is still live then gets back the attempt it used. A crash's attempt counts, and so does
+/// an expired lease's (its worker hung or panicked), so a job that keeps doing that is
+/// still given up on.
+pub fn release_leases(conn: &Connection, stopped_at: Option<u64>) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE jobs SET state = 'queued', lease_until = NULL, attempts = attempts - ?1
+        "UPDATE jobs SET state = 'queued', lease_until = NULL,
+           attempts = attempts - coalesce(lease_until >= ?1, 0)
          WHERE state = 'leased'",
-        [i64::from(refund)],
+        [stopped_at],
     )?;
     conn.execute("UPDATE books SET lease_until = NULL", [])?;
     Ok(())
@@ -1702,11 +1705,13 @@ mod tests {
         let mut conn = open(&path).unwrap();
         replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
         let c = claim_book(&conn, 0, 10).unwrap().unwrap();
-        save_plan(&mut conn, &c, &spec(), &[1000, 2000], 10_000).unwrap();
+        save_plan(&mut conn, &c, &spec(), &[1000, 2000, 3000], 10_000).unwrap();
         let done = lease_job(&conn, 0, 10).unwrap().unwrap();
         finish_job(&conn, done.id, Ok(None)).unwrap();
         let stopped = lease_job(&conn, 0, 10).unwrap().unwrap();
-        release_leases(&conn, true).unwrap();
+        // Its worker hung: the lease ran out before the shutdown.
+        let hung = lease_job(&conn, 0, 1).unwrap().unwrap();
+        release_leases(&conn, Some(5)).unwrap();
         // The worker's late result is dropped: the job is queued again.
         finish_job(&conn, stopped.id, Err("cut off".into())).unwrap();
         conn.close().unwrap();
@@ -1715,9 +1720,12 @@ mod tests {
         let again = lease_job(&conn, 1, 10).unwrap().unwrap();
         assert_eq!((again.id, again.attempts), (stopped.id, 1));
         finish_job(&conn, again.id, Ok(None)).unwrap();
+        let hung_again = lease_job(&conn, 1, 10).unwrap().unwrap();
+        assert_eq!((hung_again.id, hung_again.attempts), (hung.id, 2));
+        finish_job(&conn, hung_again.id, Ok(None)).unwrap();
         assert_eq!(
             round_inputs(&conn, again.book_id).unwrap(),
-            [(1000, None), (2000, None)]
+            [(1000, None), (2000, None), (3000, None)]
         );
         let detail = book(&conn, again.book_id).unwrap().unwrap();
         assert_eq!((detail.jobs.failed, detail.error), (0, None));
