@@ -337,7 +337,7 @@ pub async fn run(state: Shared, roots: Vec<PathBuf>, interval: Duration) {
     }
 }
 
-pub async fn trigger(State(s): State<Shared>) -> StatusCode {
+pub async fn trigger(_: crate::auth::Admin, State(s): State<Shared>) -> StatusCode {
     s.trigger.notify_one();
     StatusCode::ACCEPTED
 }
@@ -409,6 +409,7 @@ fn key(r: &Review) -> Result<&str, ApiError> {
 
 /// Accepts the book as shown: its pairing and the copies it uses.
 pub async fn confirm(
+    _: crate::auth::Admin,
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
@@ -418,6 +419,7 @@ pub async fn confirm(
 
 /// Takes copy `key` out of the book.
 pub async fn split(
+    _: crate::auth::Admin,
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
@@ -432,6 +434,7 @@ pub async fn split(
 
 /// Uses copy `key` over the book's other copies of its format.
 pub async fn choose(
+    _: crate::auth::Admin,
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
@@ -446,6 +449,7 @@ pub async fn choose(
 
 /// Pairs a single-format book with book `with`, of the other format.
 pub async fn pair(
+    _: crate::auth::Admin,
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,

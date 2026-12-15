@@ -17,7 +17,7 @@ export type Settings = {
 
 export const SETTINGS_KEY = "earmark:reader";
 /** The key from before the project was called Earmark, read until the first save. */
-const OLD_SETTINGS_KEY = "read-sync:reader";
+export const OLD_SETTINGS_KEY = "read-sync:reader";
 
 /** Narrow screens; wide ones get 21 px text. */
 export const DEFAULT_SETTINGS: Settings = {

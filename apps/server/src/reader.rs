@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::Context;
 use axum::{
-    Json,
+    Extension, Json,
     body::Bytes,
     extract::{Path as UrlPath, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
@@ -289,9 +289,10 @@ pub async fn audio(
 /// The position, or `null` before the book is first opened.
 pub async fn position(
     State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<Json<Option<Position>>, ApiError> {
-    db::position(&s.db(), id)
+    db::position(&s.db(), user.id, id)
         .map_err(internal)?
         .map(Json)
         .ok_or_else(not_found)
@@ -312,11 +313,12 @@ fn text_pct(s: &Shared, id: db::BookId, block_id: &str) -> Option<u8> {
 
 pub async fn save_position(
     State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(p): Json<Position>,
 ) -> Result<StatusCode, ApiError> {
     let pct = text_pct(&s, id, &p.block_id);
-    if db::save_position(&s.db(), id, &p, pct).map_err(internal)? {
+    if db::save_position(&s.db(), user.id, id, &p, pct).map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())

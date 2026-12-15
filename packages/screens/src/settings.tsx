@@ -3,17 +3,21 @@ import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
+import { forgetPreferences, useAuth } from "./account";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
 
 export function SettingsScreen({
   client,
   onBack,
+  onSignedOut,
 }: {
   client: DataClient;
   onBack: () => void;
+  onSignedOut: () => void;
 }) {
   const [appearance, update] = useAppearance();
+  const auth = useAuth(client);
   const [version, setVersion] = useState<string>();
   useEffect(() => {
     let live = true;
@@ -93,6 +97,37 @@ export function SettingsScreen({
           </ToggleGroup>
         </fieldset>
       </section>
+      {auth && (
+        <section aria-labelledby="account" className="space-y-3">
+          <h2 id="account" className="text-lg font-semibold">
+            Account
+          </h2>
+          {auth.disabled ? (
+            <p className="text-muted-foreground">
+              Sign-in is off: anyone who can reach the server can use it.
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <p>
+                Signed in as{" "}
+                <span className="font-medium">{auth.user?.username}</span>
+              </p>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await client
+                    .signOut()
+                    .catch((e) => console.warn("signing out failed:", e));
+                  forgetPreferences();
+                  onSignedOut();
+                }}
+              >
+                Sign out
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
       {version && (
         <p className="text-sm text-muted-foreground">Earmark {version}</p>
       )}

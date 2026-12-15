@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SetupRouteImport } from './routes/setup'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as BooksIdIndexRouteImport } from './routes/books.$id.index'
 import { Route as BooksIdReadRouteImport } from './routes/books.$id.read'
 
@@ -22,6 +24,16 @@ const IndexRoute = IndexRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BooksIdIndexRoute = BooksIdIndexRouteImport.update({
@@ -38,12 +50,16 @@ const BooksIdReadRoute = BooksIdReadRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
+  '/setup': typeof SetupRoute
+  '/sign-in': typeof SignInRoute
   '/books/$id/read': typeof BooksIdReadRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
+  '/setup': typeof SetupRoute
+  '/sign-in': typeof SignInRoute
   '/books/$id/read': typeof BooksIdReadRoute
   '/books/$id': typeof BooksIdIndexRoute
 }
@@ -51,20 +67,38 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
+  '/setup': typeof SetupRoute
+  '/sign-in': typeof SignInRoute
   '/books/$id/read': typeof BooksIdReadRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/settings' | '/books/$id/read' | '/books/$id/'
+  fullPaths:
+    | '/'
+    | '/settings'
+    | '/setup'
+    | '/sign-in'
+    | '/books/$id/read'
+    | '/books/$id/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/settings' | '/books/$id/read' | '/books/$id'
-  id: '__root__' | '/' | '/settings' | '/books/$id/read' | '/books/$id/'
+  to:
+    '/' | '/settings' | '/setup' | '/sign-in' | '/books/$id/read' | '/books/$id'
+  id:
+    | '__root__'
+    | '/'
+    | '/settings'
+    | '/setup'
+    | '/sign-in'
+    | '/books/$id/read'
+    | '/books/$id/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SettingsRoute: typeof SettingsRoute
+  SetupRoute: typeof SetupRoute
+  SignInRoute: typeof SignInRoute
   BooksIdReadRoute: typeof BooksIdReadRoute
   BooksIdIndexRoute: typeof BooksIdIndexRoute
 }
@@ -83,6 +117,20 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/books/$id/': {
@@ -105,6 +153,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SettingsRoute: SettingsRoute,
+  SetupRoute: SetupRoute,
+  SignInRoute: SignInRoute,
   BooksIdReadRoute: BooksIdReadRoute,
   BooksIdIndexRoute: BooksIdIndexRoute,
 }

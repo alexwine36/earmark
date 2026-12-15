@@ -12,6 +12,13 @@ services:
       # Where the books are mounted below (overrides .env). Keep /media/books: books are known
       # by their paths, so moving the mount would make every book new and drop its position.
       LIBRARY_DIRS: /media/books
+      # The first admin, created at start (README, "Signing in"). Without these, open /setup
+      # with the code from `docker compose logs`.
+      # ADMIN_USERNAME: admin
+      # ADMIN_PASSWORD_FILE: /run/secrets/earmark_admin_password
+      # PUBLIC_URL: https://earmark.example.com
+    # secrets:
+    #   - earmark_admin_password
     ports:
       - "8080:8080" # host:container; change the host side if 8080 is taken (e.g. "8081:8080")
     volumes:
@@ -27,3 +34,7 @@ services:
     #   - /dev/dri:/dev/dri
     # group_add:
     #   - "105"
+# A file holding the admin's password, for ADMIN_PASSWORD_FILE above.
+# secrets:
+#   earmark_admin_password:
+#     file: ./admin_password.txt

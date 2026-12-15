@@ -5,6 +5,7 @@ import type {
   ContentBlock,
   DataClient,
   LibraryBook,
+  Me,
   Position,
 } from "./client";
 
@@ -258,6 +259,15 @@ export const mockAudio = (audioMs: number[]) => (n: number) => {
   return url;
 };
 
+const mockMe: Me = {
+  id: "1",
+  username: "ada",
+  role: "admin",
+  preferences: {},
+};
+export const MOCK_PASSWORD = "correct horse";
+export const MOCK_SETUP_CODE = "4F7K-9QXD";
+
 export function mockClient(
   books: LibraryBook[] = mockBooks,
   book: MockBook = mockBook,
@@ -269,6 +279,22 @@ export function mockClient(
   },
 ): DataClient {
   return {
+    auth: async () => ({ user: mockMe, setup: false, disabled: false }),
+    // The server's messages, for the screens' stories.
+    signIn: async (_, password) => {
+      if (password !== MOCK_PASSWORD)
+        throw new Error("Wrong username or password.");
+      return mockMe;
+    },
+    setup: async (code) => {
+      if (code.toUpperCase() !== MOCK_SETUP_CODE)
+        throw new Error(
+          "That setup code isn't right. Check the server's log for the current one.",
+        );
+      return mockMe;
+    },
+    signOut: async () => {},
+    savePreference: async () => {},
     listBooks: async () => books,
     health: async () => ({ ok: true, version: "0.1.0", scan }),
     getBook: async () => book.detail,

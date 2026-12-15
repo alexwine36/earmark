@@ -4,6 +4,7 @@ import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
 import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
 import {
@@ -37,6 +38,8 @@ export function BookPage({
   onBook: (id: string) => void;
   onBack: () => void;
 }) {
+  // Changing the library (review, Sync again) is an admin's: shown once the server says.
+  const admin = useAuth(client)?.user?.role === "admin";
   const [data, setData] = useState<LoadedBook>();
   const [error, setError] = useState<string>();
   // The book on show, none once unmounted: a load lands only on the book it's for.
@@ -206,7 +209,7 @@ export function BookPage({
           />
         </section>
 
-        {book.match.state === "needsReview" && (
+        {admin && book.match.state === "needsReview" && (
           <ReviewPanel book={book} client={client} onReview={review} />
         )}
 
@@ -230,8 +233,9 @@ export function BookPage({
             )}
             {/* Where processing failed: not on a partial sync that went fine, which would
                 come out the same, nor where the server refuses (awaiting review). */}
-            {(book.status === "needsAttention" ||
-              (book.status === "ready" && book.jobs.failed > 0)) &&
+            {admin &&
+              (book.status === "needsAttention" ||
+                (book.status === "ready" && book.jobs.failed > 0)) &&
               book.match.state !== "needsReview" && (
                 <Button
                   variant="outline"

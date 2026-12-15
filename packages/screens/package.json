@@ -11,7 +11,9 @@
     "./book-page": "./src/book-page.tsx",
     "./web-player": "./src/web-player.ts",
     "./appearance": "./src/appearance.ts",
-    "./settings": "./src/settings.tsx"
+    "./settings": "./src/settings.tsx",
+    "./sign-in": "./src/sign-in.tsx",
+    "./account": "./src/account.ts"
   },
   "scripts": {
     "check-types": "tsc",

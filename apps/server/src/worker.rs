@@ -241,7 +241,7 @@ mod tests {
         };
         db::save_plan(&mut conn, &c, &spec, &[0, 20_000, 40_000], 20_000).unwrap();
         let mut w = Worker {
-            state: AppState::new(conn, PathBuf::new()),
+            state: AppState::new(conn, PathBuf::new(), crate::auth::Config::off()),
             cfg: Arc::new(Config {
                 engine: spec.engine.clone(),
                 model: spec.model.clone(),
@@ -250,7 +250,13 @@ mod tests {
             policy: Policy::default(),
             runner: Runner::default(),
         };
-        let status = |w: &Worker| db::book(&w.db(), c.id).unwrap().unwrap().book.status;
+        let status = |w: &Worker| {
+            db::book(&w.db(), db::FIRST_ADMIN, c.id)
+                .unwrap()
+                .unwrap()
+                .book
+                .status
+        };
         for _ in 0..2 {
             w.step().unwrap();
             assert_eq!(status(&w), LibraryStatus::Processing, "tried again");
@@ -260,7 +266,7 @@ mod tests {
             db::lease_job(&w.db(), now(), LEASE_SECS).unwrap().is_none(),
             "nothing is left to try"
         );
-        let detail = db::book(&w.db(), c.id).unwrap().unwrap();
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, c.id).unwrap().unwrap();
         assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
         let error = detail.error.unwrap();
         assert!(

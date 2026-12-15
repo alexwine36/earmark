@@ -1,0 +1,1425 @@
+//! Accounts and sign-in (docs/auth.md): the config, the auth layer, and the setup, sign-in,
+//! sign-out and preference routes.
+
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use axum::{
+    Json,
+    body::Bytes,
+    extract::{FromRequestParts, Path as UrlPath, Request, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use rand::Rng as _;
+use sha2::{Digest, Sha256};
+use types::{AuthStatus, Role, Setup, SignIn};
+
+use crate::{
+    ApiError, Shared,
+    db::{self, FIRST_ADMIN, User},
+    internal, now, var,
+};
+
+/// Auth settings, from the environment only.
+pub struct Config {
+    /// `AUTH_DISABLED=true`: every request is the first admin's.
+    pub disabled: bool,
+    /// `PUBLIC_URL`'s origin (`https://earmark.example.com`): the `Origin` a browser sends,
+    /// and `Secure` cookies when it is https. Without it, `Origin` must match `Host`.
+    pub origin: Option<String>,
+    /// A session ends after this many days unused.
+    pub session_days: u64,
+    /// `ADMIN_USERNAME` and its password: they complete the first admin at start, in setup.
+    pub admin: Option<(String, String)>,
+}
+
+/// Passwords shorter than this are refused (setup, `ADMIN_PASSWORD`).
+const MIN_PASSWORD: usize = 8;
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let disabled = match var("AUTH_DISABLED").as_deref() {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(v) => bail!("AUTH_DISABLED must be true or false, got {v:?}"),
+        };
+        let origin = var("PUBLIC_URL").map(|u| origin_of(&u)).transpose()?;
+        let session_days = crate::num("SESSION_DAYS", 30)?;
+        ensure!(session_days > 0, "SESSION_DAYS must be above 0");
+        let admin = match (var("ADMIN_USERNAME"), secret("ADMIN_PASSWORD")?) {
+            (Some(name), Some(password)) => {
+                ensure!(!name.trim().is_empty(), "ADMIN_USERNAME is blank");
+                ensure!(
+                    password.chars().count() >= MIN_PASSWORD,
+                    "ADMIN_PASSWORD must be at least {MIN_PASSWORD} characters"
+                );
+                Some((name.trim().to_owned(), password))
+            }
+            (None, None) => None,
+            (Some(_), None) => {
+                bail!("ADMIN_USERNAME is set without ADMIN_PASSWORD (or ADMIN_PASSWORD_FILE)")
+            }
+            (None, Some(_)) => bail!("ADMIN_PASSWORD is set without ADMIN_USERNAME"),
+        };
+        Ok(Self {
+            disabled,
+            origin,
+            session_days,
+            admin,
+        })
+    }
+
+    /// No sign-in: for tests of the routes behind it.
+    #[cfg(test)]
+    pub fn off() -> Self {
+        Self {
+            disabled: true,
+            origin: None,
+            session_days: 30,
+            admin: None,
+        }
+    }
+
+    fn max_age(&self) -> u64 {
+        self.session_days.saturating_mul(86_400)
+    }
+}
+
+/// A secret from `name`, or from the file `name_FILE` names (Docker secrets); not both.
+fn secret(name: &str) -> Result<Option<String>> {
+    let file = format!("{name}_FILE");
+    match (var(name), var(&file)) {
+        (Some(_), Some(_)) => bail!("{name} and {file} are both set; set one of them"),
+        (value, None) => Ok(value),
+        (None, Some(path)) => std::fs::read_to_string(&path)
+            .map(|s| Some(s.trim_end_matches(['\r', '\n']).to_owned()))
+            .with_context(|| format!("{file}: can't read {path}")),
+    }
+}
+
+/// `https://earmark.example.com:443/` as `https://earmark.example.com`: as a browser sends
+/// it in `Origin`, without the scheme's own port.
+fn origin_of(url: &str) -> Result<String> {
+    let uri: axum::http::Uri = url
+        .parse()
+        .ok()
+        .filter(|u: &axum::http::Uri| {
+            matches!(u.scheme_str(), Some("http" | "https")) && u.authority().is_some()
+        })
+        .with_context(|| format!("PUBLIC_URL must be an http(s) URL, got {url:?}"))?;
+    let scheme = uri.scheme_str().unwrap_or_default();
+    let host = uri.host().unwrap_or_default();
+    let origin = match (scheme, uri.port_u16()) {
+        ("http", Some(80)) | ("https", Some(443)) | (_, None) => format!("{scheme}://{host}"),
+        (_, Some(port)) => format!("{scheme}://{host}:{port}"),
+    };
+    Ok(origin.to_ascii_lowercase())
+}
+
+/// What the server keeps in memory for sign-in.
+pub struct Auth {
+    pub config: Config,
+    /// The setup code, logged at start while in setup; without its dash.
+    pub setup_code: String,
+    limit: Limit,
+    /// Setup-code tries, as one name: the code is short.
+    setup_tries: Limit,
+}
+
+impl Auth {
+    pub fn new(config: Config) -> Self {
+        Self {
+            config,
+            setup_code: setup_code(),
+            limit: Limit::default(),
+            setup_tries: Limit::default(),
+        }
+    }
+}
+
+/// Eight characters with no look-alikes (0/O, 1/I).
+fn setup_code() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut rng = rand::rng();
+    (0..8)
+        .map(|_| char::from(ALPHABET[rng.random_range(0..ALPHABET.len())]))
+        .collect()
+}
+
+/// `4F7K9QXD` as the log shows it, `4F7K-9QXD`.
+pub fn shown_code(code: &str) -> String {
+    format!("{}-{}", &code[..4], &code[4..])
+}
+
+/// Sign-in tries per username: after 5 in 15 minutes, one try per 30 seconds. A try counts
+/// as a failure from when it starts, until it succeeds, so a burst of tries at once can't
+/// all pass before the first one fails.
+#[derive(Default)]
+struct Limit(Mutex<HashMap<String, Tries>>);
+
+struct Tries {
+    count: u32,
+    first: Instant,
+    last: Instant,
+}
+
+const WINDOW: Duration = Duration::from_secs(15 * 60);
+const FREE_TRIES: u32 = 5;
+const PAUSE: Duration = Duration::from_secs(30);
+/// Names tracked at once: past it, the longest unused is dropped, so a stream of made-up
+/// names can't grow memory without bound.
+const MAX_NAMES: usize = 10_000;
+/// Longer usernames are refused before they are counted or looked up.
+const MAX_USERNAME: usize = 256;
+
+impl Limit {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Tries>> {
+        self.0.lock().expect("sign-in limit lock poisoned")
+    }
+
+    /// Counts a try by `name`, or refuses it with how long to wait and how many tries
+    /// they have made.
+    fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
+        let mut map = self.map();
+        map.retain(|_, t| now - t.first < WINDOW);
+        if map.len() >= MAX_NAMES && !map.contains_key(name) {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, t)| t.last)
+                .map(|(n, _)| n.clone());
+            map.remove(&oldest.expect("the map is full"));
+        }
+        let t = map.entry(name.to_owned()).or_insert(Tries {
+            count: 0,
+            first: now,
+            last: now,
+        });
+        let since = now - t.last;
+        if t.count >= FREE_TRIES && since < PAUSE {
+            return Err((PAUSE - since, t.count));
+        }
+        t.count += 1;
+        t.last = now;
+        Ok(())
+    }
+
+    fn succeeded(&self, name: &str) {
+        self.map().remove(name);
+    }
+}
+
+/// A failure the screen shows: `{code, message}` with `status`.
+fn failure(status: StatusCode, code: &str, message: &str) -> Response {
+    let body = types::AuthFailure {
+        code: code.into(),
+        message: message.into(),
+    };
+    (status, Json(body)).into_response()
+}
+
+fn server_error(e: impl std::fmt::Display) -> Response {
+    internal(e).into_response()
+}
+
+const COOKIE: &str = "earmark_session";
+
+/// The session token from the `Cookie` headers (HTTP/2 may send several).
+fn token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+fn token_hash(token: &str) -> String {
+    format!("{:x}", Sha256::digest(token.as_bytes()))
+}
+
+/// The caller: the first admin with `AUTH_DISABLED`, else their session's user, and
+/// whether that session's last use was written now (its cookie is then sent again).
+pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User, bool)>> {
+    if s.auth.config.disabled {
+        let admin = User {
+            id: FIRST_ADMIN,
+            role: Role::Admin,
+        };
+        return Ok(Some((admin, false)));
+    }
+    let Some(token) = token(headers) else {
+        return Ok(None);
+    };
+    db::session_user(&s.db(), &token_hash(token), now(), s.auth.config.max_age())
+}
+
+/// The auth layer over every private route: the caller's `User` goes into the request's
+/// extensions, or the answer is `401 {code: "signed_out"}`. A session used again after an
+/// hour gets its cookie again, so the browser keeps it as long as the server does.
+pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next) -> Response {
+    match caller(&s, req.headers()) {
+        Ok(Some((user, renewed))) => {
+            let token = renewed.then(|| token(req.headers()).map(str::to_owned));
+            req.extensions_mut().insert(user);
+            let mut res = next.run(req).await;
+            if let Some(Some(token)) = token {
+                match cookie(&s, &token, s.auth.config.max_age()) {
+                    Ok(c) => _ = res.headers_mut().append(header::SET_COOKIE, c),
+                    Err(e) => return e,
+                }
+            }
+            res
+        }
+        Ok(None) => failure(
+            StatusCode::UNAUTHORIZED,
+            "signed_out",
+            "Sign in to continue.",
+        ),
+        Err(e) => server_error(e),
+    }
+}
+
+/// CSRF protection for every `/api` request that changes something, signed in or not
+/// (sign-in too: another site mustn't sign a visitor into its account), as Go's
+/// `CrossOriginProtection` does it. A browser's `Sec-Fetch-Site` must say `same-origin` (or
+/// `none`: typed in); a sibling subdomain is `same-site`, and refused. Without it, `Origin`
+/// must be `PUBLIC_URL`'s, or without that, match `Host`. A request with neither isn't from
+/// a browser, which always sends them on these; one with `Authorization: Bearer` isn't either.
+pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> Response {
+    let h = req.headers();
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD);
+    let fetch_site = h.get("sec-fetch-site").map(|v| v.as_bytes());
+    let foreign = match fetch_site {
+        Some(site) => !matches!(site, b"same-origin" | b"none"),
+        None => foreign_origin(h, s.auth.config.origin.as_deref()),
+    };
+    let bearer = h
+        .get(header::AUTHORIZATION)
+        .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
+    if !reads && foreign && !bearer {
+        let o = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        eprintln!(
+            "refused {} {}: Origin {o:?}, Sec-Fetch-Site {:?}: not this server's (set PUBLIC_URL to the URL people open)",
+            req.method(),
+            req.uri().path(),
+            fetch_site.map(String::from_utf8_lossy),
+        );
+        return failure(
+            StatusCode::FORBIDDEN,
+            "origin",
+            "That request came from another site.",
+        );
+    }
+    next.run(req).await
+}
+
+/// Whether the request's `Origin` is another site's: not `expected` (`PUBLIC_URL`'s), or
+/// without that, not the `Host` it was sent to. No `Origin`: not a browser, so not foreign.
+fn foreign_origin(h: &HeaderMap, expected: Option<&str>) -> bool {
+    let Some(origin) = h.get(header::ORIGIN) else {
+        return false;
+    };
+    let origin = origin.to_str().unwrap_or_default();
+    if let Some(expected) = expected {
+        return !origin.eq_ignore_ascii_case(expected);
+    }
+    let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
+    match (origin.split_once("://"), host) {
+        (Some((_, authority)), Some(host)) => !authority.eq_ignore_ascii_case(host),
+        _ => true,
+    }
+}
+
+/// For handlers only an admin may use: they change the library every reader shares.
+pub struct Admin;
+
+impl<S: Send + Sync> FromRequestParts<S> for Admin {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
+        match parts.extensions.get::<User>() {
+            Some(u) if u.role == Role::Admin => Ok(Self),
+            _ => Err(failure(
+                StatusCode::FORBIDDEN,
+                "admin_only",
+                "Only an admin can do this.",
+            )),
+        }
+    }
+}
+
+fn hash(password: &str) -> String {
+    let mut salt = [0u8; 16];
+    rand::rng().fill(&mut salt);
+    let salt = SaltString::encode_b64(&salt).expect("16 bytes is a valid salt");
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .expect("argon2's defaults hash any password")
+        .to_string()
+}
+
+/// Checks `password` against a stored hash; with none, against a throwaway one, so an
+/// unknown username takes as long as a wrong password.
+fn verify(password: &str, stored: Option<&str>) -> bool {
+    static DUMMY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| hash("not a password"));
+    let found = stored.is_some();
+    let hash = stored.unwrap_or(&DUMMY);
+    PasswordHash::new(hash).is_ok_and(|h| {
+        Argon2::default()
+            .verify_password(password.as_bytes(), &h)
+            .is_ok()
+    }) && found
+}
+
+/// Hashing is slow on purpose: off the async threads, and one per core at most, so a burst
+/// of sign-ins (each a new username, past the rate limit) can't take every core and argon2's
+/// memory many times over.
+async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+    static CORES: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| {
+            let cores = std::thread::available_parallelism().map_or(1, usize::from);
+            std::sync::Arc::new(tokio::sync::Semaphore::new(cores))
+        });
+    let permit = CORES.clone().acquire_owned().await.map_err(server_error)?;
+    // The permit goes with the hashing: a request dropped mid-hash (the client left) can't
+    // free its core while the hash still runs.
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        f()
+    })
+    .await
+    .map_err(server_error)
+}
+
+/// `n` random bytes as base64url: session tokens, recovery passwords.
+fn random(n: usize) -> String {
+    let mut bytes = vec![0u8; n];
+    rand::rng().fill(&mut bytes[..]);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// The session cookie, set to `token` for `max_age` seconds (0 clears it).
+fn cookie(s: &Shared, token: &str, max_age: u64) -> Result<HeaderValue, Response> {
+    let secure = s
+        .auth
+        .config
+        .origin
+        .as_deref()
+        .is_some_and(|o| o.starts_with("https:"));
+    let cookie = format!(
+        "{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{}",
+        if secure { "; Secure" } else { "" }
+    );
+    HeaderValue::from_str(&cookie).map_err(server_error)
+}
+
+/// Signs `user` in: a new session, its cookie, and the user as `GET /api/auth` shows them.
+fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
+    let token = random(32);
+    let max_age = s.auth.config.max_age();
+    let conn = s.db();
+    db::create_session(&conn, &token_hash(&token), user, now(), max_age).map_err(server_error)?;
+    let me = db::me(&conn, user).map_err(server_error)?;
+    let cookie = cookie(s, &token, max_age)?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+}
+
+pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<Response, Response> {
+    // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
+    let name = b.username.trim();
+    let key = name.to_lowercase();
+    if name.len() > MAX_USERNAME {
+        return Err(too_long());
+    }
+    if let Err(wait) = s.auth.limit.attempt(&key, Instant::now()) {
+        eprintln!(
+            "sign-in refused: {name:?} is rate limited after {} tries",
+            wait.1
+        );
+        return Err(rate_limited(wait.0));
+    }
+    let account = db::account(&s.db(), name).map_err(server_error)?;
+    let stored = account.as_ref().and_then(|a| a.hash.clone());
+    let ok = hashing(move || verify(&b.password, stored.as_deref())).await?;
+    let why = match &account {
+        None => "no such user",
+        Some(a) if a.hash.is_none() => "the account has no password",
+        Some(_) => "wrong password",
+    };
+    let Some(account) = account.filter(|_| ok) else {
+        eprintln!("sign-in failed for {name:?}: {why}");
+        return Ok(failure(
+            StatusCode::UNAUTHORIZED,
+            "bad_credentials",
+            "Wrong username or password.",
+        ));
+    };
+    if account.disabled {
+        eprintln!("sign-in refused for {name:?}: the account is turned off");
+        return Ok(failure(
+            StatusCode::UNAUTHORIZED,
+            "disabled",
+            "This account is turned off. Ask an admin.",
+        ));
+    }
+    s.auth.limit.succeeded(&key);
+    start_session(&s, account.user.id)
+}
+
+/// `429` with when to try again.
+fn rate_limited(wait: Duration) -> Response {
+    let mut res = failure(
+        StatusCode::TOO_MANY_REQUESTS,
+        "rate_limited",
+        "Too many tries. Wait 30 seconds and try again.",
+    );
+    res.headers_mut()
+        .insert(header::RETRY_AFTER, (wait.as_secs() + 1).into());
+    res
+}
+
+fn too_long() -> Response {
+    failure(
+        StatusCode::BAD_REQUEST,
+        "username",
+        &format!("A username is at most {MAX_USERNAME} bytes."),
+    )
+}
+
+/// Completes the first admin with the setup code from the log, and signs them in.
+pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Response, Response> {
+    let set_up = || {
+        failure(
+            StatusCode::CONFLICT,
+            "set_up",
+            "This server is already set up. Sign in instead.",
+        )
+    };
+    if !db::in_setup(&s.db()).map_err(server_error)? {
+        return Err(set_up());
+    }
+    let name = b.username.trim().to_owned();
+    if name.is_empty() {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "username",
+            "Choose a username.",
+        ));
+    }
+    if name.len() > MAX_USERNAME {
+        return Err(too_long());
+    }
+    if b.password.chars().count() < MIN_PASSWORD {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "password",
+            &format!("Use at least {MIN_PASSWORD} characters for the password."),
+        ));
+    }
+    // Counted before the code is compared, as sign-in's are.
+    if let Err((wait, _)) = s.auth.setup_tries.attempt("", Instant::now()) {
+        return Err(rate_limited(wait));
+    }
+    let code: String = b.code.chars().filter(char::is_ascii_alphanumeric).collect();
+    if s.auth.config.disabled || !code.eq_ignore_ascii_case(&s.auth.setup_code) {
+        return Err(failure(
+            StatusCode::UNAUTHORIZED,
+            "setup_code",
+            "That setup code isn't right. Check the server's log for the current one.",
+        ));
+    }
+    let hashed = hashing(move || hash(&b.password)).await?;
+    if !db::complete_admin(&s.db(), &name, &hashed).map_err(server_error)? {
+        return Err(set_up());
+    }
+    eprintln!("created admin {name:?} from the setup page");
+    start_session(&s, FIRST_ADMIN)
+}
+
+/// Ends the session, if there is one, and clears its cookie.
+pub async fn sign_out(State(s): State<Shared>, headers: HeaderMap) -> Result<Response, Response> {
+    if let Some(token) = token(&headers) {
+        db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?;
+    }
+    let clear = cookie(&s, "", 0)?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
+}
+
+/// The web app's first call: who is calling, whether the server is in setup, and whether
+/// sign-in is off.
+pub async fn status(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<AuthStatus>, ApiError> {
+    let user = caller(&s, &headers).map_err(internal)?;
+    let conn = s.db();
+    Ok(Json(AuthStatus {
+        user: user
+            .map(|(u, _)| db::me(&conn, u.id))
+            .transpose()
+            .map_err(internal)?,
+        setup: db::in_setup(&conn).map_err(internal)?,
+        disabled: s.auth.config.disabled,
+    }))
+}
+
+/// The client's preference stores the server keeps for each user.
+const STORES: [&str; 2] = ["earmark:appearance", "earmark:reader"];
+const MAX_STORE: usize = 4096;
+
+/// Replaces one of the caller's preference stores with the body, a JSON object.
+pub async fn save_preference(
+    State(s): State<Shared>,
+    axum::Extension(user): axum::Extension<User>,
+    UrlPath(key): UrlPath<String>,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    let bad = |why: &str| Err((StatusCode::BAD_REQUEST, why.to_owned()));
+    if !STORES.contains(&key.as_str()) {
+        return bad("no such preference store");
+    }
+    if body.len() > MAX_STORE {
+        return bad("a preference store is at most 4 KiB");
+    }
+    if serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&body).is_err() {
+        return bad("a preference store is a JSON object");
+    }
+    let body = std::str::from_utf8(&body).map_err(internal)?;
+    db::save_preference(&s.db(), user.id, &key, body).map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// At start: completes the first admin from `ADMIN_USERNAME` while in setup (sign-in off
+/// too, so turning it on later needs no setup), else logs the setup code (`base`: where
+/// people open the web app).
+pub fn bootstrap(s: &Shared, base: &str) -> Result<()> {
+    if !db::in_setup(&s.db())? {
+        return Ok(());
+    }
+    if let Some((name, password)) = &s.auth.config.admin {
+        db::complete_admin(&s.db(), name, &hash(password))?;
+        eprintln!("created admin {name:?} from ADMIN_USERNAME");
+    } else if !s.auth.config.disabled {
+        eprintln!(
+            "setup: open {base}/setup and enter code {}",
+            shown_code(&s.auth.setup_code)
+        );
+    }
+    Ok(())
+}
+
+/// `earmark-server reset-password <username> [--admin]`: a new random password for the
+/// account, printed once; it is turned on, made admin with `--admin`, and signed out
+/// everywhere. Runs beside the server, on the same database.
+pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
+    let (admin, names): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| *a == "--admin");
+    let [name] = names[..] else {
+        bail!("usage: earmark-server reset-password <username> [--admin]");
+    };
+    let mut conn = db::connect(path)?;
+    let password = random(15);
+    if !db::reset_password(&mut conn, name, &hash(&password), !admin.is_empty())? {
+        let names = db::usernames(&conn)?;
+        bail!(
+            "no user {name:?}; the users are: {}",
+            if names.is_empty() {
+                "none yet (the server is in setup)".into()
+            } else {
+                names.join(", ")
+            }
+        );
+    }
+    println!("new password for \"{name}\": {password}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use axum::{Router, body::Body};
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::{AppState, router};
+
+    fn on() -> Config {
+        Config {
+            disabled: false,
+            ..Config::off()
+        }
+    }
+
+    /// A server with one book, an ebook alone, and `config`.
+    fn server(config: Config) -> (Shared, Router) {
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        db::replace_library(&mut conn, &[db::test_book("a", &["/a.epub"], &[])]).unwrap();
+        let state = AppState::new(conn, PathBuf::new(), config);
+        (state.clone(), router(state))
+    }
+
+    struct Answer {
+        status: StatusCode,
+        headers: HeaderMap,
+        body: Value,
+    }
+
+    impl Answer {
+        /// The session cookie it sets, as a `Cookie` header.
+        fn cookie(&self) -> String {
+            let set = self.headers[header::SET_COOKIE].to_str().unwrap();
+            set.split(';').next().unwrap().to_owned()
+        }
+
+        fn code(&self) -> &str {
+            self.body["code"].as_str().unwrap_or_default()
+        }
+    }
+
+    /// A request from the web app (`Host` and `Origin` match), with `cookie`.
+    fn request(method: &str, uri: &str, cookie: Option<&str>, body: Option<String>) -> Request {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::HOST, "earmark.test")
+            .header(header::ORIGIN, "http://earmark.test")
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        req.body(body.map_or_else(Body::empty, Body::from)).unwrap()
+    }
+
+    async fn call(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        cookie: Option<&str>,
+        body: Option<Value>,
+    ) -> Answer {
+        let body = body.map(|b| b.to_string());
+        send(app, request(method, uri, cookie, body)).await
+    }
+
+    /// The status of a body-less request with `cookie`.
+    async fn status(app: &Router, method: &str, uri: &str, cookie: &str) -> StatusCode {
+        call(app, method, uri, Some(cookie), None).await.status
+    }
+
+    async fn send(app: &Router, req: Request) -> Answer {
+        let res = app.clone().oneshot(req).await.unwrap();
+        let (status, headers) = (res.status(), res.headers().clone());
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Answer {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    /// Sets up the first admin "ada" and answers their session cookie.
+    async fn set_up(s: &Shared, app: &Router) -> String {
+        let code = shown_code(&s.auth.setup_code).to_lowercase();
+        let body = json!({ "code": code, "username": "Ada", "password": "correct horse" });
+        let a = call(app, "POST", "/api/auth/setup", None, Some(body)).await;
+        assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
+        a.cookie()
+    }
+
+    async fn sign_in(app: &Router, username: &str, password: &str) -> Answer {
+        let body = json!({ "username": username, "password": password });
+        call(app, "POST", "/api/auth/sign-in", None, Some(body)).await
+    }
+
+    /// Every route in `router()` is listed here as public or private, so a new one can't be
+    /// added without that decision; and signed out, every private one answers 401.
+    #[tokio::test]
+    async fn every_route_is_public_or_private() {
+        let public = [
+            ("GET", "/api/health"),
+            ("GET", "/api/auth"),
+            ("POST", "/api/auth/setup"),
+            ("POST", "/api/auth/sign-in"),
+            ("POST", "/api/auth/sign-out"),
+        ];
+        let private = [
+            ("GET", "/api/library", "/api/library"),
+            ("POST", "/api/library/scan", "/api/library/scan"),
+            ("GET", "/api/books/{id}", "/api/books/1"),
+            ("GET", "/api/books/{id}/map", "/api/books/1/map"),
+            ("POST", "/api/books/{id}/process", "/api/books/1/process"),
+            ("POST", "/api/books/{id}/confirm", "/api/books/1/confirm"),
+            ("POST", "/api/books/{id}/split", "/api/books/1/split"),
+            ("POST", "/api/books/{id}/choose", "/api/books/1/choose"),
+            ("POST", "/api/books/{id}/pair", "/api/books/1/pair"),
+            ("GET", "/api/books/{id}/content", "/api/books/1/content"),
+            (
+                "GET",
+                "/api/books/{id}/assets/{*href}",
+                "/api/books/1/assets/a.png",
+            ),
+            ("GET", "/api/books/{id}/audio/{n}", "/api/books/1/audio/0"),
+            (
+                "GET",
+                "/api/books/{id}/cover/{size}",
+                "/api/books/1/cover/small",
+            ),
+            ("GET", "/api/books/{id}/position", "/api/books/1/position"),
+            ("PUT", "/api/books/{id}/position", "/api/books/1/position"),
+            (
+                "PUT",
+                "/api/me/preferences/{key}",
+                "/api/me/preferences/earmark:reader",
+            ),
+            ("GET", "/api/{*rest}", "/api/nothing-here"),
+        ];
+        let source = include_str!("main.rs");
+        let router_fn = &source[source.find("fn router(").unwrap()..];
+        let router_fn = &router_fn[..router_fn.find("\n}\n").unwrap()];
+        let mut routed: Vec<&str> = router_fn
+            .split(".route(")
+            .skip(1)
+            .map(|r| r.trim_start().trim_start_matches('"'))
+            .map(|r| &r[..r.find('"').unwrap()])
+            .collect();
+        let mut listed: Vec<&str> = public
+            .iter()
+            .map(|r| r.1)
+            .chain(private.iter().map(|r| r.1))
+            .collect();
+        routed.sort_unstable();
+        listed.sort_unstable();
+        listed.dedup();
+        assert_eq!(routed, listed, "a route needs a public or private decision");
+
+        let (_, app) = server(on());
+        for (method, _, uri) in private {
+            let a = call(&app, method, uri, None, None).await;
+            assert_eq!(
+                (a.status, a.code()),
+                (StatusCode::UNAUTHORIZED, "signed_out"),
+                "{method} {uri}"
+            );
+        }
+        for (method, uri) in public {
+            let a = call(&app, method, uri, None, Some(json!({}))).await;
+            assert_ne!(a.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        }
+        // Signed out, health says nothing about the library's folders.
+        let health = call(&app, "GET", "/api/health", None, None).await;
+        assert_eq!(health.body["scan"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn setup_needs_the_code_from_the_log_and_happens_once() {
+        let (s, app) = server(on());
+        let status = call(&app, "GET", "/api/auth", None, None).await.body;
+        assert_eq!(
+            status,
+            json!({ "user": null, "setup": true, "disabled": false })
+        );
+        let setup = |code: &str, password: &str| json!({ "code": code, "username": " Ada ", "password": password });
+        let wrong = call(
+            &app,
+            "POST",
+            "/api/auth/setup",
+            None,
+            Some(setup("AAAA-AAAA", "correct horse")),
+        )
+        .await;
+        assert_eq!(
+            (wrong.status, wrong.code()),
+            (StatusCode::UNAUTHORIZED, "setup_code")
+        );
+        let code = shown_code(&s.auth.setup_code);
+        let short = call(
+            &app,
+            "POST",
+            "/api/auth/setup",
+            None,
+            Some(setup(&code, "short")),
+        )
+        .await;
+        assert_eq!(
+            (short.status, short.code()),
+            (StatusCode::BAD_REQUEST, "password")
+        );
+        assert!(db::in_setup(&s.db()).unwrap());
+
+        let cookie = set_up(&s, &app).await;
+        let me = call(&app, "GET", "/api/auth", Some(&cookie), None)
+            .await
+            .body;
+        assert_eq!(me["user"]["username"], "Ada");
+        assert_eq!(
+            (me["user"]["role"].as_str(), me["setup"].as_bool()),
+            (Some("admin"), Some(false))
+        );
+        let again = call(
+            &app,
+            "POST",
+            "/api/auth/setup",
+            None,
+            Some(setup(&code, "another one")),
+        )
+        .await;
+        assert_eq!(again.status, StatusCode::CONFLICT);
+        // Signed in, health has the scan.
+        let health = call(&app, "GET", "/api/health", Some(&cookie), None).await;
+        assert!(health.body["scan"].is_object());
+    }
+
+    #[tokio::test]
+    async fn a_session_ends_at_sign_out_and_at_a_password_reset() {
+        let (s, app) = server(on());
+        let first = set_up(&s, &app).await;
+        assert_eq!(
+            status(&app, "GET", "/api/library", &first).await,
+            StatusCode::OK
+        );
+
+        // Any case of the username; one message for a wrong password and an unknown user.
+        let wrong = sign_in(&app, "ADA", "wrong horse").await;
+        let unknown = sign_in(&app, "bob", "correct horse").await;
+        assert_eq!(
+            (wrong.status, wrong.code()),
+            (StatusCode::UNAUTHORIZED, "bad_credentials")
+        );
+        assert_eq!(wrong.body, unknown.body);
+        let second = sign_in(&app, "ADA", "correct horse").await;
+        assert_eq!(second.status, StatusCode::OK);
+        assert_eq!(second.body["username"], "Ada");
+        let set = second.headers[header::SET_COOKIE].to_str().unwrap();
+        assert!(
+            set.contains("HttpOnly") && set.contains("SameSite=Lax") && !set.contains("Secure"),
+            "{set}"
+        );
+        let second = second.cookie();
+
+        let out = call(&app, "POST", "/api/auth/sign-out", Some(&first), None).await;
+        assert!(
+            out.headers[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
+        assert_eq!(
+            status(&app, "GET", "/api/library", &first).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status(&app, "GET", "/api/library", &second).await,
+            StatusCode::OK
+        );
+
+        // Another cookie beside it, as a browser may send.
+        let both = format!("theme=dark; {second}");
+        assert_eq!(
+            status(&app, "GET", "/api/library", &both).await,
+            StatusCode::OK
+        );
+        assert!(db::reset_password(&mut s.db(), "ada", &hash("new password"), false).unwrap());
+        assert_eq!(
+            status(&app, "GET", "/api/library", &second).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            sign_in(&app, "ada", "new password").await.status,
+            StatusCode::OK
+        );
+    }
+
+    #[test]
+    fn a_session_unused_for_session_days_ends() {
+        let conn = db::open(Path::new(":memory:")).unwrap();
+        let day = 86_400;
+        db::create_session(&conn, "h", FIRST_ADMIN, 0, 30 * day).unwrap();
+        let seen = || -> u64 {
+            conn.query_row("SELECT seen_at FROM sessions", [], |r| r.get(0))
+                .unwrap()
+        };
+        let renewed = |now| {
+            db::session_user(&conn, "h", now, 30 * day)
+                .unwrap()
+                .map(|u| u.1)
+        };
+        // Written at most hourly.
+        assert_eq!(renewed(1800), Some(false));
+        assert_eq!(seen(), 0);
+        assert_eq!(renewed(29 * day), Some(true));
+        assert_eq!(seen(), 29 * day);
+        assert!(
+            db::session_user(&conn, "h", 59 * day + 1, 30 * day)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            db::session_user(&conn, "other", 29 * day, 30 * day)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    /// Another site can't change anything, sign a visitor in or out; a request with no
+    /// Origin (not a browser) can.
+    #[tokio::test]
+    async fn a_request_from_another_site_is_refused() {
+        let (s, app) = server(on());
+        let cookie = set_up(&s, &app).await;
+        let from = |origin: Option<&str>, method: &str, uri: &str, body: Value| {
+            let mut req = request(method, uri, Some(&cookie), Some(body.to_string()));
+            req.headers_mut().remove(header::ORIGIN);
+            if let Some(o) = origin {
+                req.headers_mut()
+                    .insert(header::ORIGIN, HeaderValue::from_str(o).unwrap());
+            }
+            req
+        };
+        let position = json!({ "blockId": "", "ms": 0, "mode": "read", "updatedAt": 1 });
+        let sign_in = json!({ "username": "ada", "password": "correct horse" });
+        for (method, uri, body) in [
+            ("PUT", "/api/books/1/position", &position),
+            ("POST", "/api/auth/sign-in", &sign_in),
+            ("POST", "/api/auth/sign-out", &json!(null)),
+        ] {
+            let evil = send(
+                &app,
+                from(Some("https://evil.example"), method, uri, body.clone()),
+            )
+            .await;
+            assert_eq!(
+                (evil.status, evil.code()),
+                (StatusCode::FORBIDDEN, "origin"),
+                "{uri}"
+            );
+        }
+        let get = Request::get("/api/library")
+            .header(header::ORIGIN, "https://evil.example")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(send(&app, get).await.status, StatusCode::OK);
+        let ours = send(
+            &app,
+            from(
+                Some("http://earmark.test"),
+                "PUT",
+                "/api/books/1/position",
+                position.clone(),
+            ),
+        )
+        .await;
+        assert_eq!(ours.status, StatusCode::NO_CONTENT);
+        let script = send(
+            &app,
+            from(None, "PUT", "/api/books/1/position", position.clone()),
+        )
+        .await;
+        assert_eq!(script.status, StatusCode::NO_CONTENT);
+        // An API client's bearer token is no browser's; any other Authorization may be.
+        for (auth, status) in [
+            ("Basic YWRhOng=", StatusCode::FORBIDDEN),
+            ("Bearer some-key", StatusCode::NO_CONTENT),
+        ] {
+            let mut req = from(
+                Some("https://evil.example"),
+                "PUT",
+                "/api/books/1/position",
+                position.clone(),
+            );
+            req.headers_mut()
+                .insert(header::AUTHORIZATION, HeaderValue::from_static(auth));
+            assert_eq!(send(&app, req).await.status, status, "{auth}");
+        }
+        // A browser that sends Sec-Fetch-Site is judged by it: a sibling subdomain
+        // (same-site) is another site too.
+        for (site, status) in [
+            ("cross-site", StatusCode::FORBIDDEN),
+            ("same-site", StatusCode::FORBIDDEN),
+            ("same-origin", StatusCode::NO_CONTENT),
+        ] {
+            let mut req = from(None, "PUT", "/api/books/1/position", position.clone());
+            req.headers_mut()
+                .insert("sec-fetch-site", HeaderValue::from_static(site));
+            assert_eq!(send(&app, req).await.status, status, "{site}");
+        }
+
+        // With PUBLIC_URL, only its origin, whatever the Host (behind a proxy).
+        let (s, app) = server(Config {
+            origin: Some(origin_of("https://Earmark.example.com/").unwrap()),
+            ..on()
+        });
+        let code = shown_code(&s.auth.setup_code);
+        let setup = json!({ "code": code, "username": "ada", "password": "correct horse" });
+        let req = |origin: &str| {
+            Request::post("/api/auth/setup")
+                .header(header::HOST, "earmark:8080")
+                .header(header::ORIGIN, origin)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(setup.to_string()))
+                .unwrap()
+        };
+        assert_eq!(
+            send(&app, req("http://earmark:8080")).await.status,
+            StatusCode::FORBIDDEN
+        );
+        let a = send(&app, req("https://earmark.example.com")).await;
+        assert_eq!(a.status, StatusCode::OK);
+        assert!(
+            a.headers[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .ends_with("; Secure")
+        );
+    }
+
+    #[test]
+    fn sign_in_is_limited_per_username_after_five_failures() {
+        let limit = Limit::default();
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        // Five at once, as a burst would send them: the sixth waits, though none has
+        // finished failing yet.
+        for _ in 0..5 {
+            assert_eq!(limit.attempt("ada", at(0)), Ok(()));
+        }
+        assert_eq!(
+            limit.attempt("ada", at(4)),
+            Err((Duration::from_secs(26), 5))
+        );
+        assert_eq!(limit.attempt("bob", at(4)), Ok(()));
+        // One try per 30 seconds.
+        assert_eq!(limit.attempt("ada", at(30)), Ok(()));
+        assert_eq!(
+            limit.attempt("ada", at(40)),
+            Err((Duration::from_secs(20), 6))
+        );
+        // A success, or 15 minutes, clears it.
+        limit.succeeded("ada");
+        assert_eq!(limit.attempt("ada", at(40)), Ok(()));
+        for _ in 0..5 {
+            limit.attempt("cy", at(5)).unwrap();
+        }
+        assert_eq!(limit.attempt("cy", at(15 * 60 + 5)), Ok(()));
+    }
+
+    /// Made-up names can't grow the map past `MAX_NAMES`: the longest unused goes first,
+    /// not a name being guessed at now.
+    #[test]
+    fn the_limit_forgets_the_longest_unused_name_when_full() {
+        let limit = Limit::default();
+        let t0 = Instant::now();
+        limit.attempt("old", t0).unwrap();
+        for _ in 0..5 {
+            limit.attempt("ada", t0 + Duration::from_secs(1)).unwrap();
+        }
+        let later = t0 + Duration::from_secs(2);
+        // One past the cap with "old" and "ada".
+        for n in 0..MAX_NAMES - 1 {
+            limit.attempt(&n.to_string(), later).unwrap();
+        }
+        let map = limit.map();
+        assert_eq!(map.len(), MAX_NAMES);
+        assert!(!map.contains_key("old") && map.contains_key("ada"));
+    }
+
+    #[test]
+    fn public_url_is_the_origin_a_browser_sends() {
+        for (url, origin) in [
+            (
+                "https://Earmark.example.com/",
+                "https://earmark.example.com",
+            ),
+            (
+                "https://earmark.example.com:443/books",
+                "https://earmark.example.com",
+            ),
+            ("http://nas.local:80", "http://nas.local"),
+            ("http://nas.local:8080/", "http://nas.local:8080"),
+            ("https://nas.local:80", "https://nas.local:80"),
+        ] {
+            assert_eq!(origin_of(url).unwrap(), origin, "{url}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rate_limited_sign_in_says_when_to_try_again() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        for _ in 0..5 {
+            assert_eq!(
+                sign_in(&app, "ada", "wrong horse").await.status,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        let limited = sign_in(&app, "ada", "correct horse").await;
+        assert_eq!(
+            (limited.status, limited.code()),
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+        );
+        assert_eq!(limited.headers[header::RETRY_AFTER], "30");
+    }
+
+    #[tokio::test]
+    async fn each_reader_has_their_own_position_and_preferences() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        db::test_user(&s.db(), "bob");
+        db::reset_password(&mut s.db(), "bob", &hash("bobs password"), false).unwrap();
+        let bob = sign_in(&app, "bob", "bobs password").await;
+        assert_eq!(bob.body["role"], "user");
+        let bob = bob.cookie();
+
+        let at = |at: u64| json!({ "blockId": "", "ms": 0, "mode": "read", "updatedAt": at });
+        for (who, block) in [(&ada, 1), (&bob, 2)] {
+            let saved = call(
+                &app,
+                "PUT",
+                "/api/books/1/position",
+                Some(who),
+                Some(at(block)),
+            )
+            .await;
+            assert_eq!(saved.status, StatusCode::NO_CONTENT);
+        }
+        for (who, at) in [(&ada, 1), (&bob, 2)] {
+            let p = call(&app, "GET", "/api/books/1/position", Some(who), None)
+                .await
+                .body;
+            assert_eq!(p["updatedAt"], at);
+            let library = call(&app, "GET", "/api/library", Some(who), None)
+                .await
+                .body;
+            assert_eq!(library.as_array().unwrap().len(), 1);
+            assert_eq!(library[0]["openedAt"], at);
+        }
+
+        // One store doesn't touch the other, or another reader's.
+        let put = |who: &String, key: &str, body: &str| {
+            let uri = format!("/api/me/preferences/{key}");
+            send(&app, request("PUT", &uri, Some(who), Some(body.to_owned())))
+        };
+        let reader = r#"{"textSize":3}"#;
+        assert_eq!(
+            put(&ada, "earmark:appearance", r#"{"theme":"dark"}"#)
+                .await
+                .status,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            put(&ada, "earmark:reader", reader).await.status,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            put(&ada, "earmark:appearance", r#"{"theme":"light"}"#)
+                .await
+                .status,
+            StatusCode::NO_CONTENT
+        );
+        let ada_status = call(&app, "GET", "/api/auth", Some(&ada), None).await.body;
+        assert_eq!(
+            ada_status["user"]["preferences"],
+            json!({ "earmark:appearance": { "theme": "light" }, "earmark:reader": { "textSize": 3 } })
+        );
+        let bob_status = call(&app, "GET", "/api/auth", Some(&bob), None).await.body;
+        assert_eq!(bob_status["user"]["preferences"], json!({}));
+        let big = format!(r#"{{"x":"{}"}}"#, "a".repeat(MAX_STORE));
+        for (key, body) in [
+            ("earmark:reader", "[1]"),
+            ("earmark:reader", "not json"),
+            ("earmark:reader", big.as_str()),
+            ("earmark:other", "{}"),
+        ] {
+            assert_eq!(
+                put(&ada, key, body).await.status,
+                StatusCode::BAD_REQUEST,
+                "{key} {body:.20}"
+            );
+        }
+
+        // Changing the library is an admin's, with a message the screen can show.
+        let refused = call(&app, "POST", "/api/library/scan", Some(&bob), None).await;
+        assert_eq!(
+            (refused.status, refused.code()),
+            (StatusCode::FORBIDDEN, "admin_only")
+        );
+        assert_eq!(
+            status(&app, "POST", "/api/library/scan", &ada).await,
+            StatusCode::ACCEPTED
+        );
+    }
+
+    /// The cookie's Max-Age would end a session in daily use: when the server renews the
+    /// session (hourly at most), it sends the cookie again.
+    #[tokio::test]
+    async fn a_session_in_use_gets_its_cookie_again() {
+        let (s, app) = server(on());
+        let cookie = set_up(&s, &app).await;
+        let set_cookie = |a: &Answer| a.headers.get(header::SET_COOKIE).cloned();
+        let library = || call(&app, "GET", "/api/library", Some(&cookie), None);
+        assert_eq!(set_cookie(&library().await), None);
+        s.db()
+            .execute("UPDATE sessions SET seen_at = seen_at - 7200", [])
+            .unwrap();
+        let renewed = library().await;
+        assert_eq!(renewed.status, StatusCode::OK);
+        assert_eq!(renewed.cookie(), cookie);
+        let set = set_cookie(&renewed).unwrap();
+        assert!(set.to_str().unwrap().contains("Max-Age=2592000"), "{set:?}");
+        assert_eq!(set_cookie(&library().await), None);
+    }
+
+    /// SQLite's NOCASE folds only ASCII: a name with other capitals signs in as typed.
+    /// A name too long to be one is refused before it is counted or looked up.
+    #[tokio::test]
+    async fn usernames_sign_in_as_typed() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        db::test_user(&s.db(), "Ádám");
+        db::reset_password(&mut s.db(), "Ádám", &hash("his password"), false).unwrap();
+        assert_eq!(
+            sign_in(&app, " Ádám ", "his password").await.status,
+            StatusCode::OK
+        );
+        let long = sign_in(&app, &"a".repeat(MAX_USERNAME + 1), "x").await;
+        assert_eq!(
+            (long.status, long.code()),
+            (StatusCode::BAD_REQUEST, "username")
+        );
+    }
+
+    /// The setup code is short: after five wrong ones, one try per 30 seconds.
+    #[tokio::test]
+    async fn setup_codes_are_rate_limited() {
+        let (s, app) = server(on());
+        let setup =
+            |code: &str| json!({ "code": code, "username": "ada", "password": "correct horse" });
+        for _ in 0..5 {
+            let a = call(
+                &app,
+                "POST",
+                "/api/auth/setup",
+                None,
+                Some(setup("AAAA-AAAA")),
+            )
+            .await;
+            assert_eq!(a.status, StatusCode::UNAUTHORIZED);
+        }
+        let code = shown_code(&s.auth.setup_code);
+        let limited = call(&app, "POST", "/api/auth/setup", None, Some(setup(&code))).await;
+        assert_eq!(
+            (limited.status, limited.code()),
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+        );
+    }
+
+    /// With AUTH_DISABLED, every request is the first admin's, before setup too.
+    #[tokio::test]
+    async fn with_auth_disabled_everything_is_the_first_admins() {
+        let (s, app) = server(Config::off());
+        let status = call(&app, "GET", "/api/auth", None, None).await.body;
+        assert_eq!(status["disabled"], true);
+        assert_eq!(status["user"]["id"], "1");
+        let at = json!({ "blockId": "x", "ms": 0, "mode": "read", "updatedAt": 1 });
+        call(&app, "PUT", "/api/books/1/position", None, Some(at)).await;
+        let p = db::position(&s.db(), FIRST_ADMIN, db::BookId(1)).unwrap();
+        assert_eq!(p.unwrap().unwrap().block_id, "x");
+        // The setup page isn't offered, and its code isn't accepted.
+        let code = shown_code(&s.auth.setup_code);
+        let setup = json!({ "code": code, "username": "ada", "password": "correct horse" });
+        let a = call(&app, "POST", "/api/auth/setup", None, Some(setup)).await;
+        assert_eq!(a.status, StatusCode::UNAUTHORIZED);
+    }
+
+    /// The recovery command works beside a running server: an account without a local
+    /// password (OIDC only) gets one, becomes admin with `--admin`, and is signed out.
+    #[test]
+    fn reset_password_runs_beside_the_server() {
+        let path = std::env::temp_dir().join(format!("earmark-reset-{}.db", std::process::id()));
+        let server = db::open(&path).unwrap();
+        let bob = db::test_user(&server, "bob");
+        db::create_session(&server, "h", bob, now(), 3600).unwrap();
+        let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let unknown = reset_password(&path, &args(&["nobody"])).unwrap_err();
+        assert!(
+            format!("{unknown:#}").contains("the users are: bob"),
+            "{unknown:#}"
+        );
+        reset_password(&path, &args(&["bob", "--admin"])).unwrap();
+        let account = db::account(&server, "BOB").unwrap().unwrap();
+        assert_eq!(account.user.role, Role::Admin);
+        assert!(account.hash.is_some());
+        assert_eq!(db::session_user(&server, "h", now(), 3600).unwrap(), None);
+        assert!(reset_password(&path, &args(&["bob", "extra"])).is_err());
+        drop(server);
+        for ext in ["", "-wal", "-shm"] {
+            std::fs::remove_file(format!("{}{ext}", path.display())).ok();
+        }
+    }
+
+    /// Broken auth config stops the server at start, naming the variable.
+    #[test]
+    fn broken_config_is_refused_naming_the_variable() {
+        let file = std::env::temp_dir().join(format!("earmark-secret-{}", std::process::id()));
+        std::fs::write(&file, "from a file\n").unwrap();
+        let err = |vars: &[(&str, &str)]| {
+            // SAFETY: nextest runs each test in its own process, and no other thread runs.
+            unsafe {
+                for v in [
+                    "ADMIN_USERNAME",
+                    "ADMIN_PASSWORD",
+                    "ADMIN_PASSWORD_FILE",
+                    "PUBLIC_URL",
+                ] {
+                    std::env::remove_var(v);
+                }
+                for (k, v) in vars {
+                    std::env::set_var(k, v);
+                }
+            }
+            Config::from_env().err().map(|e| format!("{e:#}"))
+        };
+        let path = file.to_str().unwrap();
+        let both = err(&[
+            ("ADMIN_USERNAME", "ada"),
+            ("ADMIN_PASSWORD", "x"),
+            ("ADMIN_PASSWORD_FILE", path),
+        ]);
+        assert!(
+            both.unwrap()
+                .contains("ADMIN_PASSWORD and ADMIN_PASSWORD_FILE")
+        );
+        let missing = err(&[
+            ("ADMIN_USERNAME", "ada"),
+            ("ADMIN_PASSWORD_FILE", "/no/such/file"),
+        ]);
+        assert!(missing.unwrap().contains("ADMIN_PASSWORD_FILE"));
+        let short = err(&[("ADMIN_USERNAME", "ada"), ("ADMIN_PASSWORD", "short")]);
+        assert!(short.unwrap().contains("ADMIN_PASSWORD must be at least 8"));
+        let alone = err(&[("ADMIN_USERNAME", "ada")]);
+        assert!(alone.unwrap().contains("ADMIN_PASSWORD"));
+        let url = err(&[("PUBLIC_URL", "earmark.example.com")]);
+        assert!(url.unwrap().contains("PUBLIC_URL"));
+        assert_eq!(
+            err(&[("ADMIN_USERNAME", "ada"), ("ADMIN_PASSWORD_FILE", path)]),
+            None
+        );
+        assert_eq!(
+            Config::from_env().unwrap().admin,
+            Some(("ada".into(), "from a file".into()))
+        );
+        std::fs::remove_file(file).ok();
+    }
+}

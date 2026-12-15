@@ -59,3 +59,38 @@ test("httpClient's process posts to the book's process endpoint", async () => {
     "POST",
   ]);
 });
+
+test("a session that ran out goes to sign in, and back after", async () => {
+  let went: string | undefined;
+  globalThis.location = {
+    pathname: "/books/7/read",
+    search: "?mode=listen",
+    assign: (url: string) => {
+      went = url;
+    },
+  } as unknown as Location;
+  serve(Response.json({ code: "signed_out" }, { status: 401 }));
+  await expect(httpClient.listBooks()).rejects.toThrow(
+    "the server answered 401",
+  );
+  expect(went).toBe("/sign-in?next=%2Fbooks%2F7%2Fread%3Fmode%3Dlisten");
+});
+
+test("a refused sign-in rejects with the server's message, without leaving", async () => {
+  let went: string | undefined;
+  globalThis.location = {
+    assign: (url: string) => {
+      went = url;
+    },
+  } as unknown as Location;
+  serve(
+    Response.json(
+      { code: "bad_credentials", message: "Wrong username or password." },
+      { status: 401 },
+    ),
+  );
+  await expect(httpClient.signIn("ada", "nope")).rejects.toThrow(
+    "Wrong username or password.",
+  );
+  expect(went).toBeUndefined();
+});

@@ -458,7 +458,11 @@ mod tests {
         ];
         std::fs::write(p("broken.epub"), "not a zip").unwrap();
         std::fs::copy(p("bare.epub"), p("bare.epub2")).unwrap();
-        let state = AppState::new(db::open(Path::new(":memory:")).unwrap(), dir.join("covers"));
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            dir.join("covers"),
+            crate::auth::Config::off(),
+        );
         // As a scan or review stores what it matched.
         let store = |books: &[Book]| {
             let ids = db::replace_library(&mut state.db(), books).unwrap();
@@ -467,7 +471,7 @@ mod tests {
         };
         let ids = store(&books);
         let library = || -> Vec<LibraryBook> {
-            let mut l = db::library(&state.db()).unwrap();
+            let mut l = db::library(&state.db(), db::FIRST_ADMIN).unwrap();
             l.sort_by(|a, b| a.id.cmp(&b.id));
             l
         };

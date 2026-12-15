@@ -65,7 +65,22 @@ docker compose logs -f
 
 Open `http://<nas>:8080`. If 8080 is already taken on the NAS (qBittorrent's web UI often uses it), change the host side of `ports` in `compose.yaml`, e.g. `"8081:8080"`, and open that port instead. The first book processed downloads the Whisper model (`MODEL`, base.en is about 150 MB) into `data/hf`; later starts reuse it. The log shows whisper.cpp's CPU features on model load (`AVX2 = 1`, `AVX512 = 1` with `AVX512=ON`). For the Vulkan image, uncomment `devices` and `group_add` in `compose.yaml` and use `image: earmark:vulkan`.
 
-New books show up at the next scan (5 minutes by default); `curl -X POST http://<nas>:8080/api/library/scan` scans now. Nothing is authenticated yet, so keep the server on the LAN.
+New books show up at the next scan (5 minutes by default); an admin's `POST /api/library/scan` scans now.
+
+### Signing in
+
+Earmark has accounts: each reader has their own positions and settings (theme, tint, library size, the reader's Aa settings); the library is shared, and only an admin changes it (rescan, Sync again, the review actions). Until the first admin exists, the server is _in setup_ and shows nothing else. Two ways out:
+
+- **From the environment** (headless, no UI step): set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (a file holding the password; `ADMIN_PASSWORD` works too, not both) in `.env` or `compose.yaml`, which shows a compose `secrets:` entry. At start the server creates the admin and logs `created admin "<name>" from ADMIN_USERNAME`. Once the admin exists, the variables are ignored.
+- **The setup page**: without them, the server logs a code at every start while in setup, `setup: open http://<this server>:8080/setup and enter code 4F7K-9QXD`. Open `/setup`, enter the code, and choose the admin's username and password (at least 8 characters).
+
+Behind a reverse proxy, set `PUBLIC_URL` to the URL people open (e.g. `https://earmark.example.com`): it makes the session cookie `Secure` and is the only `Origin` accepted for changes. With an `https://` `PUBLIC_URL`, open Earmark at that URL: over plain `http://` (a LAN address, say) the browser drops the `Secure` cookie, and signing in comes back to the sign-in page. For plain-http use on the LAN, leave `PUBLIC_URL` unset. `SESSION_DAYS` (30) is how long a session lasts unused. Every variable is in `.env.example`.
+
+**Upgrading from a version without accounts.** The server now needs an admin before it shows anything: after the upgrade, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE`, or use the setup code from `docker compose logs earmark`. Every saved position becomes the first admin's, and the first device that loads Earmark after the upgrade keeps its settings, which become theirs.
+
+**Locked out?** `docker exec -it earmark earmark-server reset-password <username>` sets a new random password and prints it once, turns the account on, and signs it out everywhere; `--admin` also makes it an admin. It works while the server runs.
+
+**No sign-in at all.** `AUTH_DISABLED=true` serves everything without accounts, as before: anyone who can reach the server can read, change and delete everything, so use it only on a trusted network. The server warns about it at start and hourly, and Settings says "Sign-in is off".
 
 ## Releases
 
