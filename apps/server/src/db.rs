@@ -1525,29 +1525,36 @@ pub enum LinkBy {
     Username,
 }
 
-/// Links an OIDC identity to the first account not linked yet whose email (any case) or
-/// username is `value`; that account's id, or `None` when none matches.
-pub fn link_oidc(
-    conn: &Connection,
-    by: LinkBy,
-    value: &str,
-    (issuer, subject): (&str, &str),
-) -> rusqlite::Result<Option<i64>> {
+/// The accounts not linked to an OIDC identity yet whose email (any case) or username is
+/// `value`.
+pub fn unlinked(conn: &Connection, by: LinkBy, value: &str) -> rusqlite::Result<Vec<User>> {
     let matches = match by {
         LinkBy::Email => "lower(email) = lower(?1)",
         LinkBy::Username => "username = ?1",
     };
-    conn.query_row(
-        &format!(
-            "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3
-             WHERE id = (SELECT id FROM users WHERE {matches} AND oidc_subject IS NULL
-                         ORDER BY id LIMIT 1)
-             RETURNING id"
-        ),
-        [value, issuer, subject],
-        |r| r.get(0),
-    )
-    .optional()
+    conn.prepare(&format!(
+        "SELECT id, role FROM users WHERE {matches} AND oidc_subject IS NULL ORDER BY id"
+    ))?
+    .query_map([value], |r| {
+        Ok(User {
+            id: r.get(0)?,
+            role: role_at(r, 1)?,
+        })
+    })?
+    .collect()
+}
+
+/// Links `user` to an OIDC identity (issuer, `sub`).
+pub fn link_oidc(
+    conn: &Connection,
+    user: i64,
+    (issuer, subject): (&str, &str),
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3 WHERE id = ?1",
+        params![user, issuer, subject],
+    )?;
+    Ok(())
 }
 
 /// An account for an OIDC identity, with no local password, named `name` or, when that is

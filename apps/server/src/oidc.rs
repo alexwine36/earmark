@@ -62,9 +62,12 @@ impl Config {
     /// `origin`: `PUBLIC_URL`'s. OIDC set half way is an error naming what is missing.
     pub fn from_env(origin: Option<&str>) -> Result<Option<Self>> {
         let Some(issuer) = var("OIDC_ISSUER") else {
-            if let Some((name, _)) =
-                std::env::vars().find(|(k, v)| k.starts_with("OIDC_") && !v.is_empty())
-            {
+            // vars() panics on a variable that isn't UTF-8, and this runs at every start.
+            let set = std::env::vars_os()
+                .filter(|(_, v)| !v.is_empty())
+                .filter_map(|(k, _)| k.into_string().ok())
+                .find(|k| k.starts_with("OIDC_"));
+            if let Some(name) = set {
                 bail!("{name} is set without OIDC_ISSUER");
             }
             return Ok(None);
@@ -189,11 +192,18 @@ const PENDING_FOR: Duration = Duration::from_secs(10 * 60);
 const STATE_COOKIE: &str = "earmark_oidc";
 const STATE_PATH: &str = "/api/auth/oidc";
 
+/// A failed discovery is remembered this long: a provider that's down isn't asked again by
+/// every sign-in, each waiting for the timeout.
+const RETRY_DISCOVERY: Duration = Duration::from_secs(30);
+
 /// What the server keeps in memory for OIDC.
 pub struct Oidc {
     pub config: Config,
     http: reqwest::Client,
     provider: Mutex<Option<Arc<Provider>>>,
+    /// Held while discovery runs, so only one runs at a time; with when and why it last
+    /// failed.
+    discovering: tokio::sync::Mutex<Option<(Instant, String)>>,
     pending: Mutex<HashMap<String, Pending>>,
 }
 
@@ -210,6 +220,7 @@ impl Oidc {
             config,
             http,
             provider: Mutex::default(),
+            discovering: tokio::sync::Mutex::default(),
             pending: Mutex::default(),
         }
     }
@@ -228,15 +239,38 @@ impl Oidc {
             .clone()
     }
 
-    /// The provider, discovered now if it isn't yet, or `again` (its keys changed).
+    /// The provider, discovered now if it isn't yet, or `again` (its keys changed). One
+    /// discovery at a time; one that failed in the last `RETRY_DISCOVERY` fails again at once.
     async fn provider(&self, again: bool) -> Result<Arc<Provider>> {
-        if !again && let Some(p) = self.cached() {
+        let before = self.cached();
+        if !again && let Some(p) = before {
             return Ok(p);
         }
+        let mut failed = self.discovering.lock().await;
+        // Another sign-in discovered it while this one waited.
+        let now = self.cached();
+        if let Some(p) = &now
+            && !before.as_ref().is_some_and(|b| Arc::ptr_eq(b, p))
+        {
+            return Ok(p.clone());
+        }
+        if let Some((at, why)) = &*failed
+            && at.elapsed() < RETRY_DISCOVERY
+        {
+            bail!("{why} ({}s ago)", at.elapsed().as_secs());
+        }
         let issuer = &self.config.issuer;
-        let meta = ProviderMetadataWithLogout::discover_async(issuer.clone(), &self.http)
+        let meta = match ProviderMetadataWithLogout::discover_async(issuer.clone(), &self.http)
             .await
-            .with_context(|| format!("discovery at {}", issuer.as_str()))?;
+            .with_context(|| format!("discovery at {}", issuer.as_str()))
+        {
+            Ok(meta) => meta,
+            Err(e) => {
+                *failed = Some((Instant::now(), format!("{e:#}")));
+                return Err(e);
+            }
+        };
+        *failed = None;
         let end_session = meta.additional_metadata().end_session_endpoint.clone();
         let client = Client::from_provider_metadata(
             meta,
@@ -278,11 +312,16 @@ impl Oidc {
         self.pending.lock().expect("pending lock poisoned")
     }
 
-    fn pend(&self, state: String, p: Pending) {
+    /// Keeps `p` until its sign-in comes back; false when `MAX_TRACKED` sign-ins are already
+    /// pending. None is dropped early: a flood of starts mustn't push out a real one.
+    fn pend(&self, state: String, p: Pending) -> bool {
         let mut map = self.pending();
         map.retain(|_, p| p.at.elapsed() < PENDING_FOR);
-        auth::make_room(&mut map, |p| p.at);
+        if map.len() >= auth::MAX_TRACKED {
+            return false;
+        }
         map.insert(state, p);
+        true
     }
 
     /// Takes the pending sign-in for `state`: once only, and within `PENDING_FOR`.
@@ -354,7 +393,7 @@ pub async fn start(State(s): State<Shared>, Query(q): Query<Start>) -> Response 
         state.secret(),
         PENDING_FOR.as_secs(),
     );
-    oidc.pend(
+    let pended = oidc.pend(
         state.into_secret(),
         Pending {
             nonce,
@@ -363,6 +402,10 @@ pub async fn start(State(s): State<Shared>, Query(q): Query<Start>) -> Response 
             at: Instant::now(),
         },
     );
+    if !pended {
+        let why = format!("{} sign-ins are already in progress", auth::MAX_TRACKED);
+        return refuse("oidc_busy", None, &why);
+    }
     match cookie {
         Ok(c) => ([(header::SET_COOKIE, c)], Redirect::to(url.as_str())).into_response(),
         Err(e) => e,
@@ -402,7 +445,9 @@ async fn finish(
     q: Callback,
 ) -> Result<Response, Response> {
     let pending = q.state.as_deref().and_then(|state| oidc.take(state));
-    if let Some(error) = &q.error {
+    // The provider's words only for a sign-in this server started: anyone can write them
+    // into a link.
+    if let (Some(error), Some(_)) = (&q.error, &pending) {
         let detail = q.error_description.as_deref().unwrap_or(error);
         let why = format!(
             "the provider sent error={error:?}, error_description={:?}",
@@ -508,7 +553,8 @@ struct Identity {
     email: Option<String>,
     email_verified: bool,
     username: Option<String>,
-    /// Whether they are in `OIDC_ADMIN_GROUP`; `None` without it.
+    /// Whether they are in `OIDC_ADMIN_GROUP`; `None` without it, or without the groups
+    /// claim.
     admin: Option<bool>,
 }
 
@@ -534,13 +580,20 @@ fn identity(
     config: &Config,
 ) -> Result<Identity, ClaimsVerificationError> {
     let c = token.claims(&client.id_token_verifier(), nonce)?;
-    let admin = config.admin_group.as_ref().map(|(claim, group)| {
+    let admin = config.admin_group.as_ref().and_then(|(claim, group)| {
         match c.additional_claims().0.get(claim) {
             Some(serde_json::Value::Array(groups)) => {
-                groups.iter().any(|g| g.as_str() == Some(group))
+                Some(groups.iter().any(|g| g.as_str() == Some(group)))
             }
-            Some(serde_json::Value::String(g)) => g == group,
-            _ => false,
+            Some(serde_json::Value::String(g)) => Some(g == group),
+            // Not sent (a provider without the scope mapping): the role stays as it is.
+            _ => {
+                eprintln!(
+                    "OIDC: the ID token has no {claim:?} claim (OIDC_GROUPS_CLAIM) holding \
+                     groups; the role is left as it is"
+                );
+                None
+            }
         }
     });
     Ok(Identity {
@@ -623,11 +676,27 @@ fn link_or_register(
         Some(LinkBy::Username) => who.username.as_deref(),
         None => None,
     };
-    if let (Some(by), Some(value)) = (config.link_by, value)
-        && let Some(id) = db::link_oidc(conn, by, value, who.ids()).map_err(server_error)?
-    {
-        eprintln!("linked OIDC {} to account {id} by {by:?}", who.describe());
-        return Ok(());
+    if let (Some(by), Some(value)) = (config.link_by, value) {
+        let found = db::unlinked(conn, by, value).map_err(server_error)?;
+        let refused = match found[..] {
+            [] => None,
+            // preferred_username is the user's to choose at most providers.
+            [user] if by == LinkBy::Username && user.role == Role::Admin => Some(format!(
+                "{value:?} names an admin, and OIDC_LINK_BY=username never links to an admin \
+                 (an admin links them by hand)"
+            )),
+            [user] => {
+                db::link_oidc(conn, user.id, who.ids()).map_err(server_error)?;
+                let id = user.id;
+                eprintln!("linked OIDC {} to account {id} by {by:?}", who.describe());
+                return Ok(());
+            }
+            _ => Some(format!("several accounts share the {by:?} {value:?}")),
+        };
+        if let Some(why) = refused {
+            let why = format!("{why}; not linking {}", who.describe());
+            return Err(refuse("oidc_no_account", None, &why));
+        }
     }
     if config.auto_register {
         register(false)?;
@@ -1038,6 +1107,10 @@ mod tests {
             location(&a),
             "/sign-in?error=oidc_provider_error&detail=Not+for+you"
         );
+        // A link someone wrote, not a sign-in this server started: no provider text.
+        let crafted = "error=x&error_description=Call+555-0100&state=made-up";
+        let a = t.callback(crafted, &cookie).await;
+        assert_eq!(location(&a), "/sign-in?error=oidc_state");
     }
 
     /// Without a verified email nothing links: with auto-register on, a new account is made;
@@ -1132,6 +1205,80 @@ mod tests {
         );
     }
 
+    /// A flood of starts can't push out a sign-in in progress: past the cap, new ones wait.
+    #[tokio::test]
+    async fn starts_past_the_cap_are_refused_not_the_ones_in_progress() {
+        let t = test(|_| {}).await;
+        let oidc = t.s.auth.oidc.as_ref().unwrap();
+        let (real, _) = t.start("/").await;
+        for n in 1..auth::MAX_TRACKED {
+            let p = Pending {
+                nonce: Nonce::new(n.to_string()),
+                verifier: PkceCodeVerifier::new(n.to_string()),
+                next: "/".into(),
+                at: Instant::now(),
+            };
+            assert!(oidc.pend(n.to_string(), p));
+        }
+        let a = call(&t.app, "GET", "/api/auth/oidc/start", None, None).await;
+        assert_eq!(error(&a), "oidc_busy");
+        assert!(oidc.take(&real["state"]).is_some());
+    }
+
+    /// A provider that doesn't send the groups claim leaves roles alone: it can't demote.
+    #[tokio::test]
+    async fn without_the_groups_claim_the_role_stays() {
+        let logs = logs();
+        let t = test(|_| {}).await;
+        set_up(&t.s, &t.app).await;
+        let ada = t.linked("ada l", "ada-sub", true);
+        let a = t
+            .sign_in(&key(1, "k1"), |c| {
+                _ = c.as_object_mut().unwrap().remove("groups")
+            })
+            .await;
+        assert_eq!(location(&a), "/books/1");
+        assert_eq!(t.role(ada), Role::Admin);
+        assert!(logs.text().contains("OIDC_GROUPS_CLAIM"), "{}", logs.text());
+    }
+
+    /// preferred_username is the user's to choose: it never links to an admin.
+    #[tokio::test]
+    async fn linking_by_username_never_takes_an_admin() {
+        for (role, expected) in [(Role::Admin, false), (Role::User, true)] {
+            let t = test(|c| {
+                c.link_by = Some(LinkBy::Username);
+                c.admin_group = None;
+            })
+            .await;
+            let ada = db::test_user(&t.s.db(), "ada");
+            db::set_role(&t.s.db(), ada, role).unwrap();
+            let a = t.sign_in(&key(1, "k1"), |_| {}).await;
+            let linked = db::oidc_account(&t.s.db(), (&t.m.issuer, "ada-sub")).unwrap();
+            assert_eq!(linked.is_some(), expected, "{role:?}");
+            if !expected {
+                assert_eq!(error(&a), "oidc_no_account");
+            }
+        }
+    }
+
+    /// Two accounts with the email: which one is the person's isn't known, so neither.
+    #[tokio::test]
+    async fn an_email_two_accounts_share_links_to_neither() {
+        let t = test(|c| c.admin_group = None).await;
+        for name in ["ada", "ada again"] {
+            let id = db::test_user(&t.s.db(), name);
+            t.s.db()
+                .execute(
+                    "UPDATE users SET email = 'ada@example.com' WHERE id = ?1",
+                    [id],
+                )
+                .unwrap();
+        }
+        let a = t.sign_in(&key(1, "k1"), |_| {}).await;
+        assert_eq!(error(&a), "oidc_no_account");
+    }
+
     /// In setup, a member of the admin group completes the first admin.
     #[tokio::test]
     async fn the_first_admin_can_come_from_the_provider() {
@@ -1140,6 +1287,12 @@ mod tests {
             .sign_in(&key(1, "k1"), |c| c["groups"] = json!(["readers"]))
             .await;
         assert_eq!(error(&not_admin), "oidc_no_account");
+        let no_claim = t
+            .sign_in(&key(1, "k1"), |c| {
+                _ = c.as_object_mut().unwrap().remove("groups")
+            })
+            .await;
+        assert_eq!(error(&no_claim), "oidc_no_account");
         let a = t.sign_in(&key(1, "k1"), |_| {}).await;
         let me = call(&t.app, "GET", "/api/auth", Some(&a.cookie()), None).await;
         assert_eq!(me.body["user"]["id"], "1");
@@ -1187,9 +1340,12 @@ mod tests {
             oidc: Some(config(&issuer)),
             ..on()
         });
+        let logs = logs();
         s.auth.oidc.as_ref().unwrap().discover().await;
         let a = call(&app, "GET", "/api/auth/oidc/start", None, None).await;
         assert_eq!(location(&a), "/sign-in?error=oidc_provider");
+        // Remembered: the sign-in didn't ask the provider again.
+        assert!(logs.text().contains("s ago)"), "{}", logs.text());
         set_up(&s, &app).await;
         let body = json!({ "username": "ada", "password": "correct horse" });
         let signed_in = call(&app, "POST", "/api/auth/sign-in", None, Some(body)).await;
