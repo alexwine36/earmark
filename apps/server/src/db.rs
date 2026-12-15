@@ -1389,14 +1389,14 @@ pub fn create_session(
     Ok(())
 }
 
-/// The user of a session used in the last `max_age` seconds. Its last use is written at
-/// most once an hour, not on every request.
+/// The user of a session used in the last `max_age` seconds, and whether its last use was
+/// written now: at most once an hour, not on every request.
 pub fn session_user(
     conn: &Connection,
     token_hash: &str,
     now: u64,
     max_age: u64,
-) -> rusqlite::Result<Option<User>> {
+) -> rusqlite::Result<Option<(User, bool)>> {
     let Some((user, seen_at)) = conn
         .query_row(
             "SELECT u.id, u.role, s.seen_at FROM sessions s JOIN users u ON u.id = s.user_id
@@ -1414,13 +1414,14 @@ pub fn session_user(
     else {
         return Ok(None);
     };
-    if now.saturating_sub(seen_at) >= 3600 {
+    let renewed = now.saturating_sub(seen_at) >= 3600;
+    if renewed {
         conn.execute(
             "UPDATE sessions SET seen_at = ?2 WHERE token_hash = ?1",
             params![token_hash, now],
         )?;
     }
-    Ok(Some(user))
+    Ok(Some((user, renewed)))
 }
 
 pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<()> {

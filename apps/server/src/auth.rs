@@ -105,7 +105,8 @@ fn secret(name: &str) -> Result<Option<String>> {
     }
 }
 
-/// `https://earmark.example.com/` as `https://earmark.example.com`.
+/// `https://earmark.example.com:443/` as `https://earmark.example.com`: as a browser sends
+/// it in `Origin`, without the scheme's own port.
 fn origin_of(url: &str) -> Result<String> {
     let uri: axum::http::Uri = url
         .parse()
@@ -114,8 +115,13 @@ fn origin_of(url: &str) -> Result<String> {
             matches!(u.scheme_str(), Some("http" | "https")) && u.authority().is_some()
         })
         .with_context(|| format!("PUBLIC_URL must be an http(s) URL, got {url:?}"))?;
-    let (scheme, authority) = (uri.scheme_str().unwrap_or_default(), uri.authority());
-    Ok(format!("{scheme}://{}", authority.map_or("", |a| a.as_str())).to_ascii_lowercase())
+    let scheme = uri.scheme_str().unwrap_or_default();
+    let host = uri.host().unwrap_or_default();
+    let origin = match (scheme, uri.port_u16()) {
+        ("http", Some(80)) | ("https", Some(443)) | (_, None) => format!("{scheme}://{host}"),
+        (_, Some(port)) => format!("{scheme}://{host}:{port}"),
+    };
+    Ok(origin.to_ascii_lowercase())
 }
 
 /// What the server keeps in memory for sign-in.
@@ -124,6 +130,8 @@ pub struct Auth {
     /// The setup code, logged at start while in setup; without its dash.
     pub setup_code: String,
     limit: Limit,
+    /// Setup-code tries, as one name: the code is short.
+    setup_tries: Limit,
 }
 
 impl Auth {
@@ -132,6 +140,7 @@ impl Auth {
             config,
             setup_code: setup_code(),
             limit: Limit::default(),
+            setup_tries: Limit::default(),
         }
     }
 }
@@ -165,6 +174,11 @@ struct Tries {
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const FREE_TRIES: u32 = 5;
 const PAUSE: Duration = Duration::from_secs(30);
+/// Names tracked at once: past it, the longest unused is dropped, so a stream of made-up
+/// names can't grow memory without bound.
+const MAX_NAMES: usize = 10_000;
+/// Longer usernames are refused before they are counted or looked up.
+const MAX_USERNAME: usize = 256;
 
 impl Limit {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Tries>> {
@@ -176,6 +190,13 @@ impl Limit {
     fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
         let mut map = self.map();
         map.retain(|_, t| now - t.first < WINDOW);
+        if map.len() >= MAX_NAMES && !map.contains_key(name) {
+            let oldest = map
+                .iter()
+                .min_by_key(|(_, t)| t.last)
+                .map(|(n, _)| n.clone());
+            map.remove(&oldest.expect("the map is full"));
+        }
         let t = map.entry(name.to_owned()).or_insert(Tries {
             count: 0,
             first: now,
@@ -224,13 +245,15 @@ fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
-/// The caller: the first admin with `AUTH_DISABLED`, else their session's user.
-pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<User>> {
+/// The caller: the first admin with `AUTH_DISABLED`, else their session's user, and
+/// whether that session's last use was written now (its cookie is then sent again).
+pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User, bool)>> {
     if s.auth.config.disabled {
-        return Ok(Some(User {
+        let admin = User {
             id: FIRST_ADMIN,
             role: Role::Admin,
-        }));
+        };
+        return Ok(Some((admin, false)));
     }
     let Some(token) = token(headers) else {
         return Ok(None);
@@ -239,12 +262,21 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<User>>
 }
 
 /// The auth layer over every private route: the caller's `User` goes into the request's
-/// extensions, or the answer is `401 {code: "signed_out"}`.
+/// extensions, or the answer is `401 {code: "signed_out"}`. A session used again after an
+/// hour gets its cookie again, so the browser keeps it as long as the server does.
 pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next) -> Response {
     match caller(&s, req.headers()) {
-        Ok(Some(user)) => {
+        Ok(Some((user, renewed))) => {
+            let token = renewed.then(|| token(req.headers()).map(str::to_owned));
             req.extensions_mut().insert(user);
-            next.run(req).await
+            let mut res = next.run(req).await;
+            if let Some(Some(token)) = token {
+                match cookie(&s, &token, s.auth.config.max_age()) {
+                    Ok(c) => _ = res.headers_mut().append(header::SET_COOKIE, c),
+                    Err(e) => return e,
+                }
+            }
+            res
         }
         Ok(None) => failure(
             StatusCode::UNAUTHORIZED,
@@ -260,7 +292,7 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
 /// `CrossOriginProtection` does it. A browser's `Sec-Fetch-Site` must say `same-origin` (or
 /// `none`: typed in); a sibling subdomain is `same-site`, and refused. Without it, `Origin`
 /// must be `PUBLIC_URL`'s, or without that, match `Host`. A request with neither isn't from
-/// a browser, which always sends them on these; one with `Authorization` isn't either.
+/// a browser, which always sends them on these; one with `Authorization: Bearer` isn't either.
 pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> Response {
     let h = req.headers();
     let reads = matches!(*req.method(), Method::GET | Method::HEAD);
@@ -269,7 +301,10 @@ pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> 
         Some(site) => !matches!(site, b"same-origin" | b"none"),
         None => foreign_origin(h, s.auth.config.origin.as_deref()),
     };
-    if !reads && foreign && !h.contains_key(header::AUTHORIZATION) {
+    let bearer = h
+        .get(header::AUTHORIZATION)
+        .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
+    if !reads && foreign && !bearer {
         let o = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         eprintln!(
             "refused {} {}: Origin {o:?}, Sec-Fetch-Site {:?}: not this server's (set PUBLIC_URL to the URL people open)",
@@ -307,14 +342,15 @@ fn foreign_origin(h: &HeaderMap, expected: Option<&str>) -> bool {
 pub struct Admin;
 
 impl<S: Send + Sync> FromRequestParts<S> for Admin {
-    type Rejection = ApiError;
+    type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, ApiError> {
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
         match parts.extensions.get::<User>() {
             Some(u) if u.role == Role::Admin => Ok(Self),
-            _ => Err((
+            _ => Err(failure(
                 StatusCode::FORBIDDEN,
-                "only an admin can change the library".into(),
+                "admin_only",
+                "Only an admin can do this.",
             )),
         }
     }
@@ -347,11 +383,20 @@ fn verify(password: &str, stored: Option<&str>) -> bool {
 /// of sign-ins (each a new username, past the rate limit) can't take every core and argon2's
 /// memory many times over.
 async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
-    static CORES: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| {
-        tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, usize::from))
-    });
-    let _permit = CORES.acquire().await.map_err(server_error)?;
-    tokio::task::spawn_blocking(f).await.map_err(server_error)
+    static CORES: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| {
+            let cores = std::thread::available_parallelism().map_or(1, usize::from);
+            std::sync::Arc::new(tokio::sync::Semaphore::new(cores))
+        });
+    let permit = CORES.clone().acquire_owned().await.map_err(server_error)?;
+    // The permit goes with the hashing: a request dropped mid-hash (the client left) can't
+    // free its core while the hash still runs.
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        f()
+    })
+    .await
+    .map_err(server_error)
 }
 
 /// `n` random bytes as base64url: session tokens, recovery passwords.
@@ -388,20 +433,20 @@ fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
 }
 
 pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<Response, Response> {
-    let name = b.username.trim().to_lowercase();
-    let started = Instant::now();
-    if let Err((wait, count)) = s.auth.limit.attempt(&name, started) {
-        eprintln!("sign-in refused: \"{name}\" is rate limited after {count} failures");
-        let mut res = failure(
-            StatusCode::TOO_MANY_REQUESTS,
-            "rate_limited",
-            "Too many tries. Wait 30 seconds and try again.",
-        );
-        res.headers_mut()
-            .insert(header::RETRY_AFTER, (wait.as_secs() + 1).into());
-        return Ok(res);
+    // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
+    let name = b.username.trim();
+    let key = name.to_lowercase();
+    if name.len() > MAX_USERNAME {
+        return Err(too_long());
     }
-    let account = db::account(&s.db(), &name).map_err(server_error)?;
+    if let Err(wait) = s.auth.limit.attempt(&key, Instant::now()) {
+        eprintln!(
+            "sign-in refused: {name:?} is rate limited after {} tries",
+            wait.1
+        );
+        return Err(rate_limited(wait.0));
+    }
+    let account = db::account(&s.db(), name).map_err(server_error)?;
     let stored = account.as_ref().and_then(|a| a.hash.clone());
     let ok = hashing(move || verify(&b.password, stored.as_deref())).await?;
     let why = match &account {
@@ -410,7 +455,7 @@ pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<R
         Some(_) => "wrong password",
     };
     let Some(account) = account.filter(|_| ok) else {
-        eprintln!("sign-in failed for \"{name}\": {why}");
+        eprintln!("sign-in failed for {name:?}: {why}");
         return Ok(failure(
             StatusCode::UNAUTHORIZED,
             "bad_credentials",
@@ -418,15 +463,35 @@ pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<R
         ));
     };
     if account.disabled {
-        eprintln!("sign-in refused for \"{name}\": the account is turned off");
+        eprintln!("sign-in refused for {name:?}: the account is turned off");
         return Ok(failure(
             StatusCode::UNAUTHORIZED,
             "disabled",
             "This account is turned off. Ask an admin.",
         ));
     }
-    s.auth.limit.succeeded(&name);
+    s.auth.limit.succeeded(&key);
     start_session(&s, account.user.id)
+}
+
+/// `429` with when to try again.
+fn rate_limited(wait: Duration) -> Response {
+    let mut res = failure(
+        StatusCode::TOO_MANY_REQUESTS,
+        "rate_limited",
+        "Too many tries. Wait 30 seconds and try again.",
+    );
+    res.headers_mut()
+        .insert(header::RETRY_AFTER, (wait.as_secs() + 1).into());
+    res
+}
+
+fn too_long() -> Response {
+    failure(
+        StatusCode::BAD_REQUEST,
+        "username",
+        &format!("A username is at most {MAX_USERNAME} bytes."),
+    )
 }
 
 /// Completes the first admin with the setup code from the log, and signs them in.
@@ -441,14 +506,6 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
     if !db::in_setup(&s.db()).map_err(server_error)? {
         return Err(set_up());
     }
-    let code: String = b.code.chars().filter(char::is_ascii_alphanumeric).collect();
-    if s.auth.config.disabled || !code.eq_ignore_ascii_case(&s.auth.setup_code) {
-        return Err(failure(
-            StatusCode::UNAUTHORIZED,
-            "setup_code",
-            "That setup code isn't right. Check the server's log for the current one.",
-        ));
-    }
     let name = b.username.trim().to_owned();
     if name.is_empty() {
         return Err(failure(
@@ -457,6 +514,9 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
             "Choose a username.",
         ));
     }
+    if name.len() > MAX_USERNAME {
+        return Err(too_long());
+    }
     if b.password.chars().count() < MIN_PASSWORD {
         return Err(failure(
             StatusCode::BAD_REQUEST,
@@ -464,11 +524,23 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
             &format!("Use at least {MIN_PASSWORD} characters for the password."),
         ));
     }
+    // Counted before the code is compared, as sign-in's are.
+    if let Err((wait, _)) = s.auth.setup_tries.attempt("", Instant::now()) {
+        return Err(rate_limited(wait));
+    }
+    let code: String = b.code.chars().filter(char::is_ascii_alphanumeric).collect();
+    if s.auth.config.disabled || !code.eq_ignore_ascii_case(&s.auth.setup_code) {
+        return Err(failure(
+            StatusCode::UNAUTHORIZED,
+            "setup_code",
+            "That setup code isn't right. Check the server's log for the current one.",
+        ));
+    }
     let hashed = hashing(move || hash(&b.password)).await?;
     if !db::complete_admin(&s.db(), &name, &hashed).map_err(server_error)? {
         return Err(set_up());
     }
-    eprintln!("created admin \"{name}\" from the setup page");
+    eprintln!("created admin {name:?} from the setup page");
     start_session(&s, FIRST_ADMIN)
 }
 
@@ -491,7 +563,7 @@ pub async fn status(
     let conn = s.db();
     Ok(Json(AuthStatus {
         user: user
-            .map(|u| db::me(&conn, u.id))
+            .map(|(u, _)| db::me(&conn, u.id))
             .transpose()
             .map_err(internal)?,
         setup: db::in_setup(&conn).map_err(internal)?,
@@ -534,7 +606,7 @@ pub fn bootstrap(s: &Shared, base: &str) -> Result<()> {
     }
     if let Some((name, password)) = &s.auth.config.admin {
         db::complete_admin(&s.db(), name, &hash(password))?;
-        eprintln!("created admin \"{name}\" from ADMIN_USERNAME");
+        eprintln!("created admin {name:?} from ADMIN_USERNAME");
     } else if !s.auth.config.disabled {
         eprintln!(
             "setup: open {base}/setup and enter code {}",
@@ -878,18 +950,15 @@ mod tests {
             conn.query_row("SELECT seen_at FROM sessions", [], |r| r.get(0))
                 .unwrap()
         };
-        assert!(
-            db::session_user(&conn, "h", 1800, 30 * day)
+        let renewed = |now| {
+            db::session_user(&conn, "h", now, 30 * day)
                 .unwrap()
-                .is_some()
-        );
+                .map(|u| u.1)
+        };
         // Written at most hourly.
+        assert_eq!(renewed(1800), Some(false));
         assert_eq!(seen(), 0);
-        assert!(
-            db::session_user(&conn, "h", 29 * day, 30 * day)
-                .unwrap()
-                .is_some()
-        );
+        assert_eq!(renewed(29 * day), Some(true));
         assert_eq!(seen(), 29 * day);
         assert!(
             db::session_user(&conn, "h", 59 * day + 1, 30 * day)
@@ -959,6 +1028,21 @@ mod tests {
         )
         .await;
         assert_eq!(script.status, StatusCode::NO_CONTENT);
+        // An API client's bearer token is no browser's; any other Authorization may be.
+        for (auth, status) in [
+            ("Basic YWRhOng=", StatusCode::FORBIDDEN),
+            ("Bearer some-key", StatusCode::NO_CONTENT),
+        ] {
+            let mut req = from(
+                Some("https://evil.example"),
+                "PUT",
+                "/api/books/1/position",
+                position.clone(),
+            );
+            req.headers_mut()
+                .insert(header::AUTHORIZATION, HeaderValue::from_static(auth));
+            assert_eq!(send(&app, req).await.status, status, "{auth}");
+        }
         // A browser that sends Sec-Fetch-Site is judged by it: a sibling subdomain
         // (same-site) is another site too.
         for (site, status) in [
@@ -1029,6 +1113,45 @@ mod tests {
             limit.attempt("cy", at(5)).unwrap();
         }
         assert_eq!(limit.attempt("cy", at(15 * 60 + 5)), Ok(()));
+    }
+
+    /// Made-up names can't grow the map past `MAX_NAMES`: the longest unused goes first,
+    /// not a name being guessed at now.
+    #[test]
+    fn the_limit_forgets_the_longest_unused_name_when_full() {
+        let limit = Limit::default();
+        let t0 = Instant::now();
+        limit.attempt("old", t0).unwrap();
+        for _ in 0..5 {
+            limit.attempt("ada", t0 + Duration::from_secs(1)).unwrap();
+        }
+        let later = t0 + Duration::from_secs(2);
+        // One past the cap with "old" and "ada".
+        for n in 0..MAX_NAMES - 1 {
+            limit.attempt(&n.to_string(), later).unwrap();
+        }
+        let map = limit.map();
+        assert_eq!(map.len(), MAX_NAMES);
+        assert!(!map.contains_key("old") && map.contains_key("ada"));
+    }
+
+    #[test]
+    fn public_url_is_the_origin_a_browser_sends() {
+        for (url, origin) in [
+            (
+                "https://Earmark.example.com/",
+                "https://earmark.example.com",
+            ),
+            (
+                "https://earmark.example.com:443/books",
+                "https://earmark.example.com",
+            ),
+            ("http://nas.local:80", "http://nas.local"),
+            ("http://nas.local:8080/", "http://nas.local:8080"),
+            ("https://nas.local:80", "https://nas.local:80"),
+        ] {
+            assert_eq!(origin_of(url).unwrap(), origin, "{url}");
+        }
     }
 
     #[tokio::test]
@@ -1126,14 +1249,79 @@ mod tests {
             );
         }
 
-        // Changing the library is an admin's.
+        // Changing the library is an admin's, with a message the screen can show.
+        let refused = call(&app, "POST", "/api/library/scan", Some(&bob), None).await;
         assert_eq!(
-            status(&app, "POST", "/api/library/scan", &bob).await,
-            StatusCode::FORBIDDEN
+            (refused.status, refused.code()),
+            (StatusCode::FORBIDDEN, "admin_only")
         );
         assert_eq!(
             status(&app, "POST", "/api/library/scan", &ada).await,
             StatusCode::ACCEPTED
+        );
+    }
+
+    /// The cookie's Max-Age would end a session in daily use: when the server renews the
+    /// session (hourly at most), it sends the cookie again.
+    #[tokio::test]
+    async fn a_session_in_use_gets_its_cookie_again() {
+        let (s, app) = server(on());
+        let cookie = set_up(&s, &app).await;
+        let set_cookie = |a: &Answer| a.headers.get(header::SET_COOKIE).cloned();
+        let library = || call(&app, "GET", "/api/library", Some(&cookie), None);
+        assert_eq!(set_cookie(&library().await), None);
+        s.db()
+            .execute("UPDATE sessions SET seen_at = seen_at - 7200", [])
+            .unwrap();
+        let renewed = library().await;
+        assert_eq!(renewed.status, StatusCode::OK);
+        assert_eq!(renewed.cookie(), cookie);
+        let set = set_cookie(&renewed).unwrap();
+        assert!(set.to_str().unwrap().contains("Max-Age=2592000"), "{set:?}");
+        assert_eq!(set_cookie(&library().await), None);
+    }
+
+    /// SQLite's NOCASE folds only ASCII: a name with other capitals signs in as typed.
+    /// A name too long to be one is refused before it is counted or looked up.
+    #[tokio::test]
+    async fn usernames_sign_in_as_typed() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        db::test_user(&s.db(), "Ádám");
+        db::reset_password(&mut s.db(), "Ádám", &hash("his password"), false).unwrap();
+        assert_eq!(
+            sign_in(&app, " Ádám ", "his password").await.status,
+            StatusCode::OK
+        );
+        let long = sign_in(&app, &"a".repeat(MAX_USERNAME + 1), "x").await;
+        assert_eq!(
+            (long.status, long.code()),
+            (StatusCode::BAD_REQUEST, "username")
+        );
+    }
+
+    /// The setup code is short: after five wrong ones, one try per 30 seconds.
+    #[tokio::test]
+    async fn setup_codes_are_rate_limited() {
+        let (s, app) = server(on());
+        let setup =
+            |code: &str| json!({ "code": code, "username": "ada", "password": "correct horse" });
+        for _ in 0..5 {
+            let a = call(
+                &app,
+                "POST",
+                "/api/auth/setup",
+                None,
+                Some(setup("AAAA-AAAA")),
+            )
+            .await;
+            assert_eq!(a.status, StatusCode::UNAUTHORIZED);
+        }
+        let code = shown_code(&s.auth.setup_code);
+        let limited = call(&app, "POST", "/api/auth/setup", None, Some(setup(&code))).await;
+        assert_eq!(
+            (limited.status, limited.code()),
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
         );
     }
 
