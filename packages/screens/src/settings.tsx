@@ -3,9 +3,9 @@ import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
-import { forgetPreferences } from "./account";
+import { forgetPreferences, useAuth } from "./account";
 import { type Appearance, useAppearance } from "./appearance";
-import type { AuthStatus, DataClient } from "./client";
+import type { DataClient } from "./client";
 
 export function SettingsScreen({
   client,
@@ -17,17 +17,13 @@ export function SettingsScreen({
   onSignedOut: () => void;
 }) {
   const [appearance, update] = useAppearance();
+  const auth = useAuth(client);
   const [version, setVersion] = useState<string>();
-  const [auth, setAuth] = useState<AuthStatus>();
   useEffect(() => {
     let live = true;
     // Without the server's version the line is left out; nothing else depends on it.
     client.health().then(
       (h) => live && setVersion(h.version),
-      () => {},
-    );
-    client.auth().then(
-      (a) => live && setAuth(a),
       () => {},
     );
     return () => {

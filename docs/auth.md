@@ -51,7 +51,7 @@ The setup page and the sign-in page aren't shown. Settings shows "Sign-in is off
 
 Failures answer `401` with a reason code and a message. The screen shows the message. Unknown user and wrong password give the same message on screen (no username probing) but different log lines.
 
-Sign-in is rate limited per username: after 5 failures in 15 minutes, one attempt per 30 seconds, answered `429` with `Retry-After`. Phase W adds a per-IP limit once trusted proxies give a real client IP.
+Sign-in is rate limited per username: after 5 tries in 15 minutes, one per 30 seconds, answered `429` with `Retry-After`. A try counts when it starts, so a burst can't pass before the first fails; a success clears it. The usernames are folded to lowercase for the limit only (the lookup is as typed, since `NOCASE` folds only ASCII), longer than 256 bytes is refused, and at most 10,000 are tracked, the longest unused dropped first. Setup-code tries are limited the same way, as one name. Phase W adds a per-IP limit once trusted proxies give a real client IP.
 
 ### OIDC sign-in
 
@@ -119,6 +119,7 @@ Each failure has a reason code (for tests and logs) and a message (for the scree
 | `disabled` | This account is turned off. Ask an admin. | username |
 | `rate_limited` | Too many tries. Wait 30 seconds and try again. | username, count |
 | `setup_code` | That setup code isn't right. Check the server's log for the current one. | — |
+| `admin_only` | Only an admin can do this. | — |
 | `oidc_state` | The sign-in took too long or was started elsewhere. Try again. | state unknown or expired |
 | `oidc_provider` | The sign-in provider can't be reached. Sign in with a password, or try later. | the HTTP or discovery error |
 | `oidc_exchange` | The sign-in provider refused the sign-in: *{provider's error}*. | error and description; a redirect URI mismatch says which URI was sent |
@@ -189,7 +190,7 @@ A fresh database runs the same migration, so it has the placeholder too: one pat
 
 **Preferences.** Theme, Tint from cover and Library size, and the reader's Aa settings (page colour, text size, layout, follow-along), follow the user. They are one JSON column on `users`, not a table: they are always read and written whole and never queried, so the server stores them without knowing their shape. A new setting then needs no migration and no bindings change. The client already checks every stored value (`Checks` in `packages/screens/src/stored.ts`), so a stale or unknown value reads as the default. With `AUTH_DISABLED` they are user 1's. See [Preferences in the web app](#preferences-in-the-web-app).
 
-**Sessions survive restarts.** They are in the database. A session ends after `SESSION_DAYS` unused, at sign-out, or when the user is disabled, deleted or has their password reset. `seen_at` is written at most once an hour per session, not on every request.
+**Sessions survive restarts.** They are in the database. A session ends after `SESSION_DAYS` unused, at sign-out, or when the user is disabled, deleted or has their password reset. `seen_at` is written at most once an hour per session, not on every request; when it is, the response sends the cookie again, so its `Max-Age` slides with it.
 
 ## Configuration
 
@@ -250,7 +251,7 @@ A `middleware::from_fn_with_state` on the private router:
 3. A disabled user's sessions are deleted at disable time, so there is no per-request check of that.
 4. The `User` (id, role) goes into the request's extensions; handlers that need it take `Extension<User>`.
 
-**The Origin check** is a second layer, over all of `/api`, public routes included, as Go's `CrossOriginProtection` does it. A request other than `GET`/`HEAD` with `Sec-Fetch-Site` passes only when it is `same-origin` or `none` (a sibling subdomain sends `same-site`, and is refused). Without that header, its `Origin` must match `PUBLIC_URL` (or, without it, `Host`). Anything else is `403`. That, with `SameSite=Lax`, is the CSRF protection, and it covers sign-in (another site mustn't sign a visitor into its own account) and sign-out. A request with neither header passes: browsers send them on every such request, so it isn't from one; nor is a request with `Authorization`, which a browser never adds by itself.
+**The Origin check** is a second layer, over all of `/api`, public routes included, as Go's `CrossOriginProtection` does it. A request other than `GET`/`HEAD` with `Sec-Fetch-Site` passes only when it is `same-origin` or `none` (a sibling subdomain sends `same-site`, and is refused). Without that header, its `Origin` must match `PUBLIC_URL` (or, without it, `Host`). Anything else is `403`. That, with `SameSite=Lax`, is the CSRF protection, and it covers sign-in (another site mustn't sign a visitor into its own account) and sign-out. A request with neither header passes: browsers send them on every such request, so it isn't from one; nor is a request with `Authorization: Bearer`, which a browser never adds by itself.
 
 Admin-only routes check `role` in one small extractor (`Admin`), used by the handlers that need it.
 

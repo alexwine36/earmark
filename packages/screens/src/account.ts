@@ -1,5 +1,6 @@
 // Signing in and the settings that follow the user (docs/auth.md, "The web app").
 
+import { useEffect, useState } from "react";
 import { APPEARANCE_KEY } from "./appearance";
 import { OLD_SETTINGS_KEY, SETTINGS_KEY } from "./book-hooks";
 import type { AuthStatus, DataClient, Me } from "./client";
@@ -19,13 +20,31 @@ export const signInUrl = (next: string) =>
 
 /**
  * `next` from the sign-in page's URL if it is a path on this site, else the library. It is
- * resolved as the browser would (`/\evil.example` and `/\t/evil.example` are other sites).
+ * resolved as the browser would (`/\evil.example` and `/\t/evil.example` are other sites),
+ * and the path it resolves to mustn't be one either (`/.//evil.example` is `//evil.example`).
  */
 export function safeNext(next: unknown) {
   const here = "http://earmark.invalid";
   if (typeof next !== "string" || !next.startsWith("/")) return "/";
   const url = new URL(next, here);
-  return url.origin === here ? url.pathname + url.search + url.hash : "/";
+  const path = url.pathname + url.search + url.hash;
+  return url.origin === here && !/^\/[/\\]/.test(path) ? path : "/";
+}
+
+/** Who is signed in, once the server says; undefined until then, or if it can't. */
+export function useAuth(client: DataClient) {
+  const [auth, setAuth] = useState<AuthStatus>();
+  useEffect(() => {
+    let live = true;
+    client.auth().then(
+      (a) => live && setAuth(a),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  return auth;
 }
 
 /**

@@ -245,6 +245,30 @@ export const NeedsReviewPairing: Story = {
   },
 };
 
+/** A reader, not an admin: the book is in review, but settling it isn't theirs to do. */
+export const NeedsReviewAsReader: Story = {
+  args: {
+    client: (() => {
+      const base = mockClient(undefined, as(dracula, false));
+      return {
+        ...base,
+        auth: async () => {
+          const { user, ...rest } = await base.auth();
+          return { ...rest, user: user && { ...user, role: "user" as const } };
+        },
+      };
+    })(),
+    bookId: "dracula",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", { name: "Dracula" });
+    await expect(
+      canvas.queryByRole("region", { name: "Needs review" }),
+    ).toBeNull();
+  },
+};
+
 /** Two copies of the ebook: choose one, or pair it with an audiobook. */
 export const NeedsReviewDuplicates: Story = {
   args: {

@@ -64,6 +64,12 @@ test("sign-in returns only to a path on this site", () => {
     "//evil.example",
     "/\\evil.example",
     "/\t/evil.example",
+    // Resolved paths that start with // are other sites when assigned.
+    "/.//evil.example",
+    "/..//evil.example",
+    "/a/..//evil.example",
+    "/%2e//evil.example",
+    "/./\\evil.example",
     undefined,
     7,
   ])
