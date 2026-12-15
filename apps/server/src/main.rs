@@ -318,7 +318,12 @@ fn main() -> Result<()> {
     // Exits without waiting for a scan in progress: it writes nothing once the database
     // is closed.
     rt.shutdown_background();
-    served
+    served?;
+    // Skips C++ static destructors, as `exit` would run them: ggml's Metal device aborts
+    // in its own while a worker's engine is loaded (exit 134). The database is closed,
+    // and the logs are unbuffered.
+    // SAFETY: `_exit` only ends the process; nothing after it runs.
+    unsafe { libc::_exit(0) }
 }
 
 async fn serve(cfg: Config) -> Result<()> {

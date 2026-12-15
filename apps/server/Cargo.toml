@@ -32,6 +32,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 dotenvy = "0.15"
 crc32fast = "1"
+libc = "0.2"
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }
