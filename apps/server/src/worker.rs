@@ -8,7 +8,7 @@
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
@@ -104,6 +104,8 @@ impl Worker {
         let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
             return Ok(false);
         };
+        // Timed for the logs: where the time between two books goes.
+        let preparing = Instant::now();
         if let Err(e) = self.runner.prepare(&lease.job.book) {
             eprintln!(
                 "{:?} ({}), attempt {}: {e:#}",
@@ -112,6 +114,14 @@ impl Worker {
             db::setup_failed(&mut self.db(), &lease, &format!("{e:#}"))?;
             // Idle before trying again, so a passing blip (DNS, a share) can clear.
             return Ok(false);
+        }
+        if preparing.elapsed() >= Duration::from_secs(1) {
+            eprintln!(
+                "{:?} ({}): loading the engine and the EPUB took {:.1} s",
+                lease.title,
+                lease.book_id,
+                preparing.elapsed().as_secs_f32()
+            );
         }
         let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
@@ -132,13 +142,21 @@ impl Worker {
         ebook_files: &[String],
         audiobook_files: &[String],
     ) -> Result<()> {
+        eprintln!("{:?} ({}): planning", c.title, c.id);
+        let planning = Instant::now();
         let epub = ebook_files
             .iter()
             .find(|p| p.to_lowercase().ends_with(".epub"))
             .with_context(|| format!("no EPUB among the ebook files {ebook_files:?}"))?;
         let spec = BookSpec::read(&self.cfg.engine, &self.cfg.model, epub, audiobook_files)?;
         let at = self.policy.first_pass(spec.timeline().total_ms());
-        eprintln!("{:?} ({}): first pass, {} chunks", c.title, c.id, at.len());
+        eprintln!(
+            "{:?} ({}): first pass, {} chunks; probing the audio and reading the EPUB took {:.1} s",
+            c.title,
+            c.id,
+            at.len(),
+            planning.elapsed().as_secs_f32()
+        );
         db::save_plan(&mut self.db(), c, &spec, &at, self.policy.chunk_ms)?;
         Ok(())
     }
