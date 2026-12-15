@@ -1348,9 +1348,29 @@ pub struct Account {
 }
 
 pub fn account(conn: &Connection, username: &str) -> rusqlite::Result<Option<Account>> {
+    account_where(conn, "username = ?1", [username])
+}
+
+/// The account linked to an OIDC identity (issuer, `sub`).
+pub fn oidc_account(
+    conn: &Connection,
+    (issuer, subject): (&str, &str),
+) -> rusqlite::Result<Option<Account>> {
+    account_where(
+        conn,
+        "oidc_issuer = ?1 AND oidc_subject = ?2",
+        [issuer, subject],
+    )
+}
+
+fn account_where(
+    conn: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Option<Account>> {
     conn.query_row(
-        "SELECT id, role, password_hash, disabled FROM users WHERE username = ?1",
-        [username],
+        &format!("SELECT id, role, password_hash, disabled FROM users WHERE {filter}"),
+        params,
         |r| {
             Ok(Account {
                 user: User {
@@ -1498,26 +1518,6 @@ pub fn usernames(conn: &Connection) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-/// The account linked to an OIDC identity (issuer, `sub`), and whether it is turned off.
-pub fn oidc_account(
-    conn: &Connection,
-    issuer: &str,
-    subject: &str,
-) -> rusqlite::Result<Option<(User, bool)>> {
-    conn.query_row(
-        "SELECT id, role, disabled FROM users WHERE oidc_issuer = ?1 AND oidc_subject = ?2",
-        [issuer, subject],
-        |r| {
-            let user = User {
-                id: r.get(0)?,
-                role: role_at(r, 1)?,
-            };
-            Ok((user, r.get(2)?))
-        },
-    )
-    .optional()
-}
-
 /// What an OIDC identity's first sign-in matches an account by (`OIDC_LINK_BY`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkBy {
@@ -1531,8 +1531,7 @@ pub fn link_oidc(
     conn: &Connection,
     by: LinkBy,
     value: &str,
-    issuer: &str,
-    subject: &str,
+    (issuer, subject): (&str, &str),
 ) -> rusqlite::Result<Option<i64>> {
     let matches = match by {
         LinkBy::Email => "lower(email) = lower(?1)",
@@ -1602,7 +1601,12 @@ pub fn last_admin(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
     )
 }
 
-pub fn set_role(conn: &Connection, user: i64, role: Role) -> rusqlite::Result<()> {
+/// Sets `user`'s role, unless that would demote the last admin who can sign in; whether it
+/// was set.
+pub fn set_role(conn: &Connection, user: i64, role: Role) -> rusqlite::Result<bool> {
+    if role == Role::User && last_admin(conn, user)? {
+        return Ok(false);
+    }
     let role = match role {
         Role::Admin => "admin",
         Role::User => "user",
@@ -1611,7 +1615,7 @@ pub fn set_role(conn: &Connection, user: i64, role: Role) -> rusqlite::Result<()
         "UPDATE users SET role = ?2 WHERE id = ?1",
         params![user, role],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 /// A reader who isn't an admin, as an admin would add them (phase W).

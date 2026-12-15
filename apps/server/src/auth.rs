@@ -39,7 +39,7 @@ pub struct Config {
     pub session_days: u64,
     /// `ADMIN_USERNAME` and its password: they complete the first admin at start, in setup.
     pub admin: Option<(String, String)>,
-    /// Sign-in through a provider, with `OIDC_ISSUER`.
+    /// Sign-in through a provider, with `OIDC_ISSUER`. `Auth::new` moves it to `Auth::oidc`.
     pub oidc: Option<oidc::Config>,
 }
 
@@ -186,9 +186,22 @@ struct Tries {
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const FREE_TRIES: u32 = 5;
 const PAUSE: Duration = Duration::from_secs(30);
-/// Names tracked at once: past it, the longest unused is dropped, so a stream of made-up
-/// names can't grow memory without bound.
-const MAX_NAMES: usize = 10_000;
+/// Entries an in-memory map of strangers' requests holds at once (sign-in tries, pending OIDC
+/// sign-ins): past it, the oldest goes, so a stream of made-up ones can't grow memory
+/// without bound.
+pub const MAX_TRACKED: usize = 10_000;
+
+/// Makes room for one more entry in a map capped at `MAX_TRACKED`, dropping the one `at`
+/// says is oldest.
+pub fn make_room<V>(map: &mut HashMap<String, V>, at: impl Fn(&V) -> Instant) {
+    if map.len() >= MAX_TRACKED {
+        let oldest = map
+            .iter()
+            .min_by_key(|(_, v)| at(v))
+            .map(|(k, _)| k.clone());
+        map.remove(&oldest.expect("the map is full"));
+    }
+}
 /// Longer usernames are refused before they are counted or looked up.
 const MAX_USERNAME: usize = 256;
 
@@ -202,12 +215,8 @@ impl Limit {
     fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
         let mut map = self.map();
         map.retain(|_, t| now - t.first < WINDOW);
-        if map.len() >= MAX_NAMES && !map.contains_key(name) {
-            let oldest = map
-                .iter()
-                .min_by_key(|(_, t)| t.last)
-                .map(|(n, _)| n.clone());
-            map.remove(&oldest.expect("the map is full"));
+        if !map.contains_key(name) {
+            make_room(&mut map, |t| t.last);
         }
         let t = map.entry(name.to_owned()).or_insert(Tries {
             count: 0,
@@ -1166,7 +1175,7 @@ pub(crate) mod tests {
         assert_eq!(limit.attempt("cy", at(15 * 60 + 5)), Ok(()));
     }
 
-    /// Made-up names can't grow the map past `MAX_NAMES`: the longest unused goes first,
+    /// Made-up names can't grow the map past `MAX_TRACKED`: the longest unused goes first,
     /// not a name being guessed at now.
     #[test]
     fn the_limit_forgets_the_longest_unused_name_when_full() {
@@ -1178,11 +1187,11 @@ pub(crate) mod tests {
         }
         let later = t0 + Duration::from_secs(2);
         // One past the cap with "old" and "ada".
-        for n in 0..MAX_NAMES - 1 {
+        for n in 0..MAX_TRACKED - 1 {
             limit.attempt(&n.to_string(), later).unwrap();
         }
         let map = limit.map();
-        assert_eq!(map.len(), MAX_NAMES);
+        assert_eq!(map.len(), MAX_TRACKED);
         assert!(!map.contains_key("old") && map.contains_key("ada"));
     }
 

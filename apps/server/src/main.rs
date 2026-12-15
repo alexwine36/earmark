@@ -388,7 +388,7 @@ async fn serve(cfg: Config) -> Result<()> {
         &base.unwrap_or_else(|| format!("http://<this server>:{}", cfg.port)),
     )?;
     if let Some(o) = &state.auth.oidc {
-        let (redirect, after_logout) = o.config.uris();
+        let (redirect, after_logout) = (o.config.redirect_uri(), o.config.after_logout_uri());
         eprintln!(
             "OIDC: register the redirect URI {redirect} and the post-logout URI {after_logout} \
              at the provider"

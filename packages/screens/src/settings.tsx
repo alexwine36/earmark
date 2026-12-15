@@ -15,7 +15,7 @@ export function SettingsScreen({
   client: DataClient;
   onBack: () => void;
   /** `logoutUrl`: where to end the provider's session too. */
-  onSignedOut: (logoutUrl?: string) => void;
+  onSignedOut: (logoutUrl?: string | null) => void;
 }) {
   const [appearance, update] = useAppearance();
   const auth = useAuth(client);
@@ -120,7 +120,7 @@ export function SettingsScreen({
                     console.warn("signing out failed:", e);
                   });
                   forgetPreferences();
-                  onSignedOut(out?.logoutUrl ?? undefined);
+                  onSignedOut(out?.logoutUrl);
                 }}
               >
                 Sign out

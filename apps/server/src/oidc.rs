@@ -112,12 +112,14 @@ impl Config {
         }))
     }
 
-    /// The redirect URI and the post-logout URI to register at the provider.
-    pub fn uris(&self) -> (String, String) {
-        (
-            format!("{}/api/auth/oidc/callback", self.public),
-            format!("{}/sign-in", self.public),
-        )
+    /// The redirect URI to register at the provider.
+    pub fn redirect_uri(&self) -> String {
+        format!("{}/api/auth/oidc/callback", self.public)
+    }
+
+    /// The post-logout redirect URI to register at the provider.
+    pub fn after_logout_uri(&self) -> String {
+        format!("{}/sign-in", self.public)
     }
 }
 
@@ -182,9 +184,6 @@ struct Pending {
 
 /// A sign-in at the provider longer than this starts again.
 const PENDING_FOR: Duration = Duration::from_secs(10 * 60);
-/// Sign-ins pending at once: past it, the oldest is dropped, so a stream of starts can't
-/// grow memory without bound.
-const MAX_PENDING: usize = 10_000;
 /// Binds a pending sign-in to the browser that started it, so another site can't finish
 /// its own sign-in in a visitor's browser.
 const STATE_COOKIE: &str = "earmark_oidc";
@@ -244,7 +243,7 @@ impl Oidc {
             self.config.client_id.clone(),
             Some(self.config.secret.clone()),
         )
-        .set_redirect_uri(RedirectUrl::new(self.config.uris().0)?);
+        .set_redirect_uri(RedirectUrl::new(self.config.redirect_uri())?);
         let p = Arc::new(Provider {
             client,
             end_session,
@@ -267,7 +266,7 @@ impl Oidc {
     pub fn logout_url(&self, id_token: &str) -> Option<String> {
         let end_session = self.cached()?.end_session.clone()?;
         let hint: IdToken = id_token.parse().ok()?;
-        let back = PostLogoutRedirectUrl::new(self.config.uris().1).ok()?;
+        let back = PostLogoutRedirectUrl::new(self.config.after_logout_uri()).ok()?;
         let url = LogoutRequest::from(end_session)
             .set_id_token_hint(&hint)
             .set_post_logout_redirect_uri(back)
@@ -282,10 +281,7 @@ impl Oidc {
     fn pend(&self, state: String, p: Pending) {
         let mut map = self.pending();
         map.retain(|_, p| p.at.elapsed() < PENDING_FOR);
-        if map.len() >= MAX_PENDING {
-            let oldest = map.iter().min_by_key(|(_, p)| p.at).map(|(s, _)| s.clone());
-            map.remove(&oldest.expect("the map is full"));
-        }
+        auth::make_room(&mut map, |p| p.at);
         map.insert(state, p);
     }
 
@@ -325,6 +321,12 @@ pub struct Start {
     next: Option<String>,
 }
 
+/// The provider is down, or discovery found it unusable.
+fn unreachable(e: impl std::fmt::Display) -> Response {
+    let why = format!("the provider can't be reached: {e:#}");
+    refuse("oidc_provider", None, &why)
+}
+
 /// Sends the browser to the provider, with a new `state`, `nonce` and PKCE challenge.
 pub async fn start(State(s): State<Shared>, Query(q): Query<Start>) -> Response {
     let Some(oidc) = &s.auth.oidc else {
@@ -332,10 +334,7 @@ pub async fn start(State(s): State<Shared>, Query(q): Query<Start>) -> Response 
     };
     let provider = match oidc.provider(false).await {
         Ok(p) => p,
-        Err(e) => {
-            let why = format!("the provider can't be reached: {e:#}");
-            return refuse("oidc_provider", None, &why);
-        }
+        Err(e) => return unreachable(e),
     };
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (url, state, nonce) = provider
@@ -421,22 +420,21 @@ async fn finish(
     let Some(code) = q.code else {
         return Err(refuse("oidc_exchange", None, "the provider sent no code"));
     };
-    let unreachable = |e: anyhow::Error| {
-        refuse(
-            "oidc_provider",
-            None,
-            &format!("the provider can't be reached: {e:#}"),
-        )
-    };
     let provider = oidc.provider(false).await.map_err(unreachable)?;
     let tokens = provider
         .client
         .exchange_code(AuthorizationCode::new(code))
-        .map_err(|e| unreachable(e.into()))?
+        .map_err(|e| {
+            refuse(
+                "oidc_provider",
+                None,
+                &format!("discovery found no token endpoint: {e}"),
+            )
+        })?
         .set_pkce_verifier(pending.verifier)
         .request_async(&oidc.http)
         .await
-        .map_err(|e| exchange_failed(e, &oidc.config.uris().0))?;
+        .map_err(|e| exchange_failed(e, &oidc.config.redirect_uri()))?;
     let Some(id_token) = tokens.extra_fields().id_token() else {
         return Err(refuse(
             "oidc_token",
@@ -464,8 +462,14 @@ async fn finish(
         )
     })?;
     let user = account(s, config, &who)?;
-    let cookie = auth::new_session(s, user, Some(&id_token.to_string()))?;
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&pending.next)).into_response())
+    signed_in(s, user, &id_token.to_string(), &pending.next)
+}
+
+/// How every OIDC sign-in ends: `user` signed in, on to `next`. (A mobile app's return, a
+/// one-time code for it, would be a second ending here.)
+fn signed_in(s: &Shared, user: i64, id_token: &str, next: &str) -> Result<Response, Response> {
+    let cookie = auth::new_session(s, user, Some(id_token))?;
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(next)).into_response())
 }
 
 /// The provider's answer to the code exchange, as a refusal.
@@ -553,34 +557,31 @@ fn identity(
 /// the groups claim; or a refusal.
 fn account(s: &Shared, config: &Config, who: &Identity) -> Result<i64, Response> {
     let conn = s.db();
-    let (iss, sub) = who.ids();
-    let found = match db::oidc_account(&conn, iss, sub).map_err(server_error)? {
-        Some(found) => found,
+    let found = db::oidc_account(&conn, who.ids()).map_err(server_error)?;
+    let account = match found {
+        Some(a) => a,
         None => {
             link_or_register(&conn, config, who)?;
-            db::oidc_account(&conn, iss, sub)
+            db::oidc_account(&conn, who.ids())
                 .map_err(server_error)?
                 .expect("just linked")
         }
     };
-    let (user, disabled) = found;
+    let user = account.user;
     let name = || db::me(&conn, user.id).map(|m| m.username.unwrap_or_default());
-    if disabled {
+    if account.disabled {
         let name = name().map_err(server_error)?;
         let why = format!("{name:?} is turned off");
         return Err(refuse("disabled", None, &why));
     }
-    let Some(admin) = who.admin else {
-        return Ok(user.id);
+    let role = match who.admin {
+        Some(true) => Role::Admin,
+        Some(false) => Role::User,
+        None => return Ok(user.id),
     };
-    let role = if admin { Role::Admin } else { Role::User };
-    if role != user.role {
-        if role == Role::User && db::last_admin(&conn, user.id).map_err(server_error)? {
-            let name = name().map_err(server_error)?;
-            eprintln!("not demoting {name:?}: the last admin (not in OIDC_ADMIN_GROUP)");
-        } else {
-            db::set_role(&conn, user.id, role).map_err(server_error)?;
-        }
+    if role != user.role && !db::set_role(&conn, user.id, role).map_err(server_error)? {
+        let name = name().map_err(server_error)?;
+        eprintln!("not demoting {name:?}: the last admin (not in OIDC_ADMIN_GROUP)");
     }
     Ok(user.id)
 }
@@ -616,18 +617,14 @@ fn link_or_register(
         );
         return Ok(());
     }
-    let unverified = config.link_by == Some(LinkBy::Email)
-        && who.email.is_some()
-        && !who.email_verified
-        && !config.trust_unverified_email;
+    let verified = who.email_verified || config.trust_unverified_email;
     let value = match config.link_by {
-        Some(LinkBy::Email) if !unverified => who.email.as_deref(),
+        Some(LinkBy::Email) => who.email.as_deref().filter(|_| verified),
         Some(LinkBy::Username) => who.username.as_deref(),
-        _ => None,
+        None => None,
     };
     if let (Some(by), Some(value)) = (config.link_by, value)
-        && let Some(id) =
-            db::link_oidc(conn, by, value, who.ids().0, who.ids().1).map_err(server_error)?
+        && let Some(id) = db::link_oidc(conn, by, value, who.ids()).map_err(server_error)?
     {
         eprintln!("linked OIDC {} to account {id} by {by:?}", who.describe());
         return Ok(());
@@ -637,7 +634,7 @@ fn link_or_register(
         eprintln!("registered an account from OIDC ({})", who.describe());
         return Ok(());
     }
-    if unverified {
+    if config.link_by == Some(LinkBy::Email) && who.email.is_some() && !verified {
         let why = format!(
             "{:?} isn't verified by the provider (email_verified isn't true), so it isn't \
              matched to an account; OIDC_TRUST_UNVERIFIED_EMAIL=true allows it",
@@ -1264,7 +1261,7 @@ mod tests {
         assert_eq!(err(&full), None);
         let config = auth::Config::from_env().unwrap().oidc.unwrap();
         assert_eq!(
-            config.uris().0,
+            config.redirect_uri(),
             "https://earmark.example.com/api/auth/oidc/callback"
         );
         for (vars, named) in [
