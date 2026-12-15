@@ -34,7 +34,7 @@ use types::{OidcSignIn, Role};
 
 use crate::{
     Shared,
-    auth::{self, server_error},
+    auth::{self, ClientIp, server_error},
     db::{self, LinkBy},
     now, var,
 };
@@ -367,10 +367,16 @@ fn unreachable(e: impl std::fmt::Display) -> Response {
 }
 
 /// Sends the browser to the provider, with a new `state`, `nonce` and PKCE challenge.
-pub async fn start(State(s): State<Shared>, Query(q): Query<Start>) -> Response {
+pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>) -> Response {
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    if let Some(ip) = ip.key()
+        && let Err((_, count)) = s.auth.start_limit.attempt(&ip, Instant::now())
+    {
+        let why = format!("{ip} started {count} sign-ins in 15 minutes");
+        return refuse("rate_limited", None, &why);
+    }
     let provider = match oidc.provider(false).await {
         Ok(p) => p,
         Err(e) => return unreachable(e),
@@ -733,7 +739,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::auth::tests::{Answer, call, on, server, set_up};
+    use crate::auth::tests::{Answer, call, on, send, server, set_up};
 
     const CLIENT: &str = "earmark";
     const SECRET: &str = "client-secret-7f3a91";
@@ -1223,6 +1229,26 @@ mod tests {
         let a = call(&t.app, "GET", "/api/auth/oidc/start", None, None).await;
         assert_eq!(error(&a), "oidc_busy");
         assert!(oidc.take(&real["state"]).is_some());
+    }
+
+    /// Each start holds a pending sign-in: past 20 in 15 minutes from one IP, one per 30
+    /// seconds; another IP isn't held up.
+    #[tokio::test]
+    async fn starts_are_limited_per_ip() {
+        let t = test(|_| {}).await;
+        let start = |ip: &str| {
+            let req = auth::tests::from_ip(
+                auth::tests::request("GET", "/api/auth/oidc/start", None, None),
+                ip,
+            );
+            send(&t.app, req)
+        };
+        let to_provider = |a: &Answer| location(a).starts_with("http://127.0.0.1:");
+        for _ in 0..20 {
+            assert!(to_provider(&start("203.0.113.7").await));
+        }
+        assert_eq!(error(&start("203.0.113.7").await), "rate_limited");
+        assert!(to_provider(&start("203.0.113.8").await));
     }
 
     /// A provider that doesn't send the groups claim leaves roles alone: it can't demote.

@@ -3,6 +3,7 @@
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, SocketAddr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -12,12 +13,13 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_ha
 use axum::{
     Json,
     body::Bytes,
-    extract::{FromRequestParts, Path as UrlPath, Request, State},
+    extract::{ConnectInfo, FromRequestParts, Path as UrlPath, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ipnet::IpNet;
 use rand::Rng as _;
 use sha2::{Digest, Sha256};
 use types::{ApiKey, AuthStatus, CreatedApiKey, NewApiKey, Role, Setup, SignIn, SignedOut};
@@ -41,6 +43,8 @@ pub struct Config {
     pub admin: Option<(String, String)>,
     /// Sign-in through a provider, with `OIDC_ISSUER`. `Auth::new` moves it to `Auth::oidc`.
     pub oidc: Option<oidc::Config>,
+    /// `TRUSTED_PROXIES`: the peers whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpNet>,
 }
 
 /// Passwords shorter than this are refused (setup, `ADMIN_PASSWORD`).
@@ -68,12 +72,26 @@ impl Config {
             (None, Some(_)) => bail!("ADMIN_PASSWORD is set without ADMIN_USERNAME"),
         };
         let oidc = oidc::Config::from_env(origin.as_deref())?;
+        let trusted_proxies = var("TRUSTED_PROXIES")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| {
+                p.parse()
+                    .or_else(|_| p.parse::<IpAddr>().map(IpNet::from))
+                    .with_context(|| {
+                        format!("TRUSTED_PROXIES: {p:?} isn't an IP address or a CIDR range")
+                    })
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             disabled,
             origin,
             session_days,
             admin,
             oidc,
+            trusted_proxies,
         })
     }
 
@@ -86,6 +104,7 @@ impl Config {
             session_days: 30,
             admin: None,
             oidc: None,
+            trusted_proxies: Vec::new(),
         }
     }
 
@@ -140,8 +159,12 @@ pub struct Auth {
     /// The setup code, logged at start while in setup; without its dash.
     pub setup_code: String,
     limit: Limit,
+    /// Sign-in failures per client IP, across usernames.
+    ip_limit: Limit,
     /// Setup-code tries, as one name: the code is short.
     setup_tries: Limit,
+    /// OIDC sign-ins started per client IP: each holds a pending sign-in in memory.
+    pub start_limit: Limit,
     pub oidc: Option<oidc::Oidc>,
 }
 
@@ -151,8 +174,10 @@ impl Auth {
             oidc: config.oidc.take().map(oidc::Oidc::new),
             config,
             setup_code: setup_code(),
-            limit: Limit::default(),
-            setup_tries: Limit::default(),
+            limit: Limit::new(FREE_TRIES),
+            ip_limit: Limit::new(FREE_IP_TRIES),
+            setup_tries: Limit::new(FREE_TRIES),
+            start_limit: Limit::new(FREE_IP_TRIES),
         }
     }
 }
@@ -171,11 +196,13 @@ pub fn shown_code(code: &str) -> String {
     format!("{}-{}", &code[..4], &code[4..])
 }
 
-/// Sign-in tries per username: after 5 in 15 minutes, one try per 30 seconds. A try counts
-/// as a failure from when it starts, until it succeeds, so a burst of tries at once can't
-/// all pass before the first one fails.
-#[derive(Default)]
-struct Limit(Mutex<HashMap<String, Tries>>);
+/// Tries per name (a username, a client IP): after `free` in 15 minutes, one try per 30
+/// seconds. A sign-in counts as a failure from when it starts, until it succeeds, so a burst
+/// of tries at once can't all pass before the first one fails.
+pub struct Limit {
+    tries: Mutex<HashMap<String, Tries>>,
+    free: u32,
+}
 
 struct Tries {
     count: u32,
@@ -185,6 +212,8 @@ struct Tries {
 
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const FREE_TRIES: u32 = 5;
+/// Per client IP: a household behind one address shares it.
+const FREE_IP_TRIES: u32 = 20;
 const PAUSE: Duration = Duration::from_secs(30);
 /// Entries an in-memory map of strangers' requests holds at once (sign-in tries, pending OIDC
 /// sign-ins): past it, the oldest goes, so a stream of made-up ones can't grow memory
@@ -206,13 +235,20 @@ pub fn make_room<V>(map: &mut HashMap<String, V>, at: impl Fn(&V) -> Instant) {
 const MAX_USERNAME: usize = 256;
 
 impl Limit {
+    fn new(free: u32) -> Self {
+        Self {
+            tries: Mutex::default(),
+            free,
+        }
+    }
+
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Tries>> {
-        self.0.lock().expect("sign-in limit lock poisoned")
+        self.tries.lock().expect("sign-in limit lock poisoned")
     }
 
     /// Counts a try by `name`, or refuses it with how long to wait and how many tries
     /// they have made.
-    fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
+    pub fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
         let mut map = self.map();
         map.retain(|_, t| now - t.first < WINDOW);
         if !map.contains_key(name) {
@@ -224,7 +260,7 @@ impl Limit {
             last: now,
         });
         let since = now - t.last;
-        if t.count >= FREE_TRIES && since < PAUSE {
+        if t.count >= self.free && since < PAUSE {
             return Err((PAUSE - since, t.count));
         }
         t.count += 1;
@@ -235,6 +271,67 @@ impl Limit {
     fn succeeded(&self, name: &str) {
         self.map().remove(name);
     }
+
+    /// Takes back one try that succeeded, keeping the failures: for a client IP, which other
+    /// people's tries share.
+    fn took_back(&self, name: &str) {
+        if let Some(t) = self.map().get_mut(name) {
+            t.count = t.count.saturating_sub(1);
+        }
+    }
+}
+
+/// The client's IP: the TCP peer, or, when that is one of `TRUSTED_PROXIES`, the nearest
+/// address in `X-Forwarded-For` that isn't (each proxy appends the address it heard from,
+/// so the ones left of the first untrusted hop are the client's to write). `None` only in
+/// tests, which have no peer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientIp(pub Option<IpAddr>);
+
+impl ClientIp {
+    /// For the rate limits' maps: one name per address.
+    pub fn key(self) -> Option<String> {
+        self.0.map(|ip| ip.to_string())
+    }
+}
+
+impl FromRequestParts<Shared> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, s: &Shared) -> Result<Self, Self::Rejection> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
+        Ok(Self(peer.map(|peer| {
+            client_ip(peer, &parts.headers, &s.auth.config.trusted_proxies)
+        })))
+    }
+}
+
+fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
+    let is_trusted = |ip: &IpAddr| trusted.iter().any(|n| n.contains(ip));
+    let mut ip = peer.to_canonical();
+    if !is_trusted(&ip) {
+        return ip;
+    }
+    let hops: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .collect();
+    for hop in hops.iter().rev() {
+        // A hop that isn't an address: the nearest trusted one is all that's known.
+        let Ok(hop) = hop.trim().parse::<IpAddr>() else {
+            break;
+        };
+        ip = hop.to_canonical();
+        if !is_trusted(&ip) {
+            break;
+        }
+    }
+    ip
 }
 
 /// A failure the screen shows: `{code, message}` with `status`.
@@ -495,12 +592,22 @@ fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
     Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
 }
 
-pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<Response, Response> {
+pub async fn sign_in(
+    State(s): State<Shared>,
+    ip: ClientIp,
+    Json(b): Json<SignIn>,
+) -> Result<Response, Response> {
     // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
     let name = b.username.trim();
     let key = name.to_lowercase();
     if name.len() > MAX_USERNAME {
         return Err(too_long());
+    }
+    if let Some(ip) = ip.key()
+        && let Err((wait, count)) = s.auth.ip_limit.attempt(&ip, Instant::now())
+    {
+        eprintln!("sign-in refused: {ip} is rate limited after {count} failures");
+        return Err(rate_limited(wait));
     }
     if let Err(wait) = s.auth.limit.attempt(&key, Instant::now()) {
         eprintln!(
@@ -534,6 +641,9 @@ pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<R
         ));
     }
     s.auth.limit.succeeded(&key);
+    if let Some(ip) = ip.key() {
+        s.auth.ip_limit.took_back(&ip);
+    }
     start_session(&s, account.user.id)
 }
 
@@ -842,6 +952,13 @@ pub(crate) mod tests {
             req = req.header(header::COOKIE, c);
         }
         req.body(body.map_or_else(Body::empty, Body::from)).unwrap()
+    }
+
+    /// `req` as if it came over TCP from `peer`.
+    pub(crate) fn from_ip(mut req: Request, peer: &str) -> Request {
+        let peer = SocketAddr::new(peer.parse().unwrap(), 50_000);
+        req.extensions_mut().insert(ConnectInfo(peer));
+        req
     }
 
     pub(crate) async fn call(
@@ -1238,7 +1355,7 @@ pub(crate) mod tests {
 
     #[test]
     fn sign_in_is_limited_per_username_after_five_failures() {
-        let limit = Limit::default();
+        let limit = Limit::new(FREE_TRIES);
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         // Five at once, as a burst would send them: the sixth waits, though none has
@@ -1270,7 +1387,7 @@ pub(crate) mod tests {
     /// not a name being guessed at now.
     #[test]
     fn the_limit_forgets_the_longest_unused_name_when_full() {
-        let limit = Limit::default();
+        let limit = Limit::new(FREE_TRIES);
         let t0 = Instant::now();
         limit.attempt("old", t0).unwrap();
         for _ in 0..5 {
@@ -1284,6 +1401,66 @@ pub(crate) mod tests {
         let map = limit.map();
         assert_eq!(map.len(), MAX_TRACKED);
         assert!(!map.contains_key("old") && map.contains_key("ada"));
+    }
+
+    /// `X-Forwarded-For` is believed only from a trusted proxy, and only as far back as the
+    /// first hop that isn't one: what is left of it, the client could have written.
+    #[test]
+    fn the_client_ip_comes_through_trusted_proxies_only() {
+        let trusted: Vec<IpNet> = vec!["172.16.0.0/12".parse().unwrap()];
+        let ip = |peer: &str, xff: &[&str]| {
+            let mut h = HeaderMap::new();
+            for v in xff {
+                h.append("x-forwarded-for", HeaderValue::from_str(v).unwrap());
+            }
+            client_ip(peer.parse().unwrap(), &h, &trusted).to_string()
+        };
+        // An untrusted peer's header is ignored.
+        assert_eq!(ip("198.51.100.1", &["203.0.113.9"]), "198.51.100.1");
+        // Through the proxy: the address it heard from.
+        assert_eq!(ip("172.18.0.2", &["203.0.113.9"]), "203.0.113.9");
+        // A forged first hop is left of the real one, and not believed.
+        assert_eq!(
+            ip("172.18.0.2", &["6.6.6.6, 203.0.113.9", "172.18.0.3"]),
+            "203.0.113.9"
+        );
+        // No header, or a hop that isn't an address: the nearest trusted address.
+        assert_eq!(ip("172.18.0.2", &[]), "172.18.0.2");
+        assert_eq!(ip("172.18.0.2", &["junk, 172.18.0.3"]), "172.18.0.3");
+        // IPv4 as IPv6 (a dual-stack socket) is matched as IPv4.
+        assert_eq!(ip("::ffff:172.18.0.2", &["203.0.113.9"]), "203.0.113.9");
+    }
+
+    /// Failures from one IP are limited across usernames; a household signing in from one
+    /// address never is.
+    #[tokio::test]
+    async fn sign_in_failures_are_limited_per_ip() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        let from = |ip: &str, username: &str, password: &str| {
+            let body = json!({ "username": username, "password": password }).to_string();
+            let req = request("POST", "/api/auth/sign-in", None, Some(body));
+            send(&app, from_ip(req, ip))
+        };
+        let home = "203.0.113.7";
+        for _ in 0..25 {
+            assert_eq!(
+                from(home, "ada", "correct horse").await.status,
+                StatusCode::OK
+            );
+        }
+        for n in 0..FREE_IP_TRIES {
+            let a = from(home, &format!("guess{n}"), "x").await;
+            assert_eq!(a.code(), "bad_credentials");
+        }
+        assert_eq!(
+            from(home, "ada", "correct horse").await.code(),
+            "rate_limited"
+        );
+        assert_eq!(
+            from("203.0.113.8", "ada", "correct horse").await.status,
+            StatusCode::OK
+        );
     }
 
     #[test]
@@ -1617,6 +1794,7 @@ pub(crate) mod tests {
                     "ADMIN_PASSWORD",
                     "ADMIN_PASSWORD_FILE",
                     "PUBLIC_URL",
+                    "TRUSTED_PROXIES",
                 ] {
                     std::env::remove_var(v);
                 }
@@ -1647,6 +1825,9 @@ pub(crate) mod tests {
         assert!(alone.unwrap().contains("ADMIN_PASSWORD"));
         let url = err(&[("PUBLIC_URL", "earmark.example.com")]);
         assert!(url.unwrap().contains("PUBLIC_URL"));
+        let proxies = err(&[("TRUSTED_PROXIES", "10.0.0.1, proxy")]);
+        assert!(proxies.unwrap().contains("TRUSTED_PROXIES: \"proxy\""));
+        assert_eq!(err(&[("TRUSTED_PROXIES", "10.0.0.1, 172.16.0.0/12")]), None);
         assert_eq!(
             err(&[("ADMIN_USERNAME", "ada"), ("ADMIN_PASSWORD_FILE", path)]),
             None

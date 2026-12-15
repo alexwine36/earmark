@@ -40,6 +40,8 @@ export function signInError(code: string, detail = "") {
       return "Too many sign-ins are in progress. Try again in a minute.";
     case "disabled":
       return "This account is turned off. Ask an admin.";
+    case "rate_limited":
+      return "Too many tries. Wait 30 seconds and try again.";
     default:
       return "Signing in didn't work. Try again.";
   }

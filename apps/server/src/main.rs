@@ -462,7 +462,7 @@ async fn serve(cfg: Config) -> Result<()> {
         }
     };
     tokio::select! {
-        served = axum::serve(listener, app).with_graceful_shutdown(stopped()) => served?,
+        served = axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(stopped()) => served?,
         // A response still streaming (audio) after a moment is cut off.
         () = async {
             stopped().await;
