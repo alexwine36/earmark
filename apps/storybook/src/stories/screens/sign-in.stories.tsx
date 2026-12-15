@@ -91,7 +91,7 @@ export const AutoLaunchLocal: Story = {
 /** The first run: the code from the server's log, then the admin's account. */
 export const Setup: StoryObj<typeof SetupScreen> = {
   render: (args) => <SetupScreen {...args} />,
-  args: { client: mockClient(), onDone: fn() },
+  args: { client: mockClient(), onDone: fn(), onProvider: fn() },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("At least 8 characters.")).toBeVisible();
@@ -109,5 +109,26 @@ export const Setup: StoryObj<typeof SetupScreen> = {
     );
     await userEvent.click(canvas.getByRole("button", { name: "Create admin" }));
     await expect(args.onDone).toHaveBeenCalled();
+  },
+};
+
+/** In setup with a provider: its admin group's members sign in there; a refusal shows. */
+export const SetupWithProvider: StoryObj<typeof SetupScreen> = {
+  render: (args) => <SetupScreen {...args} />,
+  args: {
+    client: withProvider(true),
+    onDone: fn(),
+    onProvider: fn(),
+    error: { code: "oidc_no_account" },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "No account here matches your sign-in.",
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Sign in with Authentik" }),
+    );
+    await expect(args.onProvider).toHaveBeenCalledOnce();
   },
 };

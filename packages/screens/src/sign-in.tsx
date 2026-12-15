@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useAuth } from "./account";
-import type { DataClient } from "./client";
+import type { DataClient, OidcSignIn } from "./client";
 
 /** The provider's own words are cut here: anyone can put them in a link to this page. */
 const MAX_DETAIL = 200;
@@ -36,6 +36,8 @@ export function signInError(code: string, detail = "") {
       return "No account here matches your sign-in. Ask an admin to add you.";
     case "oidc_provider_error":
       return `The sign-in provider said: ${quoted}`;
+    case "oidc_busy":
+      return "Too many sign-ins are in progress. Try again in a minute.";
     case "disabled":
       return "This account is turned off. Ask an admin.";
     default:
@@ -49,20 +51,44 @@ export function signInError(code: string, detail = "") {
  * provider opens at once, unless `local` (the way back to the password form) or `error`
  * (it just came back from there).
  */
-export function SignInScreen({
-  client,
-  onSignedIn,
-  onProvider,
-  error,
-  local = false,
-}: {
+/** What both account screens take for the sign-in provider. */
+type Provider = {
   client: DataClient;
-  onSignedIn: () => void;
+  /** Goes to the provider (when the server has one). */
   onProvider: () => void;
   /** Why the provider's sign-in failed: the server's `?error=` and `?detail=`. */
   error?: { code: string; detail?: string };
+};
+
+/** The provider's button and the last failure's message, for `AccountForm`. */
+function provider(
+  oidc: OidcSignIn | null | undefined,
+  { onProvider, error }: Provider,
+) {
+  return {
+    error: error && signInError(error.code, error.detail),
+    after: oidc && (
+      <Button
+        variant="outline"
+        size="lg"
+        className="w-full"
+        onClick={onProvider}
+      >
+        {oidc.buttonText}
+      </Button>
+    ),
+  };
+}
+
+export function SignInScreen({
+  onSignedIn,
+  local = false,
+  ...props
+}: Provider & {
+  onSignedIn: () => void;
   local?: boolean;
 }) {
+  const { client, onProvider, error } = props;
   const oidc = useAuth(client)?.oidc;
   const launch = oidc?.autoLaunch && !local && !error;
   useEffect(() => {
@@ -74,19 +100,7 @@ export function SignInScreen({
       submit="Sign in"
       onSubmit={(f) => client.signIn(f.username, f.password)}
       onDone={onSignedIn}
-      error={error && signInError(error.code, error.detail)}
-      after={
-        oidc && (
-          <Button
-            variant="outline"
-            size="lg"
-            className="w-full"
-            onClick={onProvider}
-          >
-            {oidc.buttonText}
-          </Button>
-        )
-      }
+      {...provider(oidc, props)}
     >
       <Field name="username" label="Username" autoComplete="username" />
       <Field
@@ -99,14 +113,18 @@ export function SignInScreen({
   );
 }
 
-/** The first run: the setup code from the server's log, and the first admin's account. */
+/**
+ * The first run: the setup code from the server's log, and the first admin's account; or,
+ * with a sign-in provider, a member of its admin group signs in there.
+ */
 export function SetupScreen({
-  client,
   onDone,
-}: {
-  client: DataClient;
+  ...props
+}: Provider & {
   onDone: () => void;
 }) {
+  const { client } = props;
+  const oidc = useAuth(client)?.oidc;
   return (
     <AccountForm
       title="Set up Earmark"
@@ -114,6 +132,7 @@ export function SetupScreen({
       submit="Create admin"
       onSubmit={(f) => client.setup(f.code, f.username, f.password)}
       onDone={onDone}
+      {...provider(oidc, props)}
     >
       <Field
         name="code"

@@ -61,7 +61,10 @@ export function redirect(
   const onAccountPage = pathname === "/setup" || pathname === "/sign-in";
   if (!page) return onAccountPage ? "/" : undefined;
   if (pathname === page) return undefined;
-  return page === "/sign-in" && !onAccountPage ? signInUrl(href) : page;
+  if (page === "/setup")
+    // From the sign-in page, its search comes along: why the provider's sign-in failed.
+    return pathname === "/sign-in" ? page + href.slice(pathname.length) : page;
+  return onAccountPage ? page : signInUrl(href);
 }
 
 /**
