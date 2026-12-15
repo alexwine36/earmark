@@ -1126,6 +1126,32 @@ mod tests {
         assert_eq!(a.status, StatusCode::UNAUTHORIZED);
     }
 
+    /// The recovery command works beside a running server: an account without a local
+    /// password (OIDC only) gets one, becomes admin with `--admin`, and is signed out.
+    #[test]
+    fn reset_password_runs_beside_the_server() {
+        let path = std::env::temp_dir().join(format!("earmark-reset-{}.db", std::process::id()));
+        let server = db::open(&path).unwrap();
+        let bob = db::test_user(&server, "bob");
+        db::create_session(&server, "h", bob, now(), 3600).unwrap();
+        let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let unknown = reset_password(&path, &args(&["nobody"])).unwrap_err();
+        assert!(
+            format!("{unknown:#}").contains("the users are: bob"),
+            "{unknown:#}"
+        );
+        reset_password(&path, &args(&["bob", "--admin"])).unwrap();
+        let account = db::account(&server, "BOB").unwrap().unwrap();
+        assert_eq!(account.user.role, Role::Admin);
+        assert!(account.hash.is_some());
+        assert_eq!(db::session_user(&server, "h", now(), 3600).unwrap(), None);
+        assert!(reset_password(&path, &args(&["bob", "extra"])).is_err());
+        drop(server);
+        for ext in ["", "-wal", "-shm"] {
+            std::fs::remove_file(format!("{}{ext}", path.display())).ok();
+        }
+    }
+
     /// Broken auth config stops the server at start, naming the variable.
     #[test]
     fn broken_config_is_refused_naming_the_variable() {
