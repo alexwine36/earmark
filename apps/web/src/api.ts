@@ -1,11 +1,32 @@
-import type { DataClient } from "@repo/screens/client";
+import { signInUrl } from "@repo/screens/account";
+import type { DataClient, Me } from "@repo/screens/client";
 import { webPlayer } from "@repo/screens/web-player";
+
+/** Rejects unless the server answers 2xx; a session that ran out goes to sign in first. */
+function check(res: Response) {
+  if (res.status === 401) {
+    location.assign(signInUrl(location.pathname + location.search));
+  }
+  if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  return res;
+}
 
 async function get<T>(url: string, missing?: T): Promise<T> {
   const res = await fetch(url);
   if (res.status === 404 && missing !== undefined) return missing;
-  if (!res.ok) throw new Error(`the server answered ${res.status}`);
-  return res.json();
+  return check(res).json();
+}
+
+/** Posts to the sign-in routes; a refusal rejects with the server's message for the screen. */
+async function account(url: string, body: unknown) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return res;
+  const failure = await res.json().catch(() => null);
+  throw new Error(failure?.message ?? `the server answered ${res.status}`);
 }
 
 /** Sends `body` as JSON; rejects unless the server answers 2xx, else gives the answer. */
@@ -21,14 +42,24 @@ async function send(
     body: JSON.stringify(body),
     ...init,
   });
-  if (!res.ok) throw new Error(`the server answered ${res.status}`);
-  return res;
+  return check(res);
 }
 
 const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
 
 /** The server's API, same origin (in dev, vite proxies `/api` to the server). */
 export const httpClient: DataClient = {
+  auth: () => get("/api/auth"),
+  signIn: async (username, password): Promise<Me> =>
+    (await account("/api/auth/sign-in", { username, password })).json(),
+  setup: async (code, username, password): Promise<Me> =>
+    (await account("/api/auth/setup", { code, username, password })).json(),
+  signOut: async () => {
+    await account("/api/auth/sign-out", null);
+  },
+  savePreference: async (key, value) => {
+    await send("PUT", `/api/me/preferences/${encodeURIComponent(key)}`, value);
+  },
   listBooks: () => get("/api/library"),
   health: () => get("/api/health"),
   getBook: (id) => get(book(id)),

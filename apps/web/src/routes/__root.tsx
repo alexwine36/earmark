@@ -1,12 +1,17 @@
+import { redirect, syncPreferences } from "@repo/screens/account";
 import { themeScript } from "@repo/screens/appearance";
+import type { AuthStatus } from "@repo/screens/client";
 import {
   createRootRoute,
   HeadContent,
   Outlet,
   ScriptOnce,
   Scripts,
+  useLocation,
+  useNavigate,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { httpClient } from "../api";
 import styles from "../styles.css?url";
 
 export const Route = createRootRoute({
@@ -21,9 +26,35 @@ export const Route = createRootRoute({
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
     ],
   }),
-  component: Outlet,
+  component: Gate,
   shellComponent: Shell,
 });
+
+/**
+ * Asks the server who is signed in before showing anything: in setup, the setup page;
+ * signed out, the sign-in page; otherwise on, with the user's settings.
+ */
+function Gate() {
+  const [auth, setAuth] = useState<AuthStatus | "unreachable">();
+  const { pathname, href } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    httpClient.auth().then(
+      (a) => {
+        if (a.user) syncPreferences(httpClient, a.user);
+        setAuth(a);
+      },
+      // The pages say what they can't load.
+      () => setAuth("unreachable"),
+    );
+  }, []);
+  const to =
+    auth && auth !== "unreachable" ? redirect(auth, pathname, href) : undefined;
+  useEffect(() => {
+    if (to) navigate({ href: to, replace: true });
+  }, [to, navigate]);
+  return auth && !to ? <Outlet /> : null;
+}
 
 function Shell({ children }: { children: ReactNode }) {
   return (

@@ -9,6 +9,10 @@ export const Route = createFileRoute("/settings")({
 function Settings() {
   const navigate = Route.useNavigate();
   return (
-    <SettingsScreen client={httpClient} onBack={() => navigate({ to: "/" })} />
+    <SettingsScreen
+      client={httpClient}
+      onBack={() => navigate({ to: "/" })}
+      onSignedOut={() => location.assign("/sign-in")}
+    />
   );
 }

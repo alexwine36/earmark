@@ -3,23 +3,31 @@ import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
+import { forgetPreferences } from "./account";
 import { type Appearance, useAppearance } from "./appearance";
-import type { DataClient } from "./client";
+import type { AuthStatus, DataClient } from "./client";
 
 export function SettingsScreen({
   client,
   onBack,
+  onSignedOut,
 }: {
   client: DataClient;
   onBack: () => void;
+  onSignedOut: () => void;
 }) {
   const [appearance, update] = useAppearance();
   const [version, setVersion] = useState<string>();
+  const [auth, setAuth] = useState<AuthStatus>();
   useEffect(() => {
     let live = true;
     // Without the server's version the line is left out; nothing else depends on it.
     client.health().then(
       (h) => live && setVersion(h.version),
+      () => {},
+    );
+    client.auth().then(
+      (a) => live && setAuth(a),
       () => {},
     );
     return () => {
@@ -93,6 +101,37 @@ export function SettingsScreen({
           </ToggleGroup>
         </fieldset>
       </section>
+      {auth && (
+        <section aria-labelledby="account" className="space-y-3">
+          <h2 id="account" className="text-lg font-semibold">
+            Account
+          </h2>
+          {auth.disabled ? (
+            <p className="text-muted-foreground">
+              Sign-in is off: anyone who can reach the server can use it.
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <p>
+                Signed in as{" "}
+                <span className="font-medium">{auth.user?.username}</span>
+              </p>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await client
+                    .signOut()
+                    .catch((e) => console.warn("signing out failed:", e));
+                  forgetPreferences();
+                  onSignedOut();
+                }}
+              >
+                Sign out
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
       {version && (
         <p className="text-sm text-muted-foreground">Earmark {version}</p>
       )}
