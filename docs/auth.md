@@ -23,9 +23,11 @@ There are two ways out of setup:
 | Way | How | When |
 |---|---|---|
 | **Env bootstrap** | `ADMIN_USERNAME` and `ADMIN_PASSWORD` (or `ADMIN_PASSWORD_FILE`) are set. At start, if the admin is still a placeholder, the server completes it with them and logs `created admin "<name>" from ADMIN_USERNAME`. Once an admin exists, the variables are ignored (they never reset a password). | Headless and compose installs. |
-| **Setup page** | The server logs a one-time setup code at every start while in setup: `setup: open https://earmark.example.com/setup and enter code 4F7K-9QXD`. The page asks for the code, a username and a password. | Someone at the server's log, with a browser. |
+| **Setup page** | The server logs a one-time setup code at every start while in setup: `setup: open https://earmark.example.com/setup and enter code 4F7K-9QXD`. The page asks for the code, a username and a password, and signs the new admin in. | Someone at the server's log, with a browser. |
 
 The setup code closes the race where whoever reaches a fresh server first becomes its admin. It is random, held in memory, and replaced at each start.
+
+A password has at least 8 characters, from setup and from `ADMIN_PASSWORD` (the server refuses to start, naming it); usernames are trimmed and must not be blank. Recovery makes its own password.
 
 With OIDC configured, the first admin can also be the first person to sign in through the provider *if* they are in `OIDC_ADMIN_GROUP`. That completes the placeholder the same way, without a local password. The recovery command still works for them.
 
@@ -200,7 +202,7 @@ Every setting is an environment variable. Secrets also read from `<NAME>_FILE` (
 | `AUTH_DISABLED` | `false` | `true`: no sign-in at all. Logs a warning at start and hourly. |
 | `PUBLIC_URL` | — | The URL people open, e.g. `https://earmark.example.com`. Required with OIDC (it builds the redirect URI). Also decides the cookie's `Secure` flag (on for `https`) and the expected `Origin`. Without it: `Secure` off, `Origin` must match `Host`. |
 | `ADMIN_USERNAME` | — | Env bootstrap: the first admin's username. Used only while in setup. |
-| `ADMIN_PASSWORD`, `_FILE` | — | Its password. Both or neither of these two. |
+| `ADMIN_PASSWORD`, `_FILE` | — | Its password, at least 8 characters. Both or neither of these two. |
 | `OIDC_ISSUER` | — | e.g. `https://auth.example.com/application/o/earmark/`. Setting it turns OIDC on. |
 | `OIDC_CLIENT_ID` | — | Required with `OIDC_ISSUER`. |
 | `OIDC_CLIENT_SECRET`, `_FILE` | — | Required with `OIDC_ISSUER`. |
@@ -246,8 +248,9 @@ A `middleware::from_fn_with_state` on the private router:
 1. With `AUTH_DISABLED`, user 1. Otherwise:
 2. `Authorization: Bearer ek_…` → API key (W), or the `earmark_session` cookie → session. Neither, or expired: `401 {code: "signed_out"}`.
 3. A disabled user's sessions are deleted at disable time, so there is no per-request check of that.
-4. For a cookie session, a request other than `GET`/`HEAD` must carry an `Origin` that matches `PUBLIC_URL` (or `Host`), else `403`. That, with `SameSite=Lax`, is the CSRF protection. Bearer requests skip it: a browser never adds that header by itself.
-5. The `User` (id, role) goes into the request's extensions; handlers that need it take `Extension<User>`.
+4. The `User` (id, role) goes into the request's extensions; handlers that need it take `Extension<User>`.
+
+**The Origin check** is a second layer, over all of `/api`, public routes included: a request other than `GET`/`HEAD` whose `Origin` doesn't match `PUBLIC_URL` (or, without it, `Host`) is `403`. That, with `SameSite=Lax`, is the CSRF protection, and it covers sign-in (another site mustn't sign a visitor into its own account) and sign-out. A request without `Origin` passes: browsers send it on every such request, so it isn't from one; nor is a request with `Authorization`, which a browser never adds by itself.
 
 Admin-only routes check `role` in one small extractor (`Admin`), used by the handlers that need it.
 
@@ -276,7 +279,7 @@ All are shared screens in `packages/screens` with Storybook stories, so the mobi
 
 `useStored` (`packages/screens/src/stored.ts`) stays the one seam: `useAppearance` and the reader's `useSettings` keep calling it, unchanged. Local storage stays too, as this device's copy. It is what `themeScript` reads before the first paint, and what a future offline app reads. The server's copy is the truth.
 
-- **API.** `GET /api/auth` carries the user's `preferences`, so no second request is made before the first screen. `PUT /api/me/preferences/{key}` replaces one store (`earmark:appearance` or `earmark:reader`), so a reader save and an appearance save never overwrite each other. The body is a JSON object of at most 4 KiB; anything else is `400`.
+- **API.** `GET /api/auth` carries the user's `preferences`, so no second request is made before the first screen. `PUT /api/me/preferences/{key}` replaces one store (`earmark:appearance` or `earmark:reader`; another key is `400`), so a reader save and an appearance save never overwrite each other. The body is a JSON object of at most 4 KiB; anything else is `400`.
 - **Sign-in and load.** When `auth()` answers, each store the server has is written to local storage with `save()`, which tells every reader and `watchTheme`, so the theme and the library size change at once. So a first sign-in on a new device takes the user's settings.
 - **Saving.** `save()` also sends the store with `client.savePreference(key, value)`. The root route hands `stored.ts` that function once `auth()` answers (one module-level setter, as `stored.ts` keeps its state today). A failed send logs and keeps the local copy; the next save sends it again.
 - **Before `/api/auth` answers.** This device's copy, as today: the right theme on a device used before, the system theme on a new one. The root route renders nothing else until `auth()` answers (it needs the answer to pick sign-in, setup or the app), so only the theme can change after first paint, and only on a new device.
@@ -290,8 +293,8 @@ All are shared screens in `packages/screens` with Storybook stories, so the mobi
 | `openidconnect` 4 | Discovery, PKCE, nonce, code exchange, ID token and JWKS checks, end-session URL | The maintained, complete OIDC client for Rust. Every check in the recommendations is its job; we only choose what to do with the result. Uses `reqwest` 0.12, already in the tree. |
 | `argon2` (RustCrypto) | Password hashes | argon2id with OWASP defaults, PHC strings, constant-time verify. Hashing runs in `spawn_blocking`. |
 | `sha2` (RustCrypto) | Session token and API key hashes | Random 256-bit tokens need a fast hash, not a password hash. |
+| `base64` | Session tokens, API keys, passwords from recovery (base64url) | Already in the tree. |
 | `rand` 0.9 | Session tokens, API keys, setup code, passwords from recovery | Already in the tree; `rand::rng()` is a CSPRNG. |
-| `axum-extra` (`cookie` feature) | Reading and setting the cookie | Same project as `axum`; saves parsing `Cookie` by hand. |
 | `ipnet` | `TRUSTED_PROXIES` (W) | Already in the tree. |
 
 Not used:
@@ -299,6 +302,7 @@ Not used:
 - **`tower-sessions`**: our session is one table and two queries, and there is no maintained rusqlite store. Its store trait would be an interface with one implementation.
 - **A rate limit crate** (`governor`, `tower_governor`): the limit is per username on one route, a small in-memory map.
 - **`clap`**: one recovery subcommand reads `std::env::args`.
+- **`axum-extra`**: the session cookie is found in the `Cookie` headers (every one, split on `;`) in a few lines, and set with one `format!`.
 - **JWTs for sessions**: a server-side session can be revoked; a JWT can't, short of a deny list that is a session table anyway.
 
 ## Phases
