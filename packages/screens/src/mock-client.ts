@@ -259,7 +259,7 @@ export const mockAudio = (audioMs: number[]) => (n: number) => {
   return url;
 };
 
-export const mockMe: Me = {
+const mockMe: Me = {
   id: "1",
   username: "ada",
   role: "admin",

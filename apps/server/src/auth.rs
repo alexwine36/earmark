@@ -265,22 +265,10 @@ pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> 
     let h = req.headers();
     let reads = matches!(*req.method(), Method::GET | Method::HEAD);
     let fetch_site = h.get("sec-fetch-site").map(|v| v.as_bytes());
-    let foreign = fetch_site.map_or_else(
-        || {
-            h.get(header::ORIGIN).is_some_and(|o| {
-                let o = o.to_str().unwrap_or_default();
-                match &s.auth.config.origin {
-                    Some(expected) => !o.eq_ignore_ascii_case(expected),
-                    None => {
-                        let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
-                        o.split_once("://")
-                            .is_none_or(|(_, a)| host.is_none_or(|h| !a.eq_ignore_ascii_case(h)))
-                    }
-                }
-            })
-        },
-        |site| !matches!(site, b"same-origin" | b"none"),
-    );
+    let foreign = match fetch_site {
+        Some(site) => !matches!(site, b"same-origin" | b"none"),
+        None => foreign_origin(h, s.auth.config.origin.as_deref()),
+    };
     if !reads && foreign && !h.contains_key(header::AUTHORIZATION) {
         let o = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         eprintln!(
@@ -296,6 +284,23 @@ pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> 
         );
     }
     next.run(req).await
+}
+
+/// Whether the request's `Origin` is another site's: not `expected` (`PUBLIC_URL`'s), or
+/// without that, not the `Host` it was sent to. No `Origin`: not a browser, so not foreign.
+fn foreign_origin(h: &HeaderMap, expected: Option<&str>) -> bool {
+    let Some(origin) = h.get(header::ORIGIN) else {
+        return false;
+    };
+    let origin = origin.to_str().unwrap_or_default();
+    if let Some(expected) = expected {
+        return !origin.eq_ignore_ascii_case(expected);
+    }
+    let host = h.get(header::HOST).and_then(|v| v.to_str().ok());
+    match (origin.split_once("://"), host) {
+        (Some((_, authority)), Some(host)) => !authority.eq_ignore_ascii_case(host),
+        _ => true,
+    }
 }
 
 /// For handlers only an admin may use: they change the library every reader shares.
@@ -338,22 +343,26 @@ fn verify(password: &str, stored: Option<&str>) -> bool {
     }) && found
 }
 
-/// Hashing is slow on purpose: off the async threads.
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, Response> {
+/// Hashing is slow on purpose: off the async threads, and one per core at most, so a burst
+/// of sign-ins (each a new username, past the rate limit) can't take every core and argon2's
+/// memory many times over.
+async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+    static CORES: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| {
+        tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, usize::from))
+    });
+    let _permit = CORES.acquire().await.map_err(server_error)?;
     tokio::task::spawn_blocking(f).await.map_err(server_error)
 }
 
-/// Signs `user` in: a new session, its cookie, and the user as `GET /api/auth` shows them.
-fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
-    let mut bytes = [0u8; 32];
-    rand::rng().fill(&mut bytes);
-    let token = URL_SAFE_NO_PAD.encode(bytes);
-    let max_age = s.auth.config.max_age();
-    let conn = s.db();
-    db::create_session(&conn, &token_hash(&token), user, now(), max_age).map_err(server_error)?;
-    let me = db::me(&conn, user).map_err(server_error)?;
+/// `n` random bytes as base64url: session tokens, recovery passwords.
+fn random(n: usize) -> String {
+    let mut bytes = vec![0u8; n];
+    rand::rng().fill(&mut bytes[..]);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// The session cookie, set to `token` for `max_age` seconds (0 clears it).
+fn cookie(s: &Shared, token: &str, max_age: u64) -> Result<HeaderValue, Response> {
     let secure = s
         .auth
         .config
@@ -364,7 +373,17 @@ fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
         "{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{}",
         if secure { "; Secure" } else { "" }
     );
-    let cookie = HeaderValue::from_str(&cookie).map_err(server_error)?;
+    HeaderValue::from_str(&cookie).map_err(server_error)
+}
+
+/// Signs `user` in: a new session, its cookie, and the user as `GET /api/auth` shows them.
+fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
+    let token = random(32);
+    let max_age = s.auth.config.max_age();
+    let conn = s.db();
+    db::create_session(&conn, &token_hash(&token), user, now(), max_age).map_err(server_error)?;
+    let me = db::me(&conn, user).map_err(server_error)?;
+    let cookie = cookie(s, &token, max_age)?;
     Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
 }
 
@@ -384,7 +403,7 @@ pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<R
     }
     let account = db::account(&s.db(), &name).map_err(server_error)?;
     let stored = account.as_ref().and_then(|a| a.hash.clone());
-    let ok = blocking(move || verify(&b.password, stored.as_deref())).await?;
+    let ok = hashing(move || verify(&b.password, stored.as_deref())).await?;
     let why = match &account {
         None => "no such user",
         Some(a) if a.hash.is_none() => "the account has no password",
@@ -443,10 +462,10 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
         return Err(failure(
             StatusCode::BAD_REQUEST,
             "password",
-            "Use at least 8 characters for the password.",
+            &format!("Use at least {MIN_PASSWORD} characters for the password."),
         ));
     }
-    let hashed = blocking(move || hash(&b.password)).await?;
+    let hashed = hashing(move || hash(&b.password)).await?;
     if !db::complete_admin(&s.db(), &name, &hashed).map_err(server_error)? {
         return Err(set_up());
     }
@@ -459,8 +478,7 @@ pub async fn sign_out(State(s): State<Shared>, headers: HeaderMap) -> Result<Res
     if let Some(token) = token(&headers) {
         db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?;
     }
-    let clear = format!("{COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
-    let clear = HeaderValue::from_str(&clear).map_err(server_error)?;
+    let clear = cookie(&s, "", 0)?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
 }
 
@@ -535,9 +553,7 @@ pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
         bail!("usage: earmark-server reset-password <username> [--admin]");
     };
     let mut conn = db::connect(path)?;
-    let mut bytes = [0u8; 15];
-    rand::rng().fill(&mut bytes);
-    let password = URL_SAFE_NO_PAD.encode(bytes);
+    let password = random(15);
     if !db::reset_password(&mut conn, name, &hash(&password), !admin.is_empty())? {
         let names = db::usernames(&conn)?;
         bail!(
@@ -598,13 +614,7 @@ mod tests {
     }
 
     /// A request from the web app (`Host` and `Origin` match), with `cookie`.
-    async fn call(
-        app: &Router,
-        method: &str,
-        uri: &str,
-        cookie: Option<&str>,
-        body: Option<Value>,
-    ) -> Answer {
+    fn request(method: &str, uri: &str, cookie: Option<&str>, body: Option<String>) -> Request {
         let mut req = Request::builder()
             .method(method)
             .uri(uri)
@@ -614,8 +624,23 @@ mod tests {
         if let Some(c) = cookie {
             req = req.header(header::COOKIE, c);
         }
-        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
-        send(app, req.body(body).unwrap()).await
+        req.body(body.map_or_else(Body::empty, Body::from)).unwrap()
+    }
+
+    async fn call(
+        app: &Router,
+        method: &str,
+        uri: &str,
+        cookie: Option<&str>,
+        body: Option<Value>,
+    ) -> Answer {
+        let body = body.map(|b| b.to_string());
+        send(app, request(method, uri, cookie, body)).await
+    }
+
+    /// The status of a body-less request with `cookie`.
+    async fn status(app: &Router, method: &str, uri: &str, cookie: &str) -> StatusCode {
+        call(app, method, uri, Some(cookie), None).await.status
     }
 
     async fn send(app: &Router, req: Request) -> Answer {
@@ -789,9 +814,7 @@ mod tests {
         let (s, app) = server(on());
         let first = set_up(&s, &app).await;
         assert_eq!(
-            call(&app, "GET", "/api/library", Some(&first), None)
-                .await
-                .status,
+            status(&app, "GET", "/api/library", &first).await,
             StatusCode::OK
         );
 
@@ -821,31 +844,23 @@ mod tests {
                 .contains("Max-Age=0")
         );
         assert_eq!(
-            call(&app, "GET", "/api/library", Some(&first), None)
-                .await
-                .status,
+            status(&app, "GET", "/api/library", &first).await,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            call(&app, "GET", "/api/library", Some(&second), None)
-                .await
-                .status,
+            status(&app, "GET", "/api/library", &second).await,
             StatusCode::OK
         );
 
         // Another cookie beside it, as a browser may send.
         let both = format!("theme=dark; {second}");
         assert_eq!(
-            call(&app, "GET", "/api/library", Some(&both), None)
-                .await
-                .status,
+            status(&app, "GET", "/api/library", &both).await,
             StatusCode::OK
         );
         assert!(db::reset_password(&mut s.db(), "ada", &hash("new password"), false).unwrap());
         assert_eq!(
-            call(&app, "GET", "/api/library", Some(&second), None)
-                .await
-                .status,
+            status(&app, "GET", "/api/library", &second).await,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
@@ -895,16 +910,13 @@ mod tests {
         let (s, app) = server(on());
         let cookie = set_up(&s, &app).await;
         let from = |origin: Option<&str>, method: &str, uri: &str, body: Value| {
-            let mut req = Request::builder()
-                .method(method)
-                .uri(uri)
-                .header(header::HOST, "earmark.test")
-                .header(header::COOKIE, &cookie)
-                .header(header::CONTENT_TYPE, "application/json");
+            let mut req = request(method, uri, Some(&cookie), Some(body.to_string()));
+            req.headers_mut().remove(header::ORIGIN);
             if let Some(o) = origin {
-                req = req.header(header::ORIGIN, o);
+                req.headers_mut()
+                    .insert(header::ORIGIN, HeaderValue::from_str(o).unwrap());
             }
-            req.body(Body::from(body.to_string())).unwrap()
+            req
         };
         let position = json!({ "blockId": "", "ms": 0, "mode": "read", "updatedAt": 1 });
         let sign_in = json!({ "username": "ada", "password": "correct horse" });
@@ -1070,11 +1082,8 @@ mod tests {
 
         // One store doesn't touch the other, or another reader's.
         let put = |who: &String, key: &str, body: &str| {
-            let req = Request::put(format!("/api/me/preferences/{key}"))
-                .header(header::COOKIE, who)
-                .body(Body::from(body.to_owned()))
-                .unwrap();
-            send(&app, req)
+            let uri = format!("/api/me/preferences/{key}");
+            send(&app, request("PUT", &uri, Some(who), Some(body.to_owned())))
         };
         let reader = r#"{"textSize":3}"#;
         assert_eq!(
@@ -1116,15 +1125,11 @@ mod tests {
 
         // Changing the library is an admin's.
         assert_eq!(
-            call(&app, "POST", "/api/library/scan", Some(&bob), None)
-                .await
-                .status,
+            status(&app, "POST", "/api/library/scan", &bob).await,
             StatusCode::FORBIDDEN
         );
         assert_eq!(
-            call(&app, "POST", "/api/library/scan", Some(&ada), None)
-                .await
-                .status,
+            status(&app, "POST", "/api/library/scan", &ada).await,
             StatusCode::ACCEPTED
         );
     }

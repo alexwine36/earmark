@@ -10,6 +10,9 @@ const STORES = [APPEARANCE_KEY, SETTINGS_KEY];
 /** Whose copy of the stores this device holds: a user id. */
 const OWNER_KEY = "earmark:user";
 
+/** How long a change waits before it is sent. */
+export const SEND_DELAY_MS = 500;
+
 /** The sign-in page, coming back to `next` (a path) after. */
 export const signInUrl = (next: string) =>
   next === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(next)}`;
@@ -51,6 +54,16 @@ export function syncPreferences(client: DataClient, me: Me) {
       .savePreference(key, value)
       .catch((e) => console.warn(`saving ${key} on the server failed:`, e));
   };
+  // A change's send waits a moment for the next one: one request per burst (Aa's size
+  // steps), and none overtaking a later one.
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  const later = (key: string, value: unknown) => {
+    clearTimeout(pending.get(key));
+    pending.set(
+      key,
+      setTimeout(() => send(key, value), SEND_DELAY_MS),
+    );
+  };
   for (const key of STORES) {
     const theirs = me.preferences[key];
     const local = stored(
@@ -69,7 +82,7 @@ export function syncPreferences(client: DataClient, me: Me) {
   // Its value is under the new key now, or dropped.
   save(OLD_SETTINGS_KEY, null);
   save(OWNER_KEY, me.id);
-  sendTo(send);
+  sendTo(later);
 }
 
 /** After sign-out: this device keeps nobody's settings. */

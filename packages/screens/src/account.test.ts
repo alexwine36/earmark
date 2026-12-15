@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import {
   forgetPreferences,
   redirect,
+  SEND_DELAY_MS,
   safeNext,
   syncPreferences,
 } from "./account";
@@ -96,14 +97,19 @@ test("another user's copy on this device is dropped, not sent", () => {
   expect(store.has(APPEARANCE_KEY)).toBe(false);
 });
 
-test("a change is sent once signed in, and not after sign-out", () => {
+test("a change is sent once signed in, and not after sign-out", async () => {
   change(APPEARANCE_KEY, { theme: "dark" });
   expect(sent).toEqual([]);
   syncPreferences(client, me("1", { [APPEARANCE_KEY]: {} }));
+  // A burst of changes is one send, of the last.
+  change(APPEARANCE_KEY, { theme: "dark" });
   change(APPEARANCE_KEY, { theme: "light" });
+  expect(sent).toEqual([]);
+  await Bun.sleep(SEND_DELAY_MS + 50);
   expect(sent).toEqual([[APPEARANCE_KEY, { theme: "light" }]]);
   forgetPreferences();
   expect([...store.keys()]).toEqual([]);
   change(APPEARANCE_KEY, { theme: "dark" });
+  await Bun.sleep(SEND_DELAY_MS + 50);
   expect(sent).toHaveLength(1);
 });
