@@ -59,7 +59,14 @@ test("the root route sends the signed-out to sign in, and back after", () => {
 
 test("sign-in returns only to a path on this site", () => {
   expect(safeNext("/books/7?mode=listen")).toBe("/books/7?mode=listen");
-  for (const next of ["https://evil.example", "//evil.example", undefined, 7])
+  for (const next of [
+    "https://evil.example",
+    "//evil.example",
+    "/\\evil.example",
+    "/\t/evil.example",
+    undefined,
+    7,
+  ])
     expect(safeNext(next)).toBe("/");
 });
 

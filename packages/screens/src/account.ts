@@ -17,11 +17,16 @@ export const SEND_DELAY_MS = 500;
 export const signInUrl = (next: string) =>
   next === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(next)}`;
 
-/** `next` from the sign-in page's URL if it is a path on this site, else the library. */
-export const safeNext = (next: unknown) =>
-  typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
-    ? next
-    : "/";
+/**
+ * `next` from the sign-in page's URL if it is a path on this site, else the library. It is
+ * resolved as the browser would (`/\\evil.example` and `/\t/evil.example` are other sites).
+ */
+export function safeNext(next: unknown) {
+  const here = "http://earmark.invalid";
+  if (typeof next !== "string" || !next.startsWith("/")) return "/";
+  const url = new URL(next, here);
+  return url.origin === here ? url.pathname + url.search + url.hash : "/";
+}
 
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
