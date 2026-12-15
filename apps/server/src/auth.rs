@@ -334,13 +334,45 @@ fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
     ip
 }
 
+/// What a sign-in's answer did, for the audit log: who signed in, or why not. Set on the
+/// answer by `failure` (and OIDC's refusals) and by the functions that start a session.
+#[derive(Clone, Copy, Debug)]
+pub enum Outcome {
+    SignedIn(i64),
+    Refused(&'static str),
+}
+
 /// A failure the screen shows: `{code, message}` with `status`.
-fn failure(status: StatusCode, code: &str, message: &str) -> Response {
+pub fn failure(status: StatusCode, code: &'static str, message: &str) -> Response {
     let body = types::AuthFailure {
         code: code.into(),
         message: message.into(),
     };
-    (status, Json(body)).into_response()
+    let mut res = (status, Json(body)).into_response();
+    res.extensions_mut().insert(Outcome::Refused(code));
+    res
+}
+
+/// Records an event in the audit log. A failure to is logged, never the caller's failure.
+pub fn audit(s: &Shared, ip: ClientIp, who: db::Who, event: &str, detail: Option<&str>) {
+    let ip = ip.key();
+    if let Err(e) = db::audit(&s.db(), now(), ip.as_deref(), who, event, detail) {
+        eprintln!("audit log: couldn't record {event}: {e}");
+    }
+}
+
+/// Records a sign-in's answer (`how`: password, setup, oidc) in the audit log: who signed
+/// in, or, with the name typed (`typed`), why not.
+pub fn audit_sign_in(s: &Shared, ip: ClientIp, how: &str, typed: Option<&str>, res: &Response) {
+    match res.extensions().get::<Outcome>() {
+        Some(Outcome::SignedIn(id)) => audit(s, ip, db::Who::Id(*id), "sign_in", Some(how)),
+        Some(Outcome::Refused(code)) => {
+            let who = typed.map_or(db::Who::Nobody, db::Who::Name);
+            audit(s, ip, who, "sign_in_failed", Some(code));
+        }
+        // A server error: logged where it happened.
+        None => {}
+    }
 }
 
 pub fn server_error(e: impl std::fmt::Display) -> Response {
@@ -589,14 +621,20 @@ pub fn new_session(s: &Shared, user: i64, id_token: Option<&str>) -> Result<Head
 fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
     let cookie = new_session(s, user, None)?;
     let me = db::me(&s.db(), user).map_err(server_error)?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+    let mut res = ([(header::SET_COOKIE, cookie)], Json(me)).into_response();
+    res.extensions_mut().insert(Outcome::SignedIn(user));
+    Ok(res)
 }
 
-pub async fn sign_in(
-    State(s): State<Shared>,
-    ip: ClientIp,
-    Json(b): Json<SignIn>,
-) -> Result<Response, Response> {
+pub async fn sign_in(State(s): State<Shared>, ip: ClientIp, Json(b): Json<SignIn>) -> Response {
+    let typed = b.username.trim().to_owned();
+    let res = password_sign_in(&s, ip, b).await.unwrap_or_else(|e| e);
+    let typed = (typed.len() <= MAX_USERNAME).then_some(typed.as_str());
+    audit_sign_in(&s, ip, "password", typed, &res);
+    res
+}
+
+async fn password_sign_in(s: &Shared, ip: ClientIp, b: SignIn) -> Result<Response, Response> {
     // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
     let name = b.username.trim();
     let key = name.to_lowercase();
@@ -644,7 +682,7 @@ pub async fn sign_in(
     if let Some(ip) = ip.key() {
         s.auth.ip_limit.took_back(&ip);
     }
-    start_session(&s, account.user.id)
+    start_session(s, account.user.id)
 }
 
 /// `429` with when to try again.
@@ -668,7 +706,13 @@ fn too_long() -> Response {
 }
 
 /// Completes the first admin with the setup code from the log, and signs them in.
-pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Response, Response> {
+pub async fn setup(State(s): State<Shared>, ip: ClientIp, Json(b): Json<Setup>) -> Response {
+    let res = complete_setup(&s, b).await.unwrap_or_else(|e| e);
+    audit_sign_in(&s, ip, "setup", None, &res);
+    res
+}
+
+async fn complete_setup(s: &Shared, b: Setup) -> Result<Response, Response> {
     let set_up = || {
         failure(
             StatusCode::CONFLICT,
@@ -714,17 +758,26 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
         return Err(set_up());
     }
     eprintln!("created admin {name:?} from the setup page");
-    start_session(&s, FIRST_ADMIN)
+    start_session(s, FIRST_ADMIN)
 }
 
 /// Ends the session, if there is one, and clears its cookie. An OIDC session's answer says
 /// where to end the provider's session too.
-pub async fn sign_out(State(s): State<Shared>, headers: HeaderMap) -> Result<Response, Response> {
-    let id_token = match token(&headers) {
+pub async fn sign_out(
+    State(s): State<Shared>,
+    ip: ClientIp,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    let ended = match token(&headers) {
         Some(token) => db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?,
         None => None,
     };
+    let (user, id_token) = ended.unzip();
+    if let Some(user) = user {
+        audit(&s, ip, db::Who::Id(user), "sign_out", None);
+    }
     let logout_url = id_token
+        .flatten()
         .zip(s.auth.oidc.as_ref())
         .and_then(|(t, oidc)| oidc.logout_url(&t));
     let clear = cookie(&s, "", 0)?;
@@ -793,6 +846,7 @@ const MAX_KEY_NAME: usize = 100;
 /// A new API key for the caller, answered this once: only its hash is kept.
 pub async fn create_api_key(
     State(s): State<Shared>,
+    ip: ClientIp,
     axum::Extension(user): axum::Extension<User>,
     Json(b): Json<NewApiKey>,
 ) -> Result<Json<CreatedApiKey>, Response> {
@@ -824,6 +878,8 @@ pub async fn create_api_key(
         b.expires_at,
     )
     .map_err(server_error)?;
+    drop(conn);
+    audit(&s, ip, db::Who::Id(user.id), "key_created", Some(name));
     let info = ApiKey {
         id: id.to_string(),
         name: name.to_owned(),
@@ -838,11 +894,16 @@ pub async fn create_api_key(
 /// Revokes one of the caller's API keys.
 pub async fn revoke_api_key(
     State(s): State<Shared>,
+    ip: ClientIp,
     axum::Extension(user): axum::Extension<User>,
     UrlPath(id): UrlPath<i64>,
 ) -> Result<StatusCode, ApiError> {
-    match db::delete_api_key(&s.db(), user.id, id).map_err(internal)? {
-        Some(_) => Ok(StatusCode::NO_CONTENT),
+    let revoked = db::delete_api_key(&s.db(), user.id, id).map_err(internal)?;
+    match revoked {
+        Some(name) => {
+            audit(&s, ip, db::Who::Id(user.id), "key_revoked", Some(&name));
+            Ok(StatusCode::NO_CONTENT)
+        }
         None => Err((StatusCode::NOT_FOUND, "no such key".into())),
     }
 }
@@ -1050,6 +1111,7 @@ pub(crate) mod tests {
             ("GET", "/api/me/keys", "/api/me/keys"),
             ("POST", "/api/me/keys", "/api/me/keys"),
             ("DELETE", "/api/me/keys/{id}", "/api/me/keys/1"),
+            ("GET", "/api/admin/audit", "/api/admin/audit"),
             ("GET", "/api/{*rest}", "/api/nothing-here"),
         ];
         let source = include_str!("main.rs");
@@ -1461,6 +1523,78 @@ pub(crate) mod tests {
             from("203.0.113.8", "ada", "correct horse").await.status,
             StatusCode::OK
         );
+    }
+
+    /// Sign-ins (with why one failed), sign-outs and keys are in the audit log with the
+    /// client's IP: the real one through a trusted proxy, never one an untrusted peer wrote.
+    /// Only an admin reads it.
+    #[tokio::test]
+    async fn the_audit_log_records_sign_ins_with_the_client_ip() {
+        let (s, app) = server(Config {
+            trusted_proxies: vec!["172.16.0.0/12".parse().unwrap()],
+            ..on()
+        });
+        let ada = set_up(&s, &app).await;
+        let via = |peer: &str, xff: &str, username: &str, password: &str| {
+            let body = json!({ "username": username, "password": password }).to_string();
+            let mut req = request("POST", "/api/auth/sign-in", None, Some(body));
+            req.headers_mut()
+                .insert("x-forwarded-for", HeaderValue::from_str(xff).unwrap());
+            send(&app, from_ip(req, peer))
+        };
+        via("172.18.0.2", "203.0.113.9", "ADA", "wrong horse").await;
+        via("198.51.100.1", "6.6.6.6", "ada", "correct horse").await;
+        call(&app, "POST", "/api/auth/sign-out", Some(&ada), None).await;
+        let ada = sign_in(&app, "ada", "correct horse").await.cookie();
+        let key = json!({ "name": "downloader", "expiresAt": null });
+        call(&app, "POST", "/api/me/keys", Some(&ada), Some(key)).await;
+
+        let log = call(&app, "GET", "/api/admin/audit", Some(&ada), None).await;
+        let rows: Vec<_> = log.body.as_array().unwrap().iter().rev().collect();
+        let row = |r: &Value| {
+            [&r["event"], &r["username"], &r["detail"], &r["ip"]]
+                .map(|v| v.as_str().map(str::to_owned))
+        };
+        let s_ = |v: &str| Some(v.to_owned());
+        assert_eq!(
+            rows.iter().map(|r| row(r)).collect::<Vec<_>>(),
+            [
+                [s_("sign_in"), s_("Ada"), s_("setup"), None],
+                [
+                    s_("sign_in_failed"),
+                    s_("ADA"),
+                    s_("bad_credentials"),
+                    s_("203.0.113.9")
+                ],
+                [s_("sign_in"), s_("Ada"), s_("password"), s_("198.51.100.1")],
+                [s_("sign_out"), s_("Ada"), None, None],
+                [s_("sign_in"), s_("Ada"), s_("password"), None],
+                [s_("key_created"), s_("Ada"), s_("downloader"), None],
+            ]
+        );
+        assert!(rows.iter().all(|r| r["at"].as_u64().unwrap() >= now() - 60));
+
+        db::test_user(&s.db(), "bob");
+        db::reset_password(&mut s.db(), "bob", &hash("bobs password"), false).unwrap();
+        let bob = sign_in(&app, "bob", "bobs password").await.cookie();
+        let refused = call(&app, "GET", "/api/admin/audit", Some(&bob), None).await;
+        assert_eq!(refused.code(), "admin_only");
+    }
+
+    /// Rows older than 90 days go as new ones come.
+    #[test]
+    fn the_audit_log_keeps_90_days() {
+        let conn = db::open(Path::new(":memory:")).unwrap();
+        let day = 86_400;
+        db::audit(&conn, 0, None, db::Who::Nobody, "old", None).unwrap();
+        db::audit(&conn, day, None, db::Who::Nobody, "kept", None).unwrap();
+        db::audit(&conn, 91 * day, None, db::Who::Name("x"), "new", None).unwrap();
+        let events: Vec<_> = db::audit_log(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event)
+            .collect();
+        assert_eq!(events, ["new", "kept"]);
     }
 
     #[test]

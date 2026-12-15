@@ -15,8 +15,8 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    ApiKey, AudioChapter, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match,
-    MatchState, Me, Mode, Position, Role, Tint,
+    ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus,
+    Match, MatchState, Me, Mode, Position, Role, Tint,
 };
 
 /// A book's stable id.
@@ -1469,15 +1469,17 @@ pub fn session_user(
     Ok(Some((user, renewed)))
 }
 
-/// Ends a session; its ID token, if it was an OIDC sign-in's.
-pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<Option<String>> {
+/// Ends a session: its user, and its ID token if it was an OIDC sign-in's.
+pub fn delete_session(
+    conn: &Connection,
+    token_hash: &str,
+) -> rusqlite::Result<Option<(i64, Option<String>)>> {
     conn.query_row(
-        "DELETE FROM sessions WHERE token_hash = ?1 RETURNING id_token",
+        "DELETE FROM sessions WHERE token_hash = ?1 RETURNING user_id, id_token",
         [token_hash],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )
     .optional()
-    .map(Option::flatten)
 }
 
 /// The user as `GET /api/auth` shows them, with their preferences.
@@ -1717,6 +1719,60 @@ pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Opt
         )?;
     }
     Ok(user)
+}
+
+/// How long the audit log keeps a row: 90 days.
+const AUDIT_DAYS: u64 = 90;
+/// The audit log shows this many rows, newest first.
+const AUDIT_SHOWN: u32 = 500;
+
+/// Who an audit row is about: a user, by id (their name now is kept), or a name as typed.
+pub enum Who<'a> {
+    Id(i64),
+    Name(&'a str),
+    Nobody,
+}
+
+/// Adds a row to the audit log, and drops the rows past `AUDIT_DAYS`.
+pub fn audit(
+    conn: &Connection,
+    now: u64,
+    ip: Option<&str>,
+    who: Who,
+    event: &str,
+    detail: Option<&str>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM audit WHERE at < ?1",
+        [now.saturating_sub(AUDIT_DAYS * 86_400)],
+    )?;
+    let (id, name) = match who {
+        Who::Id(id) => (Some(id), None),
+        Who::Name(name) => (None, Some(name)),
+        Who::Nobody => (None, None),
+    };
+    conn.execute(
+        "INSERT INTO audit (at, ip, username, event, detail)
+         VALUES (?1, ?2, coalesce((SELECT username FROM users WHERE id = ?3), ?4), ?5, ?6)",
+        params![now, ip, id, name, event, detail],
+    )?;
+    Ok(())
+}
+
+/// The latest rows of the audit log, newest first.
+pub fn audit_log(conn: &Connection) -> rusqlite::Result<Vec<AuditEntry>> {
+    // shortcut: the newest AUDIT_SHOWN rows only; page back once someone needs older ones.
+    conn.prepare("SELECT at, ip, username, event, detail FROM audit ORDER BY id DESC LIMIT ?1")?
+        .query_map([AUDIT_SHOWN], |r| {
+            Ok(AuditEntry {
+                at: r.get(0)?,
+                ip: r.get(1)?,
+                username: r.get(2)?,
+                event: r.get(3)?,
+                detail: r.get(4)?,
+            })
+        })?
+        .collect()
 }
 
 /// A reader who isn't an admin, as an admin would add them (phase W).

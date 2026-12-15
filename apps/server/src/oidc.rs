@@ -346,13 +346,15 @@ fn safe_next(next: Option<&str>) -> String {
 
 /// Back to the sign-in page with why (`code`), logging `why` for whoever reads the log.
 /// `detail`: the provider's own words, for the screen.
-fn refuse(code: &str, detail: Option<&str>, why: &str) -> Response {
+fn refuse(code: &'static str, detail: Option<&str>, why: &str) -> Response {
     eprintln!("OIDC sign-in refused ({code}): {why}");
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("error", code)
         .extend_pairs(detail.map(|d| ("detail", d)))
         .finish();
-    Redirect::to(&format!("/sign-in?{query}")).into_response()
+    let mut res = Redirect::to(&format!("/sign-in?{query}")).into_response();
+    res.extensions_mut().insert(auth::Outcome::Refused(code));
+    res
 }
 
 #[derive(Deserialize)]
@@ -430,6 +432,7 @@ pub struct Callback {
 /// back to the sign-in page with why. The state cookie has done its job either way.
 pub async fn callback(
     State(s): State<Shared>,
+    ip: ClientIp,
     headers: HeaderMap,
     Query(q): Query<Callback>,
 ) -> Response {
@@ -437,6 +440,7 @@ pub async fn callback(
         return StatusCode::NOT_FOUND.into_response();
     };
     let mut res = finish(&s, oidc, &headers, q).await.unwrap_or_else(|e| e);
+    auth::audit_sign_in(&s, ip, "oidc", None, &res);
     match auth::set_cookie(&s, STATE_COOKIE, STATE_PATH, "", 0) {
         Ok(clear) => _ = res.headers_mut().append(header::SET_COOKIE, clear),
         Err(e) => return e,
@@ -520,7 +524,9 @@ async fn finish(
 /// one-time code for it, would be a second ending here.)
 fn signed_in(s: &Shared, user: i64, id_token: &str, next: &str) -> Result<Response, Response> {
     let cookie = auth::new_session(s, user, Some(id_token))?;
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(next)).into_response())
+    let mut res = ([(header::SET_COOKIE, cookie)], Redirect::to(next)).into_response();
+    res.extensions_mut().insert(auth::Outcome::SignedIn(user));
+    Ok(res)
 }
 
 /// The provider's answer to the code exchange, as a refusal.
@@ -1034,6 +1040,24 @@ mod tests {
         // Taken by that try: once only.
         let again = t.callback(&query, &cookie).await;
         assert_eq!(error(&again), "oidc_state");
+        // The audit log has the sign-in, and each refusal with its reason.
+        let log: Vec<_> = db::audit_log(&t.s.db())
+            .unwrap()
+            .into_iter()
+            .rev()
+            .map(|e| (e.event, e.username, e.detail.unwrap_or_default()))
+            .collect();
+        let ada = Some("ada".to_owned());
+        let refused = ("sign_in_failed".to_owned(), None, "oidc_state".to_owned());
+        assert_eq!(
+            log,
+            [
+                ("sign_in".to_owned(), ada, "oidc".to_owned()),
+                refused.clone(),
+                refused.clone(),
+                refused,
+            ]
+        );
     }
 
     /// Every failed check of the ID token is `oidc_token`, with which one in the log.

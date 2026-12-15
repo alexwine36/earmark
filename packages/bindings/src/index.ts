@@ -19,6 +19,23 @@ export type AudioChapter = {
 	startMs: number,
 };
 
+/**
+ *  One row of the audit log: a sign-in or its failure, a sign-out, an API key made or
+ *  revoked, or an admin's action.
+ */
+export type AuditEntry = {
+	/**  Unix seconds. */
+	at: number | null,
+	/**  The client's address, as `TRUSTED_PROXIES` lets the server see it. */
+	ip?: string | null,
+	/**  Who did it (or, for a failed sign-in, the name typed), at the time. */
+	username?: string | null,
+	/**  `sign_in`, `sign_in_failed`, `sign_out`, `key_created`, `user_deleted`… */
+	event: string,
+	/**  How they signed in, why it failed, or what an action was done to. */
+	detail?: string | null,
+};
+
 /**  Why sign-in or setup failed: `code` for tests and logs, `message` for the screen. */
 export type AuthFailure = {
 	code: string,

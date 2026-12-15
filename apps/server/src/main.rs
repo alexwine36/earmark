@@ -1,6 +1,7 @@
 //! Earmark server: scans the library folders, processes books with its worker,
 //! and serves both over HTTP.
 
+mod admin;
 mod auth;
 mod covers;
 mod db;
@@ -199,6 +200,7 @@ fn router(state: Shared) -> Router {
             get(auth::api_keys).post(auth::create_api_key),
         )
         .route("/api/me/keys/{id}", delete(auth::revoke_api_key))
+        .route("/api/admin/audit", get(admin::audit_log))
         // Unknown API paths stay 404 instead of falling through to the web app; signed out,
         // 401, which says nothing about which paths exist.
         .route("/api/{*rest}", any(StatusCode::NOT_FOUND))

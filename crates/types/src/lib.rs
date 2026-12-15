@@ -372,6 +372,23 @@ pub struct CreatedApiKey {
     pub info: ApiKey,
 }
 
+/// One row of the audit log: a sign-in or its failure, a sign-out, an API key made or
+/// revoked, or an admin's action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AuditEntry {
+    /// Unix seconds.
+    #[specta(type = f64)]
+    pub at: u64,
+    /// The client's address, as `TRUSTED_PROXIES` lets the server see it.
+    pub ip: Option<String>,
+    /// Who did it (or, for a failed sign-in, the name typed), at the time.
+    pub username: Option<String>,
+    /// `sign_in`, `sign_in_failed`, `sign_out`, `key_created`, `user_deleted`…
+    pub event: String,
+    /// How they signed in, why it failed, or what an action was done to.
+    pub detail: Option<String>,
+}
+
 /// The outcome of the library scan, so failures are visible outside the logs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -443,7 +460,8 @@ mod tests {
             .register::<OidcSignIn>()
             .register::<SignedOut>()
             .register::<NewApiKey>()
-            .register::<CreatedApiKey>();
+            .register::<CreatedApiKey>()
+            .register::<AuditEntry>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"
