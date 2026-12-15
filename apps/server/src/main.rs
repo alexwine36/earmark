@@ -26,7 +26,10 @@ use axum::{
 };
 use library::{Book, Item};
 use rusqlite::Connection;
-use tokio::sync::Notify;
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::Notify,
+};
 use tower_http::services::{ServeDir, ServeFile};
 use types::{Health, LibraryBook, ScanStatus};
 
@@ -95,6 +98,8 @@ struct AppState {
     items: Mutex<Option<Vec<Item>>>,
     /// Wakes the scan loop early (`POST /api/library/scan`).
     trigger: Notify,
+    /// Set once the server is shutting down: the workers take no more work.
+    stop: tokio::sync::watch::Sender<bool>,
     /// shortcut: only the last book opened is kept parsed (one user reads one book at a
     /// time); keep a few once several readers share a server.
     content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
@@ -115,6 +120,7 @@ impl AppState {
             scan: Mutex::default(),
             items: Mutex::default(),
             trigger: Notify::new(),
+            stop: tokio::sync::watch::Sender::new(false),
             content: tokio::sync::Mutex::default(),
             covers,
             covering: Mutex::default(),
@@ -134,6 +140,10 @@ impl AppState {
 
     fn items(&self) -> MutexGuard<'_, Option<Vec<Item>>> {
         self.items.lock().expect("items lock poisoned")
+    }
+
+    fn stopping(&self) -> bool {
+        *self.stop.borrow()
     }
 
     fn db(&self) -> MutexGuard<'_, Connection> {
@@ -303,7 +313,17 @@ fn main() -> Result<()> {
     {
         return Err(e).context("reading .env");
     }
-    tokio::runtime::Runtime::new()?.block_on(serve(Config::from_env()?))
+    let rt = tokio::runtime::Runtime::new()?;
+    let served = rt.block_on(serve(Config::from_env()?));
+    // Exits without waiting for a scan in progress: it writes nothing once the database
+    // is closed.
+    rt.shutdown_background();
+    served?;
+    // Skips C++ static destructors, as `exit` would run them: ggml's Metal device aborts
+    // in its own while a worker's engine is loaded (exit 134). The database is closed,
+    // and the logs are unbuffered.
+    // SAFETY: `_exit` only ends the process; nothing after it runs.
+    unsafe { libc::_exit(0) }
 }
 
 async fn serve(cfg: Config) -> Result<()> {
@@ -314,6 +334,9 @@ async fn serve(cfg: Config) -> Result<()> {
         cfg.data_dir.join("covers"),
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
+    // `docker stop` sends SIGTERM, then kills the server 10 s later.
+    let mut term = signal(SignalKind::terminate())?;
+    let mut int = signal(SignalKind::interrupt())?;
     eprintln!("listening on {}", listener.local_addr()?);
     // Without a writable model cache a model can't download: each book then stops once,
     // needing attention with the reason, and Sync again recovers it once the cache is fixed.
@@ -329,8 +352,47 @@ async fn serve(cfg: Config) -> Result<()> {
     // Engine work is blocking, so the worker runs on its own threads.
     worker::spawn(state.clone(), cfg.worker.clone());
     let app = app(state.clone(), &cfg.web_dir);
-    tokio::spawn(scan::run(state, cfg.library_dirs, cfg.scan_interval));
-    axum::serve(listener, app).await?;
+    tokio::spawn(scan::run(
+        state.clone(),
+        cfg.library_dirs,
+        cfg.scan_interval,
+    ));
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            loop {
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = int.recv() => {}
+                }
+                if state.stopping() {
+                    eprintln!("stopping now");
+                    std::process::exit(130);
+                }
+                eprintln!("shutting down (again to stop at once)");
+                state.stop.send_replace(true);
+            }
+        }
+    });
+    let stopped = || {
+        let mut stop = state.stop.subscribe();
+        async move {
+            stop.wait_for(|s| *s).await.ok();
+        }
+    };
+    tokio::select! {
+        served = axum::serve(listener, app).with_graceful_shutdown(stopped()) => served?,
+        // A response still streaming (audio) after a moment is cut off.
+        () = async {
+            stopped().await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        } => {}
+    }
+    // A chunk still running is dropped: its job is queued again, the attempt not counted,
+    // and redone at the next start. Closing checkpoints the WAL into the database file.
+    let conn = std::mem::replace(&mut *state.db(), Connection::open_in_memory()?);
+    db::release_leases(&conn, Some(now()))?;
+    conn.close().map_err(|(_, e)| e)?;
     Ok(())
 }
 
@@ -374,6 +436,97 @@ mod tests {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
     use types::LibraryStatus;
+
+    /// A chunk job is running (its model download hangs) when `signal` comes: the server
+    /// exits in seconds, and the job is queued again without using an attempt.
+    async fn stops_with_a_job_running(signal: &str) {
+        let dir = std::env::temp_dir().join(format!("earmark-stop-{}", std::process::id()));
+        let (books, data) = (dir.join("books"), dir.join("data"));
+        std::fs::create_dir_all(&books).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        // A server that takes the download's connection and never answers.
+        let hang = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        // SAFETY: nextest runs each test in its own process, and no other thread runs yet.
+        unsafe {
+            std::env::set_var("HF_HOME", dir.join("hf"));
+            std::env::set_var(
+                "HF_ENDPOINT",
+                format!("http://{}", hang.local_addr().unwrap()),
+            );
+        }
+        let db = db_path(&data).unwrap();
+        let (epub, mp3) = (books.join("a.epub"), books.join("a.mp3"));
+        {
+            let mut conn = db::open(&db).unwrap();
+            // Its files are gone, so the scan keeps the book rather than read an empty folder.
+            let book = db::test_book("a", &[epub.to_str().unwrap()], &[mp3.to_str().unwrap()]);
+            db::replace_library(&mut conn, &[book]).unwrap();
+            let c = db::claim_book(&conn, now(), 600).unwrap().unwrap();
+            let spec = pipeline::BookSpec {
+                engine: "whisper-cpp".into(),
+                model: "tiny.en".into(),
+                language: "en".into(),
+                epub: epub.display().to_string(),
+                audio: vec![pipeline::AudioFile {
+                    path: mp3.display().to_string(),
+                    ms: 60_000,
+                }],
+            };
+            db::save_plan(&mut conn, &c, &spec, &[0], 10_000).unwrap();
+        }
+        let server = tokio::spawn(serve(Config {
+            library_dirs: vec![books],
+            data_dir: data,
+            scan_interval: Duration::from_secs(300),
+            port: 0,
+            web_dir: dir.join("web"),
+            worker: worker::Config {
+                engine: "whisper-cpp".into(),
+                model: "tiny.en".into(),
+                workers: 1,
+            },
+        }));
+        let job = Connection::open(&db).unwrap();
+        let state = || -> (String, i64) {
+            job.query_row("SELECT state, attempts FROM jobs", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap()
+        };
+        let leasing = std::time::Instant::now();
+        while state().0 != "leased" {
+            assert!(leasing.elapsed() < Duration::from_secs(10), "never leased");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let stopping = std::time::Instant::now();
+        let kill = std::process::Command::new("kill")
+            .args([signal, &std::process::id().to_string()])
+            .status()
+            .unwrap();
+        assert!(kill.success());
+        tokio::time::timeout(Duration::from_secs(10), server)
+            .await
+            .expect("still running 10 s after the signal")
+            .unwrap()
+            .unwrap();
+        assert!(
+            stopping.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            stopping.elapsed()
+        );
+        assert_eq!(state(), ("queued".into(), 0));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sigterm_with_a_job_running() {
+        stops_with_a_job_running("-TERM").await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sigint_with_a_job_running() {
+        stops_with_a_job_running("-INT").await;
+    }
 
     #[test]
     fn renames_the_old_database_with_its_wal_files() {

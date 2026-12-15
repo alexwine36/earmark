@@ -54,6 +54,37 @@ pub struct Policy {
     /// Max chunks per book, first pass and refinement together.
     pub budget: usize,
     pub max_per_round: usize,
+    /// Rounds in a row that may find no new anchor before refinement stops. More than one:
+    /// a round samples one midpoint per distrusted stretch, and on a hard book a whole
+    /// round can miss where bisecting further would hit narration.
+    pub patience: u32,
+}
+
+/// How refinement is going: how many rounds in a row found no new anchor, and the anchors
+/// to compare the next round with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// The last round's; `None` when there's nothing to compare with: before the first
+    /// round, or when a round transcribed nothing (its chunks all failed, say while a share
+    /// was down), which doesn't count as finding nothing.
+    pub anchors: Option<usize>,
+    pub stalled: u32,
+}
+
+impl Progress {
+    /// After a round that left `anchors` anchors.
+    #[must_use]
+    pub fn after(self, anchors: usize) -> Self {
+        let stalled = match self.anchors {
+            Some(n) if anchors <= n => self.stalled + 1,
+            Some(_) => 0,
+            None => self.stalled,
+        };
+        Self {
+            anchors: Some(anchors),
+            stalled,
+        }
+    }
 }
 
 impl Default for Policy {
@@ -63,6 +94,7 @@ impl Default for Policy {
             chunk_ms: 10_000,
             budget: 1000,
             max_per_round: 32,
+            patience: 3,
         }
     }
 }
@@ -76,9 +108,18 @@ impl Policy {
     }
 
     /// Where to sample next; empty when the book is done. `sampled` holds every attempt
-    /// so far, silent or not.
+    /// so far, silent or not; `progress` how refinement has gone, this round included.
     #[must_use]
-    pub fn refine(&self, res: &Resolution, sampled: &[u64], total_ms: u64) -> Vec<u64> {
+    pub fn refine(
+        &self,
+        res: &Resolution,
+        sampled: &[u64],
+        total_ms: u64,
+        progress: Progress,
+    ) -> Vec<u64> {
+        if progress.stalled >= self.patience {
+            return Vec::new();
+        }
         let left = self.budget.saturating_sub(sampled.len());
         let min_spacing = (self.chunk_ms * 3).max(30_000);
         res.needs_samples(sampled, total_ms, min_spacing)
@@ -380,10 +421,17 @@ mod tests {
         assert_eq!(spread(50, 60, 1), vec![55]);
     }
 
-    /// The server's loop: sample, resolve, refine until `refine` comes back empty.
-    fn run(policy: &Policy, total_ms: u64, matches: impl Fn(u64) -> Option<u32>) -> (usize, usize) {
+    /// The server's loop: sample, resolve, refine until `refine` comes back empty. Returns
+    /// the rounds, the chunks sampled and the blocks resolved.
+    fn run(
+        policy: &Policy,
+        total_ms: u64,
+        matches: impl Fn(u64) -> Option<u32>,
+    ) -> (usize, usize, usize) {
         let starts: Vec<u32> = (0..=100).map(|b| b * 1000).collect();
-        let (mut sampled, mut samples, mut rounds) = (Vec::new(), Vec::new(), 0);
+        let (mut sampled, mut samples, mut rounds, mut progress) =
+            (Vec::new(), Vec::new(), 0, Progress::default());
+        let mut resolved = 0;
         let mut next = policy.first_pass(total_ms);
         while !next.is_empty() {
             for at in next {
@@ -395,11 +443,17 @@ mod tests {
                 });
             }
             let res = resolve(&samples, &starts, &Params::default());
-            next = policy.refine(&res, &sampled, total_ms);
+            progress = progress.after(res.anchors.len());
+            next = policy.refine(&res, &sampled, total_ms, progress);
+            resolved = res
+                .states
+                .iter()
+                .filter(|&&s| s != State::Unresolved)
+                .count();
             rounds += 1;
             assert!(rounds < 1000, "refinement never ends");
         }
-        (rounds, sampled.len())
+        (rounds, sampled.len(), resolved)
     }
 
     #[test]
@@ -407,7 +461,7 @@ mod tests {
         let p = Policy::default();
         let hour = 3_600_000;
         // Audio that never matches the book: stops on spacing, within budget.
-        let (rounds, n) = run(&p, hour, |_| None);
+        let (rounds, n, _) = run(&p, hour, |_| None);
         assert!(n <= p.budget && rounds > 1, "{rounds} rounds, {n} chunks");
         // A tight budget caps it.
         let tight = Policy {
@@ -416,7 +470,48 @@ mod tests {
         };
         assert!(run(&tight, 10 * hour, |_| None).1 <= 40);
         // A book that matches everywhere (25 chars/s) only refines its two ends.
-        let (rounds, _) = run(&p, hour, |t| Some((t / 40) as u32));
+        let (rounds, ..) = run(&p, hour, |t| Some((t / 40) as u32));
         assert!(rounds <= 4, "{rounds}");
+        // Ten silent minutes mid-book: refinement stops a few rounds after they stop adding
+        // anchors, not after dozens bisecting the silence.
+        let silent = 20 * 60_000..30 * 60_000;
+        let (rounds, ..) = run(&p, hour, |t| {
+            (!silent.contains(&t)).then_some((t / 40) as u32)
+        });
+        assert!(rounds <= 6, "{rounds}");
+    }
+
+    #[test]
+    fn a_round_whose_chunks_all_failed_is_not_a_round_without_progress() {
+        let first = Progress::default().after(5);
+        assert_eq!(first.stalled, 0);
+        let stalled = first.after(5);
+        assert_eq!(stalled.stalled, 1);
+        let all_failed = Progress {
+            anchors: None,
+            ..stalled
+        };
+        assert_eq!(all_failed.after(5).stalled, 1);
+        assert_eq!(stalled.after(6).stalled, 0, "a new anchor");
+    }
+
+    #[test]
+    fn stopping_early_costs_a_hard_book_no_sync() {
+        let p = Policy::default();
+        let endless = Policy {
+            patience: u32::MAX,
+            ..p.clone()
+        };
+        for miss_pct in [50, 60, 70] {
+            // A hard book: this share of chunks, spread pseudo-randomly, match nothing.
+            let matches = |t: u64| {
+                let miss = (t / 1000).wrapping_mul(2_654_435_761) % 100 < miss_pct;
+                (!miss).then_some((t / 40) as u32)
+            };
+            let (.., resolved) = run(&p, 3_600_000, matches);
+            let (.., without_rule) = run(&endless, 3_600_000, matches);
+            eprintln!("{miss_pct}% missed: {resolved} with the rule, {without_rule} without");
+            assert!(resolved >= without_rule, "{miss_pct}% missed");
+        }
     }
 }

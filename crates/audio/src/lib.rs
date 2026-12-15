@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -207,6 +208,9 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// Runs `cmd` to the end, or kills it after `limit`; its output.
 fn output(cmd: &mut Command, limit: Duration) -> Result<Output> {
     let mut child = cmd
+        // Its own process group: a terminal's Ctrl-C reaches the whole group, and a child
+        // killed by it would count against its chunk while the server shuts down.
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

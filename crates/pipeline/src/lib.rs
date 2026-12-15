@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use audio::Timeline;
 use engine::Engine;
 use index::{Hit, Index};
-use resolver::{Params, Policy, Resolution, Sample};
+use resolver::{Params, Policy, Progress, Resolution, Sample};
 use serde::{Deserialize, Serialize};
 use text::Book;
 use types::{BlockKind, BlockMap, ContentBlock};
@@ -287,10 +287,13 @@ pub struct Round {
     pub resolution: Resolution,
     pub map: BlockMap,
     pub outcome: Outcome,
+    /// How refinement has gone, this round included.
+    pub progress: Progress,
 }
 
 /// Resolves everything sampled so far and decides what comes next. `sampled` holds
-/// every attempt, silent or failed included; `samples` the chunks that were transcribed.
+/// every attempt, silent or failed included; `samples` the chunks that were transcribed;
+/// `progress` how refinement went before this round.
 #[must_use]
 pub fn round(
     book: &CachedBook,
@@ -299,12 +302,14 @@ pub fn round(
     samples: &[Sample],
     sampled: &[u64],
     total_ms: u64,
+    progress: Progress,
 ) -> Round {
     let resolution = resolver::resolve(samples, book.index.block_starts(), params);
     let map = resolution.block_map(book.book.blocks.iter().map(|b| b.id.to_string()), |o| {
         book.index.block_at(o)
     });
-    let next = policy.refine(&resolution, sampled, total_ms);
+    let progress = progress.after(resolution.anchors.len());
+    let next = policy.refine(&resolution, sampled, total_ms, progress);
     let outcome = if !next.is_empty() {
         Outcome::More(next)
     } else if resolution.anchors.is_empty() {
@@ -316,6 +321,7 @@ pub fn round(
         resolution,
         map,
         outcome,
+        progress,
     }
 }
 

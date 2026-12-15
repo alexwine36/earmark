@@ -8,12 +8,12 @@
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
 use pipeline::{BookSpec, Outcome, Runner};
-use resolver::{Params, Policy, Sample};
+use resolver::{Params, Policy, Progress, Sample};
 use rusqlite::Connection;
 
 use crate::{
@@ -30,7 +30,7 @@ const IDLE: Duration = Duration::from_secs(2);
 pub struct Config {
     pub engine: String,
     pub model: String,
-    /// Worker threads, which is also how many books are processed at once.
+    /// Worker threads.
     pub workers: u32,
 }
 
@@ -46,11 +46,15 @@ pub fn spawn(state: Arc<AppState>, cfg: Config) {
                 policy: Policy::default(),
                 runner: Runner::default(),
             };
-            loop {
+            while !w.state.stopping() {
                 let busy = match catch_unwind(AssertUnwindSafe(|| w.step())) {
                     Ok(Ok(busy)) => busy,
+                    // Once stopping, the database may be closed already: the error means
+                    // nothing, and the lease was handed back.
                     Ok(Err(e)) => {
-                        eprintln!("worker: {e:#}");
+                        if !w.state.stopping() {
+                            eprintln!("worker: {e:#}");
+                        }
                         false
                     }
                     // A panic (say, in an engine) drops the engine and book caches; the
@@ -82,14 +86,14 @@ impl Worker {
 
     /// Does one piece of work; false when there's none, or the worker should idle first.
     fn step(&mut self) -> Result<bool> {
-        let claim = db::claim_book(&self.db(), now(), LEASE_SECS, self.cfg.workers)?;
+        let claim = db::claim_book(&self.db(), now(), LEASE_SECS)?;
         if let Some(c) = claim {
             let done = match &c.work {
                 Work::Plan {
                     ebook_files,
                     audiobook_files,
                 } => self.plan(&c, ebook_files, audiobook_files),
-                Work::Resolve(spec) => self.resolve(&c, spec),
+                Work::Resolve { spec, progress } => self.resolve(&c, spec, *progress),
             };
             if let Err(e) = done {
                 eprintln!("{:?} ({}): {e:#}", c.title, c.id);
@@ -100,6 +104,8 @@ impl Worker {
         let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
             return Ok(false);
         };
+        // Timed for the logs: where the time between two books goes.
+        let preparing = Instant::now();
         if let Err(e) = self.runner.prepare(&lease.job.book) {
             eprintln!(
                 "{:?} ({}), attempt {}: {e:#}",
@@ -108,6 +114,14 @@ impl Worker {
             db::setup_failed(&mut self.db(), &lease, &format!("{e:#}"))?;
             // Idle before trying again, so a passing blip (DNS, a share) can clear.
             return Ok(false);
+        }
+        if preparing.elapsed() >= Duration::from_secs(1) {
+            eprintln!(
+                "{:?} ({}): loading the engine and the EPUB took {:.1} s",
+                lease.title,
+                lease.book_id,
+                preparing.elapsed().as_secs_f32()
+            );
         }
         let outcome = self.runner.run(&lease.job).map_err(|e| format!("{e:#}"));
         if let Err(e) = &outcome {
@@ -128,20 +142,28 @@ impl Worker {
         ebook_files: &[String],
         audiobook_files: &[String],
     ) -> Result<()> {
+        eprintln!("{:?} ({}): planning", c.title, c.id);
+        let planning = Instant::now();
         let epub = ebook_files
             .iter()
             .find(|p| p.to_lowercase().ends_with(".epub"))
             .with_context(|| format!("no EPUB among the ebook files {ebook_files:?}"))?;
         let spec = BookSpec::read(&self.cfg.engine, &self.cfg.model, epub, audiobook_files)?;
         let at = self.policy.first_pass(spec.timeline().total_ms());
-        eprintln!("{:?} ({}): first pass, {} chunks", c.title, c.id, at.len());
+        eprintln!(
+            "{:?} ({}): first pass, {} chunks; probing the audio and reading the EPUB took {:.1} s",
+            c.title,
+            c.id,
+            at.len(),
+            planning.elapsed().as_secs_f32()
+        );
         db::save_plan(&mut self.db(), c, &spec, &at, self.policy.chunk_ms)?;
         Ok(())
     }
 
     /// A round is over: resolve everything sampled so far, store the map, and queue the
     /// next round while the policy asks for one.
-    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec) -> Result<()> {
+    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec, progress: Progress) -> Result<()> {
         let jobs = db::round_inputs(&self.db(), c.id)?;
         let sampled: Vec<u64> = jobs.iter().map(|(at, _)| *at).collect();
         let samples: Vec<Sample> = jobs
@@ -156,6 +178,7 @@ impl Worker {
             &samples,
             &sampled,
             spec.timeline().total_ms(),
+            progress,
         );
         let next = match &round.outcome {
             Outcome::More(at) => format!("{} more chunks", at.len()),
@@ -172,6 +195,7 @@ impl Worker {
             &mut self.db(),
             c,
             &round.map,
+            round.progress.stalled,
             &round.outcome,
             self.policy.chunk_ms,
         )?;
@@ -204,9 +228,7 @@ mod tests {
         }
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
-        let c = db::claim_book(&conn, now(), LEASE_SECS, 1)
-            .unwrap()
-            .unwrap();
+        let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
         let spec = BookSpec {
             engine: "whisper-cpp".into(),
             model: "tiny.en".into(),
