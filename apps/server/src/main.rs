@@ -260,7 +260,9 @@ pub fn tagged(
 }
 
 async fn library(State(s): State<Shared>) -> Result<Json<Vec<LibraryBook>>, ApiError> {
-    db::library(&s.db()).map(Json).map_err(internal)
+    db::library(&s.db(), db::FIRST_ADMIN)
+        .map(Json)
+        .map_err(internal)
 }
 
 /// A book's status, processing progress and audio durations.
@@ -273,7 +275,7 @@ async fn book(
         Ok(files) if !files.is_empty() => reader::audio_chapters(&s, id, files).await.map(drop),
         other => other.map(drop),
     };
-    let detail = db::book(&s.db(), id)
+    let detail = db::book(&s.db(), db::FIRST_ADMIN, id)
         .map_err(internal)?
         .ok_or_else(not_found)?;
     if let Err((code, e)) = probed
@@ -919,7 +921,7 @@ mod tests {
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 4);
         let library = || -> Vec<(String, String)> {
-            let mut l: Vec<_> = db::library(&state.db())
+            let mut l: Vec<_> = db::library(&state.db(), db::FIRST_ADMIN)
                 .unwrap()
                 .into_iter()
                 .map(|b| (b.title, b.id))
@@ -935,7 +937,7 @@ mod tests {
             updated_at: 1,
             place: None,
         };
-        assert!(db::save_position(&state.db(), b, &at, None).unwrap());
+        assert!(db::save_position(&state.db(), db::FIRST_ADMIN, b, &at, None).unwrap());
         let before = library();
 
         // Unreadable, and listed but not searchable (its files can't be read).
@@ -952,7 +954,10 @@ mod tests {
         let after = library();
         assert!(before.iter().all(|b| after.contains(b)), "{after:?}");
         assert_eq!(after[2].0, "C");
-        assert_eq!(db::position(&state.db(), b).unwrap(), Some(Some(at)));
+        assert_eq!(
+            db::position(&state.db(), db::FIRST_ADMIN, b).unwrap(),
+            Some(Some(at))
+        );
         // After a restart nothing says what was there, so the scan fails instead.
         *state.items() = None;
         assert!(scan::scan(&state, &roots).is_err());
@@ -987,7 +992,9 @@ mod tests {
         db::save_decisions(&mut state.db(), &[paired]).unwrap();
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
-        let id = db::library(&state.db()).unwrap()[0].id.clone();
+        let id = db::library(&state.db(), db::FIRST_ADMIN).unwrap()[0]
+            .id
+            .clone();
         let at = types::Position {
             block_id: "p1".into(),
             ms: 5,
@@ -996,9 +1003,9 @@ mod tests {
             place: None,
         };
         let book_id = id.parse().map(db::BookId).unwrap();
-        assert!(db::save_position(&state.db(), book_id, &at, None).unwrap());
+        assert!(db::save_position(&state.db(), db::FIRST_ADMIN, book_id, &at, None).unwrap());
         let shown = || {
-            let books = db::library(&state.db()).unwrap();
+            let books = db::library(&state.db(), db::FIRST_ADMIN).unwrap();
             let b = &books[0];
             let keys: Vec<String> = b.matched.sources.iter().map(|x| x.key.clone()).collect();
             (books.len(), b.id.clone(), keys, b.matched.reasons.clone())
@@ -1014,7 +1021,10 @@ mod tests {
         *state.items() = None;
         scan::scan(&state, &roots).unwrap();
         assert_eq!(shown(), (1, id, vec![s(&ebook), s(&link)], vec![]));
-        assert_eq!(db::position(&state.db(), book_id).unwrap(), Some(Some(at)));
+        assert_eq!(
+            db::position(&state.db(), db::FIRST_ADMIN, book_id).unwrap(),
+            Some(Some(at))
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -1093,7 +1103,7 @@ mod tests {
                 serde_json::from_slice::<String>(&body).unwrap()
             }
         };
-        let library = || db::library(&state.db()).unwrap();
+        let library = || db::library(&state.db(), db::FIRST_ADMIN).unwrap();
         let find = |title: &str| library().into_iter().find(|b| b.title == title).unwrap();
         let franklin = "Benjamin Franklin: An American Life";
 

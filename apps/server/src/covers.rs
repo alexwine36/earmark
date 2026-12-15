@@ -467,7 +467,7 @@ mod tests {
         };
         let ids = store(&books);
         let library = || -> Vec<LibraryBook> {
-            let mut l = db::library(&state.db()).unwrap();
+            let mut l = db::library(&state.db(), db::FIRST_ADMIN).unwrap();
             l.sort_by(|a, b| a.id.cmp(&b.id));
             l
         };

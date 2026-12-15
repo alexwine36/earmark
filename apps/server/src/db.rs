@@ -42,6 +42,10 @@ impl FromSql for BookId {
     }
 }
 
+/// User 1: the first admin, a placeholder without a username until setup completes it.
+/// With `AUTH_DISABLED` every request is theirs.
+pub const FIRST_ADMIN: i64 = 1;
+
 /// A book's processing state (`books.process`; NULL while a file is missing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Process {
@@ -214,6 +218,50 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE book_keys ADD COLUMN file TEXT;",
     // v11: how many rounds in a row found no new anchor (`Progress::stalled`).
     "ALTER TABLE books ADD COLUMN stalled INTEGER NOT NULL DEFAULT 0;",
+    // v12: accounts (docs/auth.md). User 1 is the first admin: a placeholder (no username)
+    // until setup or the env bootstrap completes it. Existing positions become its.
+    // `preferences` is a JSON object of the client's stores, opaque to the server.
+    "CREATE TABLE users (
+       id INTEGER PRIMARY KEY,
+       username TEXT UNIQUE COLLATE NOCASE,
+       email TEXT,
+       -- argon2id PHC string; NULL: no local password.
+       password_hash TEXT,
+       role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+       disabled INTEGER NOT NULL DEFAULT 0,
+       oidc_issuer TEXT,
+       oidc_subject TEXT,
+       created_at INTEGER NOT NULL,
+       last_login_at INTEGER,
+       preferences TEXT NOT NULL DEFAULT '{}',
+       UNIQUE (oidc_issuer, oidc_subject)
+     );
+     INSERT INTO users (id, role, created_at) VALUES (1, 'admin', unixepoch());
+     CREATE TABLE sessions (
+       -- SHA-256 of the cookie's token.
+       token_hash TEXT PRIMARY KEY,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       created_at INTEGER NOT NULL,
+       -- Sliding expiry: SESSION_DAYS after this.
+       seen_at INTEGER NOT NULL,
+       id_token TEXT
+     );
+     CREATE INDEX sessions_by_user ON sessions (user_id);
+     CREATE TABLE positions_v12 (
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+       block_id TEXT NOT NULL,
+       ms INTEGER NOT NULL,
+       mode TEXT NOT NULL CHECK (mode IN ('read', 'listen')),
+       updated_at INTEGER NOT NULL,
+       text_pct INTEGER,
+       place TEXT,
+       PRIMARY KEY (user_id, book_id)
+     );
+     INSERT INTO positions_v12 SELECT 1, book_id, block_id, ms, mode, updated_at, text_pct, place
+       FROM positions;
+     DROP TABLE positions;
+     ALTER TABLE positions_v12 RENAME TO positions;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -318,13 +366,14 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         .collect::<Result<_, _>>()?;
     for id in existing.iter().filter(|id| !claimed.contains(id)) {
         if let Some((_, into)) = merged.iter().find(|(from, _)| from == id) {
-            // Its position moves to the book it became part of, unless that one's is newer.
+            // Each reader's position moves to the book it became part of, unless their
+            // position there is newer.
             tx.prepare_cached(
                 // Not its place: the chapters are the merged book's now.
-                "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct)
-                 SELECT ?2, block_id, ms, mode, updated_at, text_pct FROM positions
+                "INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at, text_pct)
+                 SELECT user_id, ?2, block_id, ms, mode, updated_at, text_pct FROM positions
                  WHERE book_id = ?1
-                 ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
+                 ON CONFLICT (user_id, book_id) DO UPDATE SET block_id = excluded.block_id,
                    ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
                    text_pct = coalesce(excluded.text_pct, positions.text_pct), place = NULL
                  WHERE excluded.updated_at > positions.updated_at",
@@ -462,7 +511,7 @@ SELECT id, title, author,
   process, sync, error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
   author_sort
-FROM books LEFT JOIN positions p ON p.book_id = books.id";
+FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
 
 /// Nullable stored JSON.
 fn json_opt<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<Option<T>> {
@@ -568,18 +617,19 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
     })
 }
 
-/// The library, books with more files first, then by title.
-pub fn library(conn: &Connection) -> rusqlite::Result<Vec<LibraryBook>> {
+/// The library as `user` sees it (their positions), books with more files first, then by
+/// title.
+pub fn library(conn: &Connection, user: i64) -> rusqlite::Result<Vec<LibraryBook>> {
     conn.prepare(&format!(
         "{BOOKS} ORDER BY e + a DESC, title COLLATE NOCASE"
     ))?
-    .query_map([], library_book)?
+    .query_map([user], library_book)?
     .collect()
 }
 
-pub fn book(conn: &Connection, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
+pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
     let Some((book, error, audio, audio_chapters)) = conn
-        .query_row(&format!("{BOOKS} WHERE id = ?1"), [id], |r| {
+        .query_row(&format!("{BOOKS} WHERE id = ?2"), params![user, id], |r| {
             Ok((
                 library_book(r)?,
                 r.get(7)?,
@@ -830,12 +880,17 @@ fn mode_at(r: &Row, i: usize) -> rusqlite::Result<Option<Mode>> {
         .transpose()
 }
 
-/// The book's position; outer `None` if there's no such book.
-pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<Position>>> {
+/// The user's position in the book; outer `None` if there's no such book.
+pub fn position(
+    conn: &Connection,
+    user: i64,
+    id: BookId,
+) -> rusqlite::Result<Option<Option<Position>>> {
     conn.query_row(
         "SELECT p.block_id, p.ms, p.mode, p.updated_at, p.place
-         FROM books b LEFT JOIN positions p ON p.book_id = b.id WHERE b.id = ?1",
-        [id],
+         FROM books b LEFT JOIN positions p ON p.book_id = b.id AND p.user_id = ?1
+         WHERE b.id = ?2",
+        params![user, id],
         |r| {
             let Some(block_id) = r.get::<_, Option<String>>(0)? else {
                 return Ok(None);
@@ -858,10 +913,11 @@ pub fn position(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option
     .optional()
 }
 
-/// Stores the position, with how far through the text it is (`text_pct`, 0–100; `None` keeps
+/// Stores the user's position, with how far through the text it is (`text_pct`, 0–100; `None` keeps
 /// the stored one), unless a newer one is stored; false if there's no such book.
 pub fn save_position(
     conn: &Connection,
+    user: i64,
     id: BookId,
     p: &Position,
     text_pct: Option<u8>,
@@ -872,14 +928,16 @@ pub fn save_position(
         .is_some();
     if exists {
         conn.execute(
-            "INSERT INTO positions (book_id, block_id, ms, mode, updated_at, text_pct, place)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT (book_id) DO UPDATE SET block_id = excluded.block_id,
+            "INSERT INTO positions
+               (user_id, book_id, block_id, ms, mode, updated_at, text_pct, place)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (user_id, book_id) DO UPDATE SET block_id = excluded.block_id,
                ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
                text_pct = coalesce(excluded.text_pct, positions.text_pct),
                place = excluded.place
              WHERE excluded.updated_at >= positions.updated_at",
             params![
+                user,
                 id,
                 p.block_id,
                 p.ms,
@@ -1268,7 +1326,7 @@ mod tests {
     use super::*;
 
     fn summary(conn: &Connection) -> Vec<(String, LibraryStatus)> {
-        library(conn)
+        library(conn, FIRST_ADMIN)
             .unwrap()
             .into_iter()
             .map(|b| (b.title, b.status))
@@ -1342,7 +1400,7 @@ mod tests {
                 ("C".into(), LibraryStatus::AudiobookOnly),
             ]
         );
-        let sorts: Vec<_> = library(&conn)
+        let sorts: Vec<_> = library(&conn, FIRST_ADMIN)
             .unwrap()
             .into_iter()
             .map(|b| b.author_sort)
@@ -1380,13 +1438,16 @@ mod tests {
         )
         .unwrap();
         replace_library(&mut conn, std::slice::from_ref(&both)).unwrap();
-        let b = library(&conn).unwrap().remove(0);
+        let b = library(&conn, FIRST_ADMIN).unwrap().remove(0);
         assert_eq!(
             (b.id, b.status, b.sync),
             (id.0.to_string(), LibraryStatus::Ready, 90)
         );
         assert_eq!(map(&conn, id).unwrap(), Some(Some("{}".into())));
-        assert_eq!(book(&conn, id).unwrap().unwrap().jobs.queued, 1);
+        assert_eq!(
+            book(&conn, FIRST_ADMIN, id).unwrap().unwrap().jobs.queued,
+            1
+        );
 
         // A second copy appears and the book needs review, but the files in use are the
         // same: it stays ready with its map, and stays so once the review is settled.
@@ -1405,7 +1466,7 @@ mod tests {
         replace_library(&mut conn, &[changed]).unwrap();
         assert_eq!(summary(&conn)[0].1, LibraryStatus::Queued);
         assert_eq!(map(&conn, id).unwrap(), Some(None));
-        assert_eq!(book(&conn, id).unwrap().unwrap().round, None);
+        assert_eq!(book(&conn, FIRST_ADMIN, id).unwrap().unwrap().round, None);
 
         // Split: the ebook (first) keeps the id; the audiobook becomes a new book.
         let (e, a) = (
@@ -1436,19 +1497,28 @@ mod tests {
             updated_at,
             place: None,
         };
-        save_position(&conn, e, &at("b1", Mode::Read, 1), None).unwrap();
+        save_position(&conn, FIRST_ADMIN, e, &at("b1", Mode::Read, 1), None).unwrap();
         // Listened to later: the audiobook's position is the one to keep, with how far
         // through the text it is.
-        save_position(&conn, a, &at("b9", Mode::Listen, 2), Some(30)).unwrap();
+        save_position(&conn, FIRST_ADMIN, a, &at("b9", Mode::Listen, 2), Some(30)).unwrap();
+        // Another reader read the ebook, then listened further: theirs moves too.
+        let other = test_user(&conn, "other");
+        save_position(&conn, other, e, &at("b2", Mode::Read, 1), Some(10)).unwrap();
+        save_position(&conn, other, a, &at("b7", Mode::Listen, 3), Some(70)).unwrap();
         replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
         let id = id_of(&conn, "/p.m4b");
-        assert_eq!(library(&conn).unwrap().len(), 1);
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap().len(), 1);
         assert_eq!(
-            position(&conn, id).unwrap(),
+            position(&conn, FIRST_ADMIN, id).unwrap(),
             Some(Some(at("b9", Mode::Listen, 2)))
         );
-        // No audio probed yet: progress is the carried text position.
-        assert_eq!(library(&conn).unwrap()[0].progress, 30);
+        assert_eq!(
+            position(&conn, other, id).unwrap(),
+            Some(Some(at("b7", Mode::Listen, 3)))
+        );
+        // No audio probed yet: progress is the carried text position, each reader's own.
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 30);
+        assert_eq!(library(&conn, other).unwrap()[0].progress, 70);
     }
 
     #[test]
@@ -1471,13 +1541,13 @@ mod tests {
         };
         // An ebook alone: progress is how far through the text, with no audio to time it. A
         // later save that doesn't know (the text wasn't parsed) keeps it.
-        save_position(&conn, id_of(&conn, "/b.epub"), &p, Some(40)).unwrap();
+        save_position(&conn, FIRST_ADMIN, id_of(&conn, "/b.epub"), &p, Some(40)).unwrap();
         let later = Position {
             updated_at: 43,
             ..p.clone()
         };
-        save_position(&conn, id_of(&conn, "/b.epub"), &later, None).unwrap();
-        let opened: Vec<_> = library(&conn)
+        save_position(&conn, FIRST_ADMIN, id_of(&conn, "/b.epub"), &later, None).unwrap();
+        let opened: Vec<_> = library(&conn, FIRST_ADMIN)
             .unwrap()
             .into_iter()
             .map(|b| (b.title, b.mode, b.opened_at, b.progress))
@@ -1546,7 +1616,7 @@ mod tests {
             let l = lease_job(conn, 0, 10).unwrap().unwrap();
             assert_eq!(l.attempts, attempt);
             setup_failed(conn, &l, "offline").unwrap();
-            let detail = book(conn, c.id).unwrap().unwrap();
+            let detail = book(conn, FIRST_ADMIN, c.id).unwrap().unwrap();
             assert_eq!(
                 (detail.book.status, detail.error),
                 (LibraryStatus::Processing, None),
@@ -1567,7 +1637,7 @@ mod tests {
         let mut conn = open(Path::new(":memory:")).unwrap();
         let l = setup_failed_twice(&mut conn);
         finish_job(&conn, l.id, Ok(None)).unwrap();
-        let detail = book(&conn, l.book_id).unwrap().unwrap();
+        let detail = book(&conn, FIRST_ADMIN, l.book_id).unwrap().unwrap();
         assert_eq!(detail.book.status, LibraryStatus::Processing);
         assert_eq!((detail.jobs.done, detail.jobs.queued), (1, 2));
     }
@@ -1581,7 +1651,7 @@ mod tests {
         finish_job(&conn, l.id, Err("Permission denied".into())).unwrap();
         assert!(lease_job(&conn, 1, 10).unwrap().is_none());
         assert!(claim_book(&conn, 1, 10).unwrap().is_none());
-        let detail = book(&conn, l.book_id).unwrap().unwrap();
+        let detail = book(&conn, FIRST_ADMIN, l.book_id).unwrap().unwrap();
         assert_eq!(detail.book.status, LibraryStatus::NeedsAttention);
         assert_eq!(
             detail.error.as_deref(),
@@ -1593,7 +1663,7 @@ mod tests {
             requeue(&mut conn, l.book_id).unwrap(),
             Requeue::Queued
         ));
-        let detail = book(&conn, l.book_id).unwrap().unwrap();
+        let detail = book(&conn, FIRST_ADMIN, l.book_id).unwrap().unwrap();
         assert_eq!(
             (detail.book.status, detail.error),
             (LibraryStatus::Queued, None)
@@ -1610,7 +1680,7 @@ mod tests {
             Requeue::Queued
         ));
         setup_failed(&mut conn, &l, "offline").unwrap();
-        let detail = book(&conn, l.book_id).unwrap().unwrap();
+        let detail = book(&conn, FIRST_ADMIN, l.book_id).unwrap().unwrap();
         assert_eq!(
             (detail.book.status, detail.error),
             (LibraryStatus::Queued, None)
@@ -1636,7 +1706,7 @@ mod tests {
         assert_eq!(lease_job(&conn, 12, 10).unwrap().unwrap().id, l.id);
         // Third attempt expires too: given up.
         assert!(lease_job(&conn, 100, 10).unwrap().is_none());
-        let detail = book(&conn, id).unwrap().unwrap();
+        let detail = book(&conn, FIRST_ADMIN, id).unwrap().unwrap();
         assert_eq!(
             (detail.jobs, detail.round, detail.error.as_deref()),
             (
@@ -1669,7 +1739,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(round_inputs(&conn, id).unwrap(), [(1000, None), (5, None)]);
-        assert_eq!(book(&conn, id).unwrap().unwrap().round, Some(1));
+        assert_eq!(
+            book(&conn, FIRST_ADMIN, id).unwrap().unwrap().round,
+            Some(1)
+        );
         // The next round's resolve knows how refinement went; its chunk was transcribed
         // (as silence).
         let l = lease_job(&conn, 101, 10).unwrap().unwrap();
@@ -1727,7 +1800,7 @@ mod tests {
             round_inputs(&conn, again.book_id).unwrap(),
             [(1000, None), (2000, None), (3000, None)]
         );
-        let detail = book(&conn, again.book_id).unwrap().unwrap();
+        let detail = book(&conn, FIRST_ADMIN, again.book_id).unwrap().unwrap();
         assert_eq!((detail.jobs.failed, detail.error), (0, None));
         drop(conn);
         remove_db(&path);
@@ -1784,6 +1857,53 @@ mod tests {
         path
     }
 
+    /// A second reader, as an admin would add them.
+    pub fn test_user(conn: &Connection, name: &str) -> i64 {
+        conn.execute(
+            "INSERT INTO users (username, role, created_at) VALUES (?1, 'user', 0)",
+            [name],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn v11_positions_become_the_first_admins() {
+        let path = temp_db("v11");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..9] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(
+                "INSERT INTO books (id, title, author, files_sig) VALUES (1, 'T', 'A', '');
+                 INSERT INTO positions VALUES (1, 'b', 5, 'read', 7, 40, NULL);
+                 PRAGMA user_version = 11;",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let p = position(&conn, FIRST_ADMIN, BookId(1))
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!((p.block_id.as_str(), p.ms, p.updated_at), ("b", 5, 7));
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 40);
+        // The placeholder admin, still without a name: the server is in setup.
+        let admin: (Option<String>, String) = conn
+            .query_row("SELECT username, role FROM users", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(admin, (None, "admin".into()));
+        // Another reader sees the book unopened.
+        let other = test_user(&conn, "other");
+        assert_eq!(position(&conn, other, BookId(1)).unwrap(), Some(None));
+        drop(conn);
+        remove_db(&path);
+    }
+
     fn remove_db(path: &Path) {
         for suffix in ["", "-wal", "-shm"] {
             std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
@@ -1820,8 +1940,8 @@ mod tests {
         assert_eq!(v, VERSION);
         assert_eq!(summary(&conn), [("U".into(), LibraryStatus::Ready)]);
         let id = BookId(1);
-        assert_eq!(position(&conn, id).unwrap(), Some(None));
-        assert_eq!(position(&conn, BookId(9)).unwrap(), None);
+        assert_eq!(position(&conn, FIRST_ADMIN, id).unwrap(), Some(None));
+        assert_eq!(position(&conn, FIRST_ADMIN, BookId(9)).unwrap(), None);
 
         let at = |ms, updated_at| Position {
             block_id: "0:/p[1]:0-5".into(),
@@ -1830,12 +1950,12 @@ mod tests {
             updated_at,
             place: None,
         };
-        assert!(save_position(&conn, id, &at(30_000, 10), None).unwrap());
-        assert!(!save_position(&conn, BookId(9), &at(1, 10), None).unwrap());
+        assert!(save_position(&conn, FIRST_ADMIN, id, &at(30_000, 10), None).unwrap());
+        assert!(!save_position(&conn, FIRST_ADMIN, BookId(9), &at(1, 10), None).unwrap());
         // An older position (another device, offline) doesn't replace a newer one.
-        save_position(&conn, id, &at(1_000, 5), None).unwrap();
+        save_position(&conn, FIRST_ADMIN, id, &at(1_000, 5), None).unwrap();
         // 50%: v4 took the durations from the planned spec.
-        assert_eq!(library(&conn).unwrap()[0].progress, 50);
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 50);
 
         // A rescan with changed files restarts processing; requeue does too. Neither loses
         // it, and v6 kept the book's id by its files' paths.
@@ -1845,9 +1965,12 @@ mod tests {
         assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
         drop(conn);
         let conn = open(&path).unwrap();
-        assert_eq!(position(&conn, id).unwrap(), Some(Some(at(30_000, 10))));
+        assert_eq!(
+            position(&conn, FIRST_ADMIN, id).unwrap(),
+            Some(Some(at(30_000, 10)))
+        );
         // The restart drops the probed audio: no total to measure progress against.
-        assert_eq!(library(&conn).unwrap()[0].progress, 0);
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 0);
         drop(conn);
 
         // A newer schema than this build knows is refused, not clobbered.
@@ -1903,7 +2026,14 @@ mod tests {
         );
         assert_eq!(state(2).0, Some(Process::Ready));
         assert!(state(2).1.is_some());
-        assert_eq!(position(&conn, BookId(1)).unwrap().unwrap().unwrap().ms, 5);
+        assert_eq!(
+            position(&conn, FIRST_ADMIN, BookId(1))
+                .unwrap()
+                .unwrap()
+                .unwrap()
+                .ms,
+            5
+        );
         drop(conn);
         remove_db(&path);
     }
@@ -1926,7 +2056,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, VERSION);
-        assert!(library(&conn).unwrap().is_empty());
+        assert!(library(&conn, FIRST_ADMIN).unwrap().is_empty());
         replace_library(&mut conn, &[test_book("hc", &["/a.epub"], &["/a.mp3"])]).unwrap();
         plan(&mut conn, 0);
         lease_job(&conn, 0, 600).unwrap().unwrap();
@@ -1937,7 +2067,7 @@ mod tests {
         // Reopening at the current version keeps the data, and the dead run's leases are
         // released at once, not after they expire.
         let conn = open(&path).unwrap();
-        assert_eq!(library(&conn).unwrap().len(), 1);
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap().len(), 1);
         assert!(lease_job(&conn, 1, 600).unwrap().is_some());
         let lease: Option<i64> = conn
             .query_row("SELECT lease_until FROM books", [], |r| r.get(0))

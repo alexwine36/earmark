@@ -291,7 +291,7 @@ pub async fn position(
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<Json<Option<Position>>, ApiError> {
-    db::position(&s.db(), id)
+    db::position(&s.db(), db::FIRST_ADMIN, id)
         .map_err(internal)?
         .map(Json)
         .ok_or_else(not_found)
@@ -316,7 +316,7 @@ pub async fn save_position(
     Json(p): Json<Position>,
 ) -> Result<StatusCode, ApiError> {
     let pct = text_pct(&s, id, &p.block_id);
-    if db::save_position(&s.db(), id, &p, pct).map_err(internal)? {
+    if db::save_position(&s.db(), db::FIRST_ADMIN, id, &p, pct).map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())
