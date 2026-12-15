@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use axum::{
     extract::{Query, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use openidconnect::{
@@ -182,6 +182,8 @@ struct Pending {
     verifier: PkceCodeVerifier,
     /// Where to go once signed in: a path on this site.
     next: String,
+    /// Connecting the identity to this signed-in user (Settings), not signing in.
+    link: Option<i64>,
     at: Instant,
 }
 
@@ -368,8 +370,26 @@ fn unreachable(e: impl std::fmt::Display) -> Response {
     refuse("oidc_provider", None, &why)
 }
 
-/// Sends the browser to the provider, with a new `state`, `nonce` and PKCE challenge.
+/// Sends the browser to the provider to sign in.
 pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>) -> Response {
+    begin(&s, ip, safe_next(q.next.as_deref()), None).await
+}
+
+/// Where Settings is: a connection's answer comes back there.
+const SETTINGS: &str = "/settings";
+
+/// Sends the signed-in user to the provider to connect their identity to their account
+/// (Settings), rather than to sign in: the account is the session's, never the URL's.
+pub async fn connect(
+    State(s): State<Shared>,
+    ip: ClientIp,
+    axum::Extension(user): axum::Extension<db::User>,
+) -> Response {
+    begin(&s, ip, SETTINGS.into(), Some(user.id)).await
+}
+
+/// Sends the browser to the provider, with a new `state`, `nonce` and PKCE challenge.
+async fn begin(s: &Shared, ip: ClientIp, next: String, link: Option<i64>) -> Response {
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -395,7 +415,7 @@ pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>
         .set_pkce_challenge(challenge)
         .url();
     let cookie = auth::set_cookie(
-        &s,
+        s,
         STATE_COOKIE,
         STATE_PATH,
         state.secret(),
@@ -406,7 +426,8 @@ pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>
         Pending {
             nonce,
             verifier,
-            next: safe_next(q.next.as_deref()),
+            next,
+            link,
             at: Instant::now(),
         },
     );
@@ -439,8 +460,16 @@ pub async fn callback(
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let link = q
+        .state
+        .as_deref()
+        .and_then(|state| oidc.pending().get(state).and_then(|p| p.link));
     let mut res = finish(&s, oidc, &headers, q).await.unwrap_or_else(|e| e);
-    auth::audit_sign_in(&s, ip, "oidc", None, &res);
+    if let Some(user) = link {
+        connected(&s, ip, user, &mut res);
+    } else {
+        auth::audit_sign_in(&s, ip, "oidc", None, &res);
+    }
     match auth::set_cookie(&s, STATE_COOKIE, STATE_PATH, "", 0) {
         Ok(clear) => _ = res.headers_mut().append(header::SET_COOKIE, clear),
         Err(e) => return e,
@@ -516,8 +545,54 @@ async fn finish(
             &format!("the ID token failed a check: {e}{source}"),
         )
     })?;
+    if let Some(user) = pending.link {
+        return link(s, user, &who);
+    }
     let user = account(s, config, &who)?;
     signed_in(s, user, &id_token.to_string(), &pending.next)
+}
+
+/// Connects `who` to the signed-in `user`, unless another account has it.
+fn link(s: &Shared, user: i64, who: &Identity) -> Result<Response, Response> {
+    let conn = s.db();
+    match db::oidc_account(&conn, who.ids()).map_err(server_error)? {
+        Some(other) if other.user.id != user => {
+            let why = format!(
+                "{} is connected to account {} already; not connecting it to {user}",
+                who.describe(),
+                other.user.id
+            );
+            Err(refuse("oidc_already_linked", None, &why))
+        }
+        _ => {
+            db::link_oidc(&conn, user, who.ids()).map_err(server_error)?;
+            eprintln!("connected OIDC {} to account {user}", who.describe());
+            let mut res = Redirect::to(SETTINGS).into_response();
+            res.extensions_mut().insert(auth::Outcome::SignedIn(user));
+            Ok(res)
+        }
+    }
+}
+
+/// A connection's answer: in the audit log, and a refusal goes back to Settings (the
+/// sign-in page would send a signed-in user on to the library, dropping why).
+fn connected(s: &Shared, ip: ClientIp, user: i64, res: &mut Response) {
+    match res.extensions().get::<auth::Outcome>() {
+        Some(auth::Outcome::SignedIn(_)) => {
+            auth::audit(s, ip, db::Who::Id(user), "oidc_linked", None);
+        }
+        Some(auth::Outcome::Refused(code)) => {
+            auth::audit(s, ip, db::Who::Id(user), "oidc_link_failed", Some(code));
+            let to = res.headers().get(header::LOCATION).and_then(|l| {
+                let query = l.to_str().ok()?.strip_prefix("/sign-in?")?;
+                HeaderValue::from_str(&format!("{SETTINGS}?{query}")).ok()
+            });
+            if let Some(to) = to {
+                res.headers_mut().insert(header::LOCATION, to);
+            }
+        }
+        None => {}
+    }
 }
 
 /// How every OIDC sign-in ends: `user` signed in, on to `next`. (A mobile app's return, a
@@ -871,7 +946,16 @@ mod tests {
         /// Starts a sign-in to `/books/1`; the provider's address and the state cookie.
         async fn start(&self, next: &str) -> (HashMap<String, String>, String) {
             let uri = format!("/api/auth/oidc/start?next={}", urlencode(next));
-            let a = call(&self.app, "GET", &uri, None, None).await;
+            self.start_at(&uri, None).await
+        }
+
+        /// Starts at `uri` with `session`: the provider's query, and the state cookie.
+        async fn start_at(
+            &self,
+            uri: &str,
+            session: Option<&str>,
+        ) -> (HashMap<String, String>, String) {
+            let a = call(&self.app, "GET", uri, session, None).await;
             assert_eq!(a.status, StatusCode::SEE_OTHER, "{:?}", a.headers);
             let to = url::Url::parse(location(&a)).unwrap();
             assert!(
@@ -889,6 +973,18 @@ mod tests {
             change: impl FnOnce(&mut Value),
         ) -> Answer {
             let (to, cookie) = self.start("/books/1").await;
+            self.answer(&to, &cookie, key, change).await
+        }
+
+        /// The provider's answer to the sign-in started with `to` and `cookie`: an ID token
+        /// for "ada-sub", changed by `change`.
+        async fn answer(
+            &self,
+            to: &HashMap<String, String>,
+            cookie: &str,
+            key: &CoreRsaPrivateSigningKey,
+            change: impl FnOnce(&mut Value),
+        ) -> Answer {
             let mut claims = json!({
                 "iss": self.m.issuer,
                 "aud": [CLIENT],
@@ -909,7 +1005,7 @@ mod tests {
                 "id_token": id_token(claims, key),
             });
             *self.m.token.lock().unwrap() = (StatusCode::OK, answer);
-            self.callback(&format!("code={CODE}&state={}", to["state"]), &cookie)
+            self.callback(&format!("code={CODE}&state={}", to["state"]), cookie)
                 .await
         }
 
@@ -1246,6 +1342,7 @@ mod tests {
                 nonce: Nonce::new(n.to_string()),
                 verifier: PkceCodeVerifier::new(n.to_string()),
                 next: "/".into(),
+                link: None,
                 at: Instant::now(),
             };
             assert!(oidc.pend(n.to_string(), p));
@@ -1253,6 +1350,73 @@ mod tests {
         let a = call(&t.app, "GET", "/api/auth/oidc/start", None, None).await;
         assert_eq!(error(&a), "oidc_busy");
         assert!(oidc.take(&real["state"]).is_some());
+    }
+
+    /// A signed-in user connects their identity from Settings: it then signs in to their
+    /// account. One already connected to another account is refused, and nothing changes.
+    #[tokio::test]
+    async fn a_user_connects_their_identity_unless_another_account_has_it() {
+        let t = test(|c| c.admin_group = None).await;
+        let ada = set_up(&t.s, &t.app).await;
+        let bob = t.linked("bob", "bob-sub", false);
+        let connect = |sub: &'static str| {
+            let t = &t;
+            let ada = &ada;
+            async move {
+                let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(ada)).await;
+                t.answer(&to, &cookie, &key(1, "k1"), |c| c["sub"] = json!(sub))
+                    .await
+            }
+        };
+        let taken = connect("bob-sub").await;
+        assert_eq!(location(&taken), "/settings?error=oidc_already_linked");
+        assert_eq!(
+            db::oidc_account(&t.s.db(), (&t.m.issuer, "bob-sub"))
+                .unwrap()
+                .unwrap()
+                .user
+                .id,
+            bob
+        );
+        let me = call(&t.app, "GET", "/api/auth", Some(&ada), None).await;
+        assert_eq!(me.body["user"]["oidcLinked"], false);
+
+        let done = connect("ada-sub").await;
+        assert_eq!(location(&done), "/settings");
+        // No new session: the user was signed in already.
+        assert!(
+            !done
+                .headers
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .any(|c| { c.to_str().unwrap().starts_with("earmark_session=") })
+        );
+        let me = call(&t.app, "GET", "/api/auth", Some(&ada), None).await;
+        assert_eq!(me.body["user"]["oidcLinked"], true);
+        let signed_in = t.sign_in(&key(1, "k1"), |_| {}).await;
+        let as_who = call(&t.app, "GET", "/api/auth", Some(&signed_in.cookie()), None).await;
+        assert_eq!(as_who.body["user"]["username"], "Ada");
+
+        let log: Vec<_> = db::audit_log(&t.s.db())
+            .unwrap()
+            .into_iter()
+            .rev()
+            .skip(1) // setup's sign-in
+            .map(|e| (e.event, e.detail))
+            .collect();
+        assert_eq!(
+            log[..2],
+            [
+                (
+                    "oidc_link_failed".into(),
+                    Some("oidc_already_linked".into())
+                ),
+                ("oidc_linked".into(), None)
+            ]
+        );
+        // Signed out, there's no one to connect to.
+        let out = call(&t.app, "GET", "/api/me/oidc/connect", None, None).await;
+        assert_eq!(out.status, StatusCode::UNAUTHORIZED);
     }
 
     /// Each start holds a pending sign-in: past 20 in 15 minutes from one IP, one per 30

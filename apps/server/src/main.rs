@@ -25,7 +25,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{any, delete, get, post, put},
+    routing::{any, delete, get, patch, post, put},
 };
 use library::{Book, Item};
 use rusqlite::Connection;
@@ -200,7 +200,18 @@ fn router(state: Shared) -> Router {
             get(auth::api_keys).post(auth::create_api_key),
         )
         .route("/api/me/keys/{id}", delete(auth::revoke_api_key))
+        .route("/api/me/oidc/connect", get(oidc::connect))
         .route("/api/admin/audit", get(admin::audit_log))
+        .route(
+            "/api/admin/users",
+            get(admin::users).post(admin::create_user),
+        )
+        .route(
+            "/api/admin/users/{id}",
+            patch(admin::change_user).delete(admin::delete_user),
+        )
+        .route("/api/admin/users/{id}/password", put(admin::set_password))
+        .route("/api/admin/users/{id}/oidc", delete(admin::unlink_oidc))
         // Unknown API paths stay 404 instead of falling through to the web app; signed out,
         // 401, which says nothing about which paths exist.
         .route("/api/{*rest}", any(StatusCode::NOT_FOUND))

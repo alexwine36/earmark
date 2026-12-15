@@ -513,15 +513,16 @@ fn foreign_origin(h: &HeaderMap, expected: Option<&str>) -> bool {
     }
 }
 
-/// For handlers only an admin may use: they change the library every reader shares.
-pub struct Admin;
+/// For handlers only an admin may use: they change the library every reader shares, or
+/// manage users. It holds the admin.
+pub struct Admin(pub User);
 
 impl<S: Send + Sync> FromRequestParts<S> for Admin {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
         match parts.extensions.get::<User>() {
-            Some(u) if u.role == Role::Admin => Ok(Self),
+            Some(u) if u.role == Role::Admin => Ok(Self(*u)),
             _ => Err(failure(
                 StatusCode::FORBIDDEN,
                 "admin_only",
@@ -531,7 +532,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Admin {
     }
 }
 
-fn hash(password: &str) -> String {
+pub fn hash(password: &str) -> String {
     let mut salt = [0u8; 16];
     rand::rng().fill(&mut salt);
     let salt = SaltString::encode_b64(&salt).expect("16 bytes is a valid salt");
@@ -557,7 +558,9 @@ fn verify(password: &str, stored: Option<&str>) -> bool {
 /// Hashing is slow on purpose: off the async threads, and one per core at most, so a burst
 /// of sign-ins (each a new username, past the rate limit) can't take every core and argon2's
 /// memory many times over.
-async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+pub async fn hashing<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Response> {
     static CORES: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
         std::sync::LazyLock::new(|| {
             let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -697,6 +700,33 @@ fn rate_limited(wait: Duration) -> Response {
     res
 }
 
+/// A new account's username, trimmed: not blank, nor too long to sign in with.
+pub fn valid_username(name: &str) -> Result<String, Response> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "username",
+            "Choose a username.",
+        ));
+    }
+    if name.len() > MAX_USERNAME {
+        return Err(too_long());
+    }
+    Ok(name.to_owned())
+}
+
+pub fn valid_password(password: &str) -> Result<(), Response> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "password",
+            &format!("Use at least {MIN_PASSWORD} characters for the password."),
+        ));
+    }
+    Ok(())
+}
+
 fn too_long() -> Response {
     failure(
         StatusCode::BAD_REQUEST,
@@ -723,24 +753,8 @@ async fn complete_setup(s: &Shared, b: Setup) -> Result<Response, Response> {
     if !db::in_setup(&s.db()).map_err(server_error)? {
         return Err(set_up());
     }
-    let name = b.username.trim().to_owned();
-    if name.is_empty() {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "username",
-            "Choose a username.",
-        ));
-    }
-    if name.len() > MAX_USERNAME {
-        return Err(too_long());
-    }
-    if b.password.chars().count() < MIN_PASSWORD {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "password",
-            &format!("Use at least {MIN_PASSWORD} characters for the password."),
-        ));
-    }
+    let name = valid_username(&b.username)?;
+    valid_password(&b.password)?;
     // Counted before the code is compared, as sign-in's are.
     if let Err((wait, _)) = s.auth.setup_tries.attempt("", Instant::now()) {
         return Err(rate_limited(wait));
@@ -1112,6 +1126,21 @@ pub(crate) mod tests {
             ("POST", "/api/me/keys", "/api/me/keys"),
             ("DELETE", "/api/me/keys/{id}", "/api/me/keys/1"),
             ("GET", "/api/admin/audit", "/api/admin/audit"),
+            ("GET", "/api/me/oidc/connect", "/api/me/oidc/connect"),
+            ("GET", "/api/admin/users", "/api/admin/users"),
+            ("POST", "/api/admin/users", "/api/admin/users"),
+            ("PATCH", "/api/admin/users/{id}", "/api/admin/users/2"),
+            ("DELETE", "/api/admin/users/{id}", "/api/admin/users/2"),
+            (
+                "PUT",
+                "/api/admin/users/{id}/password",
+                "/api/admin/users/2/password",
+            ),
+            (
+                "DELETE",
+                "/api/admin/users/{id}/oidc",
+                "/api/admin/users/2/oidc",
+            ),
             ("GET", "/api/{*rest}", "/api/nothing-here"),
         ];
         let source = include_str!("main.rs");

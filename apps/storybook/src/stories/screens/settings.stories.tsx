@@ -74,7 +74,7 @@ export const SignInOff: Story = {
     client: {
       ...mockClient(),
       auth: async () => ({
-        user: { id: "1", role: "admin", preferences: {} },
+        user: { id: "1", role: "admin", oidcLinked: false, preferences: {} },
         setup: false,
         disabled: true,
       }),

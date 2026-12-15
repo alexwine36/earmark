@@ -273,11 +273,14 @@ pub enum Role {
 
 /// The signed-in user, with the settings that follow them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Me {
     pub id: String,
     /// `None` only for the first admin before setup (with `AUTH_DISABLED`).
     pub username: Option<String>,
     pub role: Role,
+    /// Whether an OIDC identity is connected: Settings offers to connect one when not.
+    pub oidc_linked: bool,
     /// The client's stores by key (`earmark:appearance`, `earmark:reader`), as it saved them.
     /// Opaque here: the client checks every value it reads.
     // Exported (tests only) as `unknown`: specta refuses `Value`, whose numbers include i64.
@@ -372,6 +375,67 @@ pub struct CreatedApiKey {
     pub info: ApiKey,
 }
 
+/// A user as the admin's Users list shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUser {
+    pub id: String,
+    pub username: String,
+    pub email: Option<String>,
+    pub role: Role,
+    pub disabled: bool,
+    /// Has a local password (else signs in only through the provider).
+    pub has_password: bool,
+    pub oidc_linked: bool,
+    /// Unix seconds.
+    #[specta(type = f64)]
+    pub created_at: u64,
+    #[specta(type = Option<f64>)]
+    pub last_login_at: Option<u64>,
+}
+
+/// `GET /api/admin/users`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Users {
+    pub users: Vec<AdminUser>,
+    /// What to register at the provider, when OIDC is on.
+    pub oidc: Option<RedirectUris>,
+}
+
+/// The URIs to register at the sign-in provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RedirectUris {
+    /// `PUBLIC_URL` + `/api/auth/oidc/callback`.
+    pub redirect: String,
+    /// `PUBLIC_URL` + `/sign-in`.
+    pub after_logout: String,
+}
+
+/// `POST /api/admin/users`: a local account. Without a password, it signs in only through
+/// the provider (linked by `email`, or connected by its user).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct NewUser {
+    pub username: String,
+    pub email: Option<String>,
+    pub password: Option<String>,
+    pub role: Role,
+}
+
+/// `PATCH /api/admin/users/{id}`: what changes; the rest stays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct UserChange {
+    pub role: Option<Role>,
+    pub disabled: Option<bool>,
+}
+
+/// `PUT /api/admin/users/{id}/password`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct NewPassword {
+    pub password: String,
+}
+
 /// One row of the audit log: a sign-in or its failure, a sign-out, an API key made or
 /// revoked, or an admin's action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -461,7 +525,11 @@ mod tests {
             .register::<SignedOut>()
             .register::<NewApiKey>()
             .register::<CreatedApiKey>()
-            .register::<AuditEntry>();
+            .register::<AuditEntry>()
+            .register::<Users>()
+            .register::<NewUser>()
+            .register::<UserChange>()
+            .register::<NewPassword>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"

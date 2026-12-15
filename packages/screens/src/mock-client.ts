@@ -263,6 +263,7 @@ const mockMe: Me = {
   id: "1",
   username: "ada",
   role: "admin",
+  oidcLinked: false,
   preferences: {},
 };
 export const MOCK_PASSWORD = "correct horse";
