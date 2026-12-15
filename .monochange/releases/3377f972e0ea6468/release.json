@@ -1,0 +1,916 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-15T23:37:41Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.3.0",
+    "@repo/screens": "0.3.0",
+    "@repo/ui": "0.2.0",
+    "audio": "0.2.2",
+    "cli": "0.1.4",
+    "earmark": "0.3.0",
+    "library": "0.1.4",
+    "pipeline": "0.1.4",
+    "resolver": "0.1.4",
+    "server": "0.4.0",
+    "types": "0.4.0",
+    "web": "0.3.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.3.0",
+      "rendered_title": "@repo/bindings v0.3.0 (2026-12-15)",
+      "rendered_changelog_title": "@repo/bindings [0.3.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.3.0) (2026-12-15)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.3.0",
+      "rendered_title": "@repo/screens v0.3.0 (2026-12-15)",
+      "rendered_changelog_title": "@repo/screens [0.3.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.3.0) (2026-12-15)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "@repo/ui",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/ui/v0.2.0",
+      "rendered_title": "@repo/ui v0.2.0 (2026-12-15)",
+      "rendered_changelog_title": "@repo/ui [0.2.0](https://github.com/alexwine36/earmark/releases/tag/@repo/ui/v0.2.0) (2026-12-15)",
+      "members": [
+        "@repo/ui"
+      ]
+    },
+    {
+      "id": "audio",
+      "kind": "package",
+      "version": "0.2.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "audio/v0.2.2",
+      "rendered_title": "audio v0.2.2 (2026-12-15)",
+      "rendered_changelog_title": "audio [0.2.2](https://github.com/alexwine36/earmark/releases/tag/audio/v0.2.2) (2026-12-15)",
+      "members": [
+        "audio"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.4",
+      "rendered_title": "cli v0.1.4 (2026-12-15)",
+      "rendered_changelog_title": "cli [0.1.4](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.4) (2026-12-15)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.3.0",
+      "rendered_title": "v0.3.0 (2026-12-15)",
+      "rendered_changelog_title": "[0.3.0](https://github.com/alexwine36/earmark/releases/tag/v0.3.0) (2026-12-15)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.1.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.1.4",
+      "rendered_title": "library v0.1.4 (2026-12-15)",
+      "rendered_changelog_title": "library [0.1.4](https://github.com/alexwine36/earmark/releases/tag/library/v0.1.4) (2026-12-15)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.1.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.1.4",
+      "rendered_title": "pipeline v0.1.4 (2026-12-15)",
+      "rendered_changelog_title": "pipeline [0.1.4](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.1.4) (2026-12-15)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.4",
+      "rendered_title": "resolver v0.1.4 (2026-12-15)",
+      "rendered_changelog_title": "resolver [0.1.4](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.4) (2026-12-15)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.4.0",
+      "rendered_title": "server v0.4.0 (2026-12-15)",
+      "rendered_changelog_title": "server [0.4.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.4.0) (2026-12-15)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.4.0",
+      "rendered_title": "types v0.4.0 (2026-12-15)",
+      "rendered_changelog_title": "types [0.4.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.4.0) (2026-12-15)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.3.0",
+      "rendered_title": "web v0.3.0 (2026-12-15)",
+      "rendered_changelog_title": "web [0.3.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.3.0) (2026-12-15)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "@repo/ui",
+    "audio",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/audio/Cargo.toml",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json",
+    "packages/ui/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "audio",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.4.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.4.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797290000-clean-shutdown-queue-pacing.md",
+    ".changeset/1797362131-local-accounts.md",
+    ".changeset/1797400000-oidc-sign-in.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797290000-clean-shutdown-queue-pacing.md",
+      "summary": "The server stops within seconds on `docker stop` (SIGTERM) or Ctrl-C instead of being killed after the timeout: it takes no more work, closes the database, and the chunk it was running is redone at the next start without counting as a failed try. A second signal stops it at once. A book stops refining after three rounds in a row find nothing new (a round whose chunks all failed doesn't count), instead of sampling the same gap over and over; a worker with nothing to run starts the next queued book instead of waiting, and a book in progress finishes before a requeued one starts. The log says how long planning a book and loading its engine took",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "resolver",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "cli",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "audio",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d958ec7cfeaf698d842a22da5d2296bea806e8ea",
+            "short_sha": "d958ec7",
+            "url": "https://github.com/alexwine36/earmark/commit/d958ec7cfeaf698d842a22da5d2296bea806e8ea",
+            "authored_at": "2026-12-15T10:14:20-07:00",
+            "committed_at": "2026-12-15T10:14:20-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#37",
+            "title": "fix(server): shut down cleanly on SIGTERM, stop rounds that add nothing, start the next queued book at once",
+            "url": "https://github.com/alexwine36/earmark/pull/37",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d958ec7cfeaf698d842a22da5d2296bea806e8ea",
+            "short_sha": "d958ec7",
+            "url": "https://github.com/alexwine36/earmark/commit/d958ec7cfeaf698d842a22da5d2296bea806e8ea",
+            "authored_at": "2026-12-15T10:14:20-07:00",
+            "committed_at": "2026-12-15T10:14:20-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#37",
+            "title": "fix(server): shut down cleanly on SIGTERM, stop rounds that add nothing, start the next queued book at once",
+            "url": "https://github.com/alexwine36/earmark/pull/37",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#27",
+            "title": "Server: shut down cleanly on SIGTERM, stop rounds that add nothing, start the next queued book at once",
+            "url": "https://github.com/alexwine36/earmark/issues/27",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797362131-local-accounts.md",
+      "summary": "Earmark has accounts and sign-in. The server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "breaking"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "bd30b58d992eb40244e6d7cc0751f697d0fda7ee",
+            "short_sha": "bd30b58",
+            "url": "https://github.com/alexwine36/earmark/commit/bd30b58d992eb40244e6d7cc0751f697d0fda7ee",
+            "authored_at": "2026-12-15T15:36:36-07:00",
+            "committed_at": "2026-12-15T15:36:36-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#41",
+            "title": "feat(server): local accounts, sign-in and per-user positions and settings, refs #39",
+            "url": "https://github.com/alexwine36/earmark/pull/41",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "bd30b58d992eb40244e6d7cc0751f697d0fda7ee",
+            "short_sha": "bd30b58",
+            "url": "https://github.com/alexwine36/earmark/commit/bd30b58d992eb40244e6d7cc0751f697d0fda7ee",
+            "authored_at": "2026-12-15T15:36:36-07:00",
+            "committed_at": "2026-12-15T15:36:36-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#41",
+            "title": "feat(server): local accounts, sign-in and per-user positions and settings, refs #39",
+            "url": "https://github.com/alexwine36/earmark/pull/41",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#39",
+            "title": "User management: local accounts, OIDC sign-in, per-user positions",
+            "url": "https://github.com/alexwine36/earmark/issues/39",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797400000-oidc-sign-in.md",
+      "summary": "Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\"). The sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "1b82ed8ce162838dfd5e97c18f60e83ef43c551c",
+            "short_sha": "1b82ed8",
+            "url": "https://github.com/alexwine36/earmark/commit/1b82ed8ce162838dfd5e97c18f60e83ef43c551c",
+            "authored_at": "2026-12-15T16:37:23-07:00",
+            "committed_at": "2026-12-15T16:37:23-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#42",
+            "title": "feat(server): OIDC sign-in, refs #39",
+            "url": "https://github.com/alexwine36/earmark/pull/42",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "1b82ed8ce162838dfd5e97c18f60e83ef43c551c",
+            "short_sha": "1b82ed8",
+            "url": "https://github.com/alexwine36/earmark/commit/1b82ed8ce162838dfd5e97c18f60e83ef43c551c",
+            "authored_at": "2026-12-15T16:37:23-07:00",
+            "committed_at": "2026-12-15T16:37:23-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#42",
+            "title": "feat(server): OIDC sign-in, refs #39",
+            "url": "https://github.com/alexwine36/earmark/pull/42",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#39",
+            "title": "User management: local accounts, OIDC sign-in, per-user positions",
+            "url": "https://github.com/alexwine36/earmark/issues/39",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.3.0](https://github.com/alexwine36/earmark/releases/tag/v0.3.0) (2026-12-15)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Breaking changes",
+            "collapsed": false,
+            "entries": [
+              "#### Earmark has accounts and sign-in.\n\nThe server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+            ]
+          },
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\").\n\nThe sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **The server stops within seconds on `docker stop` (SIGTERM) or Ctrl-C instead of being killed after the timeout: it takes no more work, closes the database, and the chunk it was running is redone at the next start without counting as a failed try.** A second signal stops it at once. A book stops refining after three rounds in a row find nothing new (a round whose chunks all failed doesn't count), instead of sampling the same gap over and over; a worker with nothing to run starts the next queued book instead of waiting, and a book in progress finishes before a requeued one starts. The log says how long planning a book and loading its engine took\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #37](https://github.com/alexwine36/earmark/pull/37) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.3.0](https://github.com/alexwine36/earmark/releases/tag/v0.3.0) (2026-12-15)\n\n### Breaking changes\n\n#### Earmark has accounts and sign-in.\n\nThe server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n### Features\n\n#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\").\n\nThe sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n### Fixes\n\n- **The server stops within seconds on `docker stop` (SIGTERM) or Ctrl-C instead of being killed after the timeout: it takes no more work, closes the database, and the chunk it was running is redone at the next start without counting as a failed try.** A second signal stops it at once. A book stops refining after three rounds in a row find nothing new (a round whose chunks all failed doesn't count), instead of sampling the same gap over and over; a worker with nothing to run starts the next queued book instead of waiting, and a book in progress finishes before a requeued one starts. The log says how long planning a book and loading its engine took\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #37](https://github.com/alexwine36/earmark/pull/37) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.4.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.4.0) (2026-12-15)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Breaking changes",
+            "collapsed": false,
+            "entries": [
+              "#### Earmark has accounts and sign-in.\n\nThe server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+            ]
+          },
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\").\n\nThe sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **The server stops within seconds on `docker stop` (SIGTERM) or Ctrl-C instead of being killed after the timeout: it takes no more work, closes the database, and the chunk it was running is redone at the next start without counting as a failed try.** A second signal stops it at once. A book stops refining after three rounds in a row find nothing new (a round whose chunks all failed doesn't count), instead of sampling the same gap over and over; a worker with nothing to run starts the next queued book instead of waiting, and a book in progress finishes before a requeued one starts. The log says how long planning a book and loading its engine took\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #37](https://github.com/alexwine36/earmark/pull/37) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.4.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.4.0) (2026-12-15)\n\n### Breaking changes\n\n#### Earmark has accounts and sign-in.\n\nThe server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n### Features\n\n#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\").\n\nThe sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n### Fixes\n\n- **The server stops within seconds on `docker stop` (SIGTERM) or Ctrl-C instead of being killed after the timeout: it takes no more work, closes the database, and the chunk it was running is redone at the next start without counting as a failed try.** A second signal stops it at once. A book stops refining after three rounds in a row find nothing new (a round whose chunks all failed doesn't count), instead of sampling the same gap over and over; a worker with nothing to run starts the next queued book instead of waiting, and a book in progress finishes before a requeued one starts. The log says how long planning a book and loading its engine took\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #37](https://github.com/alexwine36/earmark/pull/37) · _Related issues:_ [#27](https://github.com/alexwine36/earmark/issues/27)"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.3.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.3.0) (2026-12-15)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Breaking changes",
+            "collapsed": false,
+            "entries": [
+              "#### Earmark has accounts and sign-in.\n\nThe server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+            ]
+          },
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\").\n\nThe sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.3.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.3.0) (2026-12-15)\n\n### Breaking changes\n\n#### Earmark has accounts and sign-in.\n\nThe server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, \"Signing in\"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n### Features\n\n#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, \"Signing in\").\n\nThe sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
