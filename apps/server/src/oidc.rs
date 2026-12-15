@@ -1115,6 +1115,23 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_turned_off_account_cant_sign_in_through_the_provider() {
+        let t = test(|_| {}).await;
+        let ada = t.linked("ada", "ada-sub", false);
+        t.s.db()
+            .execute("UPDATE users SET disabled = 1 WHERE id = ?1", [ada])
+            .unwrap();
+        let a = t.sign_in(&key(1, "k1"), |_| {}).await;
+        assert_eq!(error(&a), "disabled");
+        assert!(
+            !a.headers
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .any(|c| { c.to_str().unwrap().starts_with("earmark_session=") })
+        );
+    }
+
     /// In setup, a member of the admin group completes the first admin.
     #[tokio::test]
     async fn the_first_admin_can_come_from_the_provider() {

@@ -12,7 +12,9 @@ function Settings() {
     <SettingsScreen
       client={httpClient}
       onBack={() => navigate({ to: "/" })}
-      onSignedOut={(logoutUrl) => location.assign(logoutUrl ?? "/sign-in")}
+      onSignedOut={(logoutUrl) =>
+        location.assign(logoutUrl ?? "/sign-in?local")
+      }
     />
   );
 }
