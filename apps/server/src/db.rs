@@ -922,7 +922,8 @@ pub enum Work {
 
 /// Leases a book that's processing with no jobs left to run, or a queued one when no job
 /// can run: a free worker starts the next book at once, and chunk work starts before
-/// every queued book is planned.
+/// every queued book is planned. Processing books come first, so a book requeued meanwhile
+/// waits for the one in progress to finish.
 pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
     let Some((id, process, spec, title, mut progress)) = conn
@@ -938,7 +939,7 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
                    ELSE NOT EXISTS (
                      SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
                  END
-               ORDER BY id LIMIT 1)
+               ORDER BY process = 'queued', id LIMIT 1)
              RETURNING id, process, spec, title, json_array_length(map, '$.anchors'), stalled",
         ))?
         .query_row(params![now, lease], |r| {
@@ -1739,6 +1740,34 @@ mod tests {
         lease_job(&conn, 0, 10).unwrap().unwrap();
         let c = claim_book(&conn, 0, 10).unwrap().expect("b");
         assert!(c.id != a && matches!(c.work, Work::Plan { .. }));
+    }
+
+    #[test]
+    fn a_requeued_book_waits_for_the_book_in_progress() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let books = [
+            test_book("a", &["/a.epub"], &["/a.mp3"]),
+            test_book("b", &["/b.epub"], &["/b.mp3"]),
+        ];
+        replace_library(&mut conn, &books).unwrap();
+        let run_round = |conn: &Connection| {
+            let l = lease_job(conn, 0, 10).unwrap().unwrap();
+            finish_job(conn, l.id, Ok(None)).unwrap();
+        };
+        let a = plan(&mut conn, 0);
+        run_round(&conn);
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
+        let empty = BlockMap {
+            blocks: vec![],
+            anchors: vec![],
+        };
+        save_round(&mut conn, &c, &empty, 0, &Outcome::Ready, 10_000).unwrap();
+        let b = plan(&mut conn, 0);
+        run_round(&conn);
+        // Sync again on a, whose id is lower, while b's round ends.
+        assert!(matches!(requeue(&mut conn, a).unwrap(), Requeue::Queued));
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
+        assert!(c.id == b && matches!(c.work, Work::Resolve { .. }));
     }
 
     fn temp_db(name: &str) -> std::path::PathBuf {
