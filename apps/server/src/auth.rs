@@ -20,12 +20,12 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::Rng as _;
 use sha2::{Digest, Sha256};
-use types::{AuthStatus, Role, Setup, SignIn};
+use types::{AuthStatus, Role, Setup, SignIn, SignedOut};
 
 use crate::{
     ApiError, Shared,
     db::{self, FIRST_ADMIN, User},
-    internal, now, var,
+    internal, now, oidc, var,
 };
 
 /// Auth settings, from the environment only.
@@ -39,6 +39,8 @@ pub struct Config {
     pub session_days: u64,
     /// `ADMIN_USERNAME` and its password: they complete the first admin at start, in setup.
     pub admin: Option<(String, String)>,
+    /// Sign-in through a provider, with `OIDC_ISSUER`.
+    pub oidc: Option<oidc::Config>,
 }
 
 /// Passwords shorter than this are refused (setup, `ADMIN_PASSWORD`).
@@ -46,11 +48,7 @@ const MIN_PASSWORD: usize = 8;
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let disabled = match var("AUTH_DISABLED").as_deref() {
-            None | Some("false") => false,
-            Some("true") => true,
-            Some(v) => bail!("AUTH_DISABLED must be true or false, got {v:?}"),
-        };
+        let disabled = flag("AUTH_DISABLED")?;
         let origin = var("PUBLIC_URL").map(|u| origin_of(&u)).transpose()?;
         let session_days = crate::num("SESSION_DAYS", 30)?;
         ensure!(session_days > 0, "SESSION_DAYS must be above 0");
@@ -69,11 +67,13 @@ impl Config {
             }
             (None, Some(_)) => bail!("ADMIN_PASSWORD is set without ADMIN_USERNAME"),
         };
+        let oidc = oidc::Config::from_env(origin.as_deref())?;
         Ok(Self {
             disabled,
             origin,
             session_days,
             admin,
+            oidc,
         })
     }
 
@@ -85,6 +85,7 @@ impl Config {
             origin: None,
             session_days: 30,
             admin: None,
+            oidc: None,
         }
     }
 
@@ -93,8 +94,17 @@ impl Config {
     }
 }
 
+/// A `true` or `false` variable, `false` when unset.
+pub fn flag(name: &str) -> Result<bool> {
+    match var(name).as_deref() {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(v) => bail!("{name} must be true or false, got {v:?}"),
+    }
+}
+
 /// A secret from `name`, or from the file `name_FILE` names (Docker secrets); not both.
-fn secret(name: &str) -> Result<Option<String>> {
+pub fn secret(name: &str) -> Result<Option<String>> {
     let file = format!("{name}_FILE");
     match (var(name), var(&file)) {
         (Some(_), Some(_)) => bail!("{name} and {file} are both set; set one of them"),
@@ -132,11 +142,13 @@ pub struct Auth {
     limit: Limit,
     /// Setup-code tries, as one name: the code is short.
     setup_tries: Limit,
+    pub oidc: Option<oidc::Oidc>,
 }
 
 impl Auth {
-    pub fn new(config: Config) -> Self {
+    pub fn new(mut config: Config) -> Self {
         Self {
+            oidc: config.oidc.take().map(oidc::Oidc::new),
             config,
             setup_code: setup_code(),
             limit: Limit::default(),
@@ -225,20 +237,25 @@ fn failure(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(body)).into_response()
 }
 
-fn server_error(e: impl std::fmt::Display) -> Response {
+pub fn server_error(e: impl std::fmt::Display) -> Response {
     internal(e).into_response()
 }
 
 const COOKIE: &str = "earmark_session";
 
-/// The session token from the `Cookie` headers (HTTP/2 may send several).
+/// The session token from the `Cookie` headers.
 fn token(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, COOKIE)
+}
+
+/// Cookie `name`'s value from the `Cookie` headers (HTTP/2 may send several).
+pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
 fn token_hash(token: &str) -> String {
@@ -408,6 +425,17 @@ fn random(n: usize) -> String {
 
 /// The session cookie, set to `token` for `max_age` seconds (0 clears it).
 fn cookie(s: &Shared, token: &str, max_age: u64) -> Result<HeaderValue, Response> {
+    set_cookie(s, COOKIE, "/", token, max_age)
+}
+
+/// Cookie `name` for `path`, set to `value` for `max_age` seconds (0 clears it).
+pub fn set_cookie(
+    s: &Shared,
+    name: &str,
+    path: &str,
+    value: &str,
+    max_age: u64,
+) -> Result<HeaderValue, Response> {
     let secure = s
         .auth
         .config
@@ -415,20 +443,26 @@ fn cookie(s: &Shared, token: &str, max_age: u64) -> Result<HeaderValue, Response
         .as_deref()
         .is_some_and(|o| o.starts_with("https:"));
     let cookie = format!(
-        "{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{}",
+        "{name}={value}; HttpOnly; SameSite=Lax; Path={path}; Max-Age={max_age}{}",
         if secure { "; Secure" } else { "" }
     );
     HeaderValue::from_str(&cookie).map_err(server_error)
 }
 
-/// Signs `user` in: a new session, its cookie, and the user as `GET /api/auth` shows them.
-fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
+/// A new session for `user` (`id_token`: an OIDC sign-in's), as its cookie.
+pub fn new_session(s: &Shared, user: i64, id_token: Option<&str>) -> Result<HeaderValue, Response> {
     let token = random(32);
     let max_age = s.auth.config.max_age();
-    let conn = s.db();
-    db::create_session(&conn, &token_hash(&token), user, now(), max_age).map_err(server_error)?;
-    let me = db::me(&conn, user).map_err(server_error)?;
-    let cookie = cookie(s, &token, max_age)?;
+    db::create_session(&s.db(), &token_hash(&token), user, id_token, now(), max_age)
+        .map_err(server_error)?;
+    cookie(s, &token, max_age)
+}
+
+/// Signs `user` in with a password: a new session, its cookie, and the user as
+/// `GET /api/auth` shows them.
+fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
+    let cookie = new_session(s, user, None)?;
+    let me = db::me(&s.db(), user).map_err(server_error)?;
     Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
 }
 
@@ -544,13 +578,22 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
     start_session(&s, FIRST_ADMIN)
 }
 
-/// Ends the session, if there is one, and clears its cookie.
+/// Ends the session, if there is one, and clears its cookie. An OIDC session's answer says
+/// where to end the provider's session too.
 pub async fn sign_out(State(s): State<Shared>, headers: HeaderMap) -> Result<Response, Response> {
-    if let Some(token) = token(&headers) {
-        db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?;
-    }
+    let id_token = match token(&headers) {
+        Some(token) => db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?,
+        None => None,
+    };
+    let logout_url = id_token
+        .zip(s.auth.oidc.as_ref())
+        .and_then(|(t, oidc)| oidc.logout_url(&t));
     let clear = cookie(&s, "", 0)?;
-    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
+    Ok((
+        [(header::SET_COOKIE, clear)],
+        Json(SignedOut { logout_url }),
+    )
+        .into_response())
 }
 
 /// The web app's first call: who is calling, whether the server is in setup, and whether
@@ -568,6 +611,7 @@ pub async fn status(
             .map_err(internal)?,
         setup: db::in_setup(&conn).map_err(internal)?,
         disabled: s.auth.config.disabled,
+        oidc: s.auth.oidc.as_ref().map(|o| o.sign_in()),
     }))
 }
 
@@ -642,7 +686,7 @@ pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     use axum::{Router, body::Body};
@@ -652,7 +696,7 @@ mod tests {
     use super::*;
     use crate::{AppState, router};
 
-    fn on() -> Config {
+    pub(crate) fn on() -> Config {
         Config {
             disabled: false,
             ..Config::off()
@@ -660,33 +704,38 @@ mod tests {
     }
 
     /// A server with one book, an ebook alone, and `config`.
-    fn server(config: Config) -> (Shared, Router) {
+    pub(crate) fn server(config: Config) -> (Shared, Router) {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/a.epub"], &[])]).unwrap();
         let state = AppState::new(conn, PathBuf::new(), config);
         (state.clone(), router(state))
     }
 
-    struct Answer {
-        status: StatusCode,
-        headers: HeaderMap,
-        body: Value,
+    pub(crate) struct Answer {
+        pub status: StatusCode,
+        pub headers: HeaderMap,
+        pub body: Value,
     }
 
     impl Answer {
         /// The session cookie it sets, as a `Cookie` header.
-        fn cookie(&self) -> String {
+        pub fn cookie(&self) -> String {
             let set = self.headers[header::SET_COOKIE].to_str().unwrap();
             set.split(';').next().unwrap().to_owned()
         }
 
-        fn code(&self) -> &str {
+        pub fn code(&self) -> &str {
             self.body["code"].as_str().unwrap_or_default()
         }
     }
 
     /// A request from the web app (`Host` and `Origin` match), with `cookie`.
-    fn request(method: &str, uri: &str, cookie: Option<&str>, body: Option<String>) -> Request {
+    pub(crate) fn request(
+        method: &str,
+        uri: &str,
+        cookie: Option<&str>,
+        body: Option<String>,
+    ) -> Request {
         let mut req = Request::builder()
             .method(method)
             .uri(uri)
@@ -699,7 +748,7 @@ mod tests {
         req.body(body.map_or_else(Body::empty, Body::from)).unwrap()
     }
 
-    async fn call(
+    pub(crate) async fn call(
         app: &Router,
         method: &str,
         uri: &str,
@@ -715,7 +764,7 @@ mod tests {
         call(app, method, uri, Some(cookie), None).await.status
     }
 
-    async fn send(app: &Router, req: Request) -> Answer {
+    pub(crate) async fn send(app: &Router, req: Request) -> Answer {
         let res = app.clone().oneshot(req).await.unwrap();
         let (status, headers) = (res.status(), res.headers().clone());
         let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
@@ -730,7 +779,7 @@ mod tests {
     }
 
     /// Sets up the first admin "ada" and answers their session cookie.
-    async fn set_up(s: &Shared, app: &Router) -> String {
+    pub(crate) async fn set_up(s: &Shared, app: &Router) -> String {
         let code = shown_code(&s.auth.setup_code).to_lowercase();
         let body = json!({ "code": code, "username": "Ada", "password": "correct horse" });
         let a = call(app, "POST", "/api/auth/setup", None, Some(body)).await;
@@ -753,6 +802,8 @@ mod tests {
             ("POST", "/api/auth/setup"),
             ("POST", "/api/auth/sign-in"),
             ("POST", "/api/auth/sign-out"),
+            ("GET", "/api/auth/oidc/start"),
+            ("GET", "/api/auth/oidc/callback"),
         ];
         let private = [
             ("GET", "/api/library", "/api/library"),
@@ -828,7 +879,7 @@ mod tests {
         let status = call(&app, "GET", "/api/auth", None, None).await.body;
         assert_eq!(
             status,
-            json!({ "user": null, "setup": true, "disabled": false })
+            json!({ "user": null, "setup": true, "disabled": false, "oidc": null })
         );
         let setup = |code: &str, password: &str| json!({ "code": code, "username": " Ada ", "password": password });
         let wrong = call(
@@ -945,7 +996,7 @@ mod tests {
     fn a_session_unused_for_session_days_ends() {
         let conn = db::open(Path::new(":memory:")).unwrap();
         let day = 86_400;
-        db::create_session(&conn, "h", FIRST_ADMIN, 0, 30 * day).unwrap();
+        db::create_session(&conn, "h", FIRST_ADMIN, None, 0, 30 * day).unwrap();
         let seen = || -> u64 {
             conn.query_row("SELECT seen_at FROM sessions", [], |r| r.get(0))
                 .unwrap()
@@ -1350,7 +1401,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("earmark-reset-{}.db", std::process::id()));
         let server = db::open(&path).unwrap();
         let bob = db::test_user(&server, "bob");
-        db::create_session(&server, "h", bob, now(), 3600).unwrap();
+        db::create_session(&server, "h", bob, None, now(), 3600).unwrap();
         let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         let unknown = reset_password(&path, &args(&["nobody"])).unwrap_err();
         assert!(

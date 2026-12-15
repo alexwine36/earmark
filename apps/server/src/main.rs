@@ -4,6 +4,7 @@
 mod auth;
 mod covers;
 mod db;
+mod oidc;
 mod reader;
 mod scan;
 mod worker;
@@ -171,7 +172,9 @@ fn router(state: Shared) -> Router {
         .route("/api/auth", get(auth::status))
         .route("/api/auth/setup", post(auth::setup))
         .route("/api/auth/sign-in", post(auth::sign_in))
-        .route("/api/auth/sign-out", post(auth::sign_out));
+        .route("/api/auth/sign-out", post(auth::sign_out))
+        .route("/api/auth/oidc/start", get(oidc::start))
+        .route("/api/auth/oidc/callback", get(oidc::callback));
     let private = Router::new()
         .route("/api/library", get(library))
         .route("/api/library/scan", post(scan::trigger))
@@ -384,6 +387,20 @@ async fn serve(cfg: Config) -> Result<()> {
         &state,
         &base.unwrap_or_else(|| format!("http://<this server>:{}", cfg.port)),
     )?;
+    if let Some(o) = &state.auth.oidc {
+        let (redirect, after_logout) = o.config.uris();
+        eprintln!(
+            "OIDC: register the redirect URI {redirect} and the post-logout URI {after_logout} \
+             at the provider"
+        );
+        let state = state.clone();
+        // In the background: a provider that's down doesn't hold up the start.
+        tokio::spawn(async move {
+            if let Some(o) = &state.auth.oidc {
+                o.discover().await;
+            }
+        });
+    }
     if state.auth.config.disabled {
         tokio::spawn(async {
             // The first tick is now: at start, then hourly.
