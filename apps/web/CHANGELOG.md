@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.3.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.3.0) (2026-12-15)
+
+### Breaking changes
+
+#### Earmark has accounts and sign-in.
+
+The server now needs a first admin before it shows anything: after upgrading, set `ADMIN_USERNAME` and `ADMIN_PASSWORD_FILE` (or `ADMIN_PASSWORD`), or open `/setup` with the code from the server's log (README, "Signing in"). Every saved position becomes the first admin's. Each reader has their own positions and library progress, and their theme, tint, library size and reader settings follow them to any device. Rescanning, Sync again and the review actions are for admins. Settings shows who is signed in, with Sign out. `earmark-server reset-password <username> [--admin]` recovers an account while the server runs. `AUTH_DISABLED=true` turns sign-in off for a trusted network, with a warning in the log. `/api/health` names the library's folders only to a signed-in caller
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #41](https://github.com/alexwine36/earmark/pull/41) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)
+
+### Features
+
+#### Sign in through an OpenID Connect provider, such as Authentik, beside passwords: set `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET_FILE` (README, "Signing in").
+
+The sign-in page shows the provider's button (`OIDC_BUTTON_TEXT`), or goes straight there with `OIDC_AUTO_LAUNCH=true` (`/sign-in?local` keeps the password form). A first sign-in links to the account with the same verified email (`OIDC_LINK_BY`), or creates one with `OIDC_AUTO_REGISTER=true`. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP`, admin rights follow the provider's group, and the last admin is never demoted. Signing out ends the provider's session too. A failed sign-in says why on the sign-in page and in the log, and if the provider is down, passwords still work
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #42](https://github.com/alexwine36/earmark/pull/42) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)
+
 ## web [0.2.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.2.1) (2026-12-14)
 
 ### Fixes
