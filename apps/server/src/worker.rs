@@ -49,8 +49,12 @@ pub fn spawn(state: Arc<AppState>, cfg: Config) {
             while !w.state.stopping() {
                 let busy = match catch_unwind(AssertUnwindSafe(|| w.step())) {
                     Ok(Ok(busy)) => busy,
+                    // Once stopping, the database may be closed already: the error means
+                    // nothing, and the lease was handed back.
                     Ok(Err(e)) => {
-                        eprintln!("worker: {e:#}");
+                        if !w.state.stopping() {
+                            eprintln!("worker: {e:#}");
+                        }
                         false
                     }
                     // A panic (say, in an engine) drops the engine and book caches; the
