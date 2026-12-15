@@ -1,0 +1,79 @@
+// Signing in and the settings that follow the user (docs/auth.md, "The web app").
+
+import { APPEARANCE_KEY } from "./appearance";
+import { OLD_SETTINGS_KEY, SETTINGS_KEY } from "./book-hooks";
+import type { AuthStatus, DataClient, Me } from "./client";
+import { save, sendTo, stored } from "./stored";
+
+/** The stores kept on the server for each user. */
+const STORES = [APPEARANCE_KEY, SETTINGS_KEY];
+/** Whose copy of the stores this device holds: a user id. */
+const OWNER_KEY = "earmark:user";
+
+/** The sign-in page, coming back to `next` (a path) after. */
+export const signInUrl = (next: string) =>
+  next === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(next)}`;
+
+/** `next` from the sign-in page's URL if it is a path on this site, else the library. */
+export const safeNext = (next: unknown) =>
+  typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
+    ? next
+    : "/";
+
+/**
+ * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
+ * setup page while the server is in setup, the sign-in page when signed out, and on from
+ * those pages once signed in.
+ */
+export function redirect(
+  auth: AuthStatus,
+  pathname: string,
+  href: string,
+): string | undefined {
+  const page = auth.user ? undefined : auth.setup ? "/setup" : "/sign-in";
+  const onAccountPage = pathname === "/setup" || pathname === "/sign-in";
+  if (!page) return onAccountPage ? "/" : undefined;
+  if (pathname === page) return undefined;
+  return page === "/sign-in" && !onAccountPage ? signInUrl(href) : page;
+}
+
+/**
+ * Takes the user's settings at sign-in or load: each store the server has replaces this
+ * device's (every reader and the theme follow at once). One it lacks is sent from this
+ * device, if the device's copy is this user's or from before accounts; else it is dropped,
+ * so nobody inherits another's. From then on every change is sent.
+ */
+export function syncPreferences(client: DataClient, me: Me) {
+  const owner = stored(OWNER_KEY);
+  const mine = owner === null || owner === me.id;
+  const send = (key: string, value: unknown) => {
+    client
+      .savePreference(key, value)
+      .catch((e) => console.warn(`saving ${key} on the server failed:`, e));
+  };
+  for (const key of STORES) {
+    const theirs = me.preferences[key];
+    const local = stored(
+      key,
+      key === SETTINGS_KEY ? OLD_SETTINGS_KEY : undefined,
+    );
+    if (theirs && typeof theirs === "object") save(key, JSON.stringify(theirs));
+    else if (!mine) save(key, null);
+    else if (local) {
+      save(key, local);
+      try {
+        send(key, JSON.parse(local));
+      } catch {} // Hand-edited: kept here, read as the defaults, not sent.
+    }
+  }
+  // Its value is under the new key now, or dropped.
+  save(OLD_SETTINGS_KEY, null);
+  save(OWNER_KEY, me.id);
+  sendTo(send);
+}
+
+/** After sign-out: this device keeps nobody's settings. */
+export function forgetPreferences() {
+  sendTo(undefined);
+  for (const key of [...STORES, OWNER_KEY]) save(key, null);
+}

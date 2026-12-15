@@ -46,7 +46,7 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
     );
     // Health only explains an empty or stale library; failing to get it changes nothing.
     client.health().then(
-      (h) => live && setScan(h.scan),
+      (h) => live && setScan(h.scan ?? undefined),
       () => {},
     );
     return () => {

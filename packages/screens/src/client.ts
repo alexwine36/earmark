@@ -1,4 +1,5 @@
 import type {
+  AuthStatus,
   BlockMap,
   BookDetail,
   ContentBlock,
@@ -6,17 +7,20 @@ import type {
   Health,
   LibraryBook,
   LibraryStatus,
+  Me,
   Position,
   Review,
 } from "@repo/bindings";
 import { formats } from "./library-state";
 
 export type {
+  AuthStatus,
   BlockMap,
   BookDetail,
   ContentBlock,
   Health,
   LibraryBook,
+  Me,
   Position,
   Review,
 };
@@ -26,6 +30,15 @@ export type {
  * Audio goes through the `Player` the screen is given instead.
  */
 export interface DataClient {
+  /** Who is signed in, and whether the server is in setup: the app's first call. */
+  auth(): Promise<AuthStatus>;
+  /** Rejects with the server's message for the screen (wrong password, too many tries). */
+  signIn(username: string, password: string): Promise<Me>;
+  /** Completes the first admin with the code from the server's log, and signs them in. */
+  setup(code: string, username: string, password: string): Promise<Me>;
+  signOut(): Promise<void>;
+  /** Replaces one of the user's preference stores (`earmark:appearance`, `earmark:reader`). */
+  savePreference(key: string, value: unknown): Promise<void>;
   listBooks(): Promise<LibraryBook[]>;
   health(): Promise<Health>;
   getBook(id: string): Promise<BookDetail>;
