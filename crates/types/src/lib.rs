@@ -337,6 +337,41 @@ pub struct AuthFailure {
     pub message: String,
 }
 
+/// One of the caller's API keys, as Settings lists it: never the key itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKey {
+    pub id: String,
+    pub name: String,
+    /// The key's first 8 characters (`ek_` and 5 more), to tell keys apart.
+    pub prefix: String,
+    /// Unix seconds.
+    #[specta(type = f64)]
+    pub created_at: u64,
+    #[specta(type = Option<f64>)]
+    pub last_used_at: Option<u64>,
+    /// `None`: never expires.
+    #[specta(type = Option<f64>)]
+    pub expires_at: Option<u64>,
+}
+
+/// `POST /api/me/keys`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NewApiKey {
+    pub name: String,
+    /// Unix seconds; `None`: never expires.
+    #[specta(type = Option<f64>)]
+    pub expires_at: Option<u64>,
+}
+
+/// A new API key: `key` is shown this once, and only its hash is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CreatedApiKey {
+    pub key: String,
+    pub info: ApiKey,
+}
+
 /// The outcome of the library scan, so failures are visible outside the logs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -406,7 +441,9 @@ mod tests {
             .register::<Setup>()
             .register::<AuthFailure>()
             .register::<OidcSignIn>()
-            .register::<SignedOut>();
+            .register::<SignedOut>()
+            .register::<NewApiKey>()
+            .register::<CreatedApiKey>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"

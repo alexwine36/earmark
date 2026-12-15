@@ -20,7 +20,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::Rng as _;
 use sha2::{Digest, Sha256};
-use types::{AuthStatus, Role, Setup, SignIn, SignedOut};
+use types::{ApiKey, AuthStatus, CreatedApiKey, NewApiKey, Role, Setup, SignIn, SignedOut};
 
 use crate::{
     ApiError, Shared,
@@ -271,8 +271,22 @@ fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
-/// The caller: the first admin with `AUTH_DISABLED`, else their session's user, and
-/// whether that session's last use was written now (its cookie is then sent again).
+/// The token of an `Authorization: Bearer` header: an API key, which a browser never sends
+/// by itself.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
+
+/// API keys start with this, so a leaked one is easy to recognise.
+const KEY_PREFIX: &str = "ek_";
+
+/// The caller: the first admin with `AUTH_DISABLED`, else their API key's user (with
+/// `Authorization: Bearer`) or their session's, and whether that session's last use was
+/// written now (its cookie is then sent again).
 pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User, bool)>> {
     if s.auth.config.disabled {
         let admin = User {
@@ -280,6 +294,10 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User,
             role: Role::Admin,
         };
         return Ok(Some((admin, false)));
+    }
+    if let Some(key) = bearer(headers) {
+        let user = db::key_user(&s.db(), &token_hash(key), now())?;
+        return Ok(user.map(|u| (u, false)));
     }
     let Some(token) = token(headers) else {
         return Ok(None);
@@ -304,6 +322,11 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
             }
             res
         }
+        Ok(None) if bearer(req.headers()).is_some() => failure(
+            StatusCode::UNAUTHORIZED,
+            "bad_key",
+            "That API key was revoked or has expired.",
+        ),
         Ok(None) => failure(
             StatusCode::UNAUTHORIZED,
             "signed_out",
@@ -327,10 +350,7 @@ pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> 
         Some(site) => !matches!(site, b"same-origin" | b"none"),
         None => foreign_origin(h, s.auth.config.origin.as_deref()),
     };
-    let bearer = h
-        .get(header::AUTHORIZATION)
-        .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
-    if !reads && foreign && !bearer {
+    if !reads && foreign && bearer(h).is_none() {
         let o = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         eprintln!(
             "refused {} {}: Origin {o:?}, Sec-Fetch-Site {:?}: not this server's (set PUBLIC_URL to the URL people open)",
@@ -650,6 +670,73 @@ pub async fn save_preference(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn api_keys(
+    State(s): State<Shared>,
+    axum::Extension(user): axum::Extension<User>,
+) -> Result<Json<Vec<ApiKey>>, ApiError> {
+    db::api_keys(&s.db(), user.id).map(Json).map_err(internal)
+}
+
+/// A key's name is at most this many characters.
+const MAX_KEY_NAME: usize = 100;
+
+/// A new API key for the caller, answered this once: only its hash is kept.
+pub async fn create_api_key(
+    State(s): State<Shared>,
+    axum::Extension(user): axum::Extension<User>,
+    Json(b): Json<NewApiKey>,
+) -> Result<Json<CreatedApiKey>, Response> {
+    let name = b.name.trim();
+    if name.is_empty() || name.chars().count() > MAX_KEY_NAME {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "key_name",
+            &format!("Name the key, in at most {MAX_KEY_NAME} characters."),
+        ));
+    }
+    let now = now();
+    if b.expires_at.is_some_and(|at| at <= now) {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "key_expiry",
+            "A key's expiry must be in the future.",
+        ));
+    }
+    let key = format!("{KEY_PREFIX}{}", random(32));
+    let prefix = &key[..8];
+    let conn = s.db();
+    let id = db::create_api_key(
+        &conn,
+        user.id,
+        name,
+        (&token_hash(&key), prefix),
+        now,
+        b.expires_at,
+    )
+    .map_err(server_error)?;
+    let info = ApiKey {
+        id: id.to_string(),
+        name: name.to_owned(),
+        prefix: prefix.to_owned(),
+        created_at: now,
+        last_used_at: None,
+        expires_at: b.expires_at,
+    };
+    Ok(Json(CreatedApiKey { key, info }))
+}
+
+/// Revokes one of the caller's API keys.
+pub async fn revoke_api_key(
+    State(s): State<Shared>,
+    axum::Extension(user): axum::Extension<User>,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<StatusCode, ApiError> {
+    match db::delete_api_key(&s.db(), user.id, id).map_err(internal)? {
+        Some(_) => Ok(StatusCode::NO_CONTENT),
+        None => Err((StatusCode::NOT_FOUND, "no such key".into())),
+    }
+}
+
 /// At start: completes the first admin from `ADMIN_USERNAME` while in setup (sign-in off
 /// too, so turning it on later needs no setup), else logs the setup code (`base`: where
 /// people open the web app).
@@ -843,6 +930,9 @@ pub(crate) mod tests {
                 "/api/me/preferences/{key}",
                 "/api/me/preferences/earmark:reader",
             ),
+            ("GET", "/api/me/keys", "/api/me/keys"),
+            ("POST", "/api/me/keys", "/api/me/keys"),
+            ("DELETE", "/api/me/keys/{id}", "/api/me/keys/1"),
             ("GET", "/api/{*rest}", "/api/nothing-here"),
         ];
         let source = include_str!("main.rs");
@@ -1088,10 +1178,11 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(script.status, StatusCode::NO_CONTENT);
-        // An API client's bearer token is no browser's; any other Authorization may be.
+        // An API client's bearer token is no browser's, so it passes on to the key check;
+        // any other Authorization may be a browser's.
         for (auth, status) in [
             ("Basic YWRhOng=", StatusCode::FORBIDDEN),
-            ("Bearer some-key", StatusCode::NO_CONTENT),
+            ("Bearer some-key", StatusCode::UNAUTHORIZED),
         ] {
             let mut req = from(
                 Some("https://evil.example"),
@@ -1319,6 +1410,90 @@ pub(crate) mod tests {
             status(&app, "POST", "/api/library/scan", &ada).await,
             StatusCode::ACCEPTED
         );
+    }
+
+    /// A request from a script with `key` as `Authorization: Bearer`, and no `Origin`.
+    fn with_key(method: &str, uri: &str, key: &str) -> Request {
+        let mut req = request(method, uri, None, None);
+        req.headers_mut().remove(header::ORIGIN);
+        let bearer = HeaderValue::from_str(&format!("Bearer {key}")).unwrap();
+        req.headers_mut().insert(header::AUTHORIZATION, bearer);
+        req
+    }
+
+    /// A key acts as its user, with their role; it is shown once, and stops when revoked,
+    /// expired, or its user is turned off.
+    #[tokio::test]
+    async fn an_api_key_works_until_revoked_or_expired() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        let bob = db::test_user(&s.db(), "bob");
+        db::reset_password(&mut s.db(), "bob", &hash("bobs password"), false).unwrap();
+        let cookie = sign_in(&app, "bob", "bobs password").await.cookie();
+        let create = |name: &str| {
+            call(
+                &app,
+                "POST",
+                "/api/me/keys",
+                Some(&cookie),
+                Some(json!({ "name": name, "expiresAt": null })),
+            )
+        };
+        let made = create("downloader").await;
+        assert_eq!(made.status, StatusCode::OK, "{:?}", made.body);
+        let key = made.body["key"].as_str().unwrap().to_owned();
+        assert!(key.starts_with("ek_") && key.len() == 46, "{key}");
+        assert_eq!(made.body["info"]["prefix"], key[..8]);
+        let listed = call(&app, "GET", "/api/me/keys", Some(&cookie), None).await;
+        assert_eq!(listed.body.as_array().unwrap().len(), 1);
+        assert!(!listed.body.to_string().contains(&key));
+
+        let library = send(&app, with_key("GET", "/api/library", &key)).await;
+        assert_eq!(library.status, StatusCode::OK);
+        let scan = send(&app, with_key("POST", "/api/library/scan", &key)).await;
+        assert_eq!(scan.code(), "admin_only");
+        let used = db::api_keys(&s.db(), bob).unwrap();
+        assert!(used[0].last_used_at.is_some());
+
+        // Turned off: refused; on again: it works again.
+        let bad_key = |key: &str| {
+            let key = key.to_owned();
+            let app = app.clone();
+            async move {
+                let a = send(&app, with_key("GET", "/api/library", &key)).await;
+                (a.status, a.code().to_owned())
+            }
+        };
+        let refused = (StatusCode::UNAUTHORIZED, "bad_key".to_owned());
+        s.db()
+            .execute("UPDATE users SET disabled = 1 WHERE id = ?1", [bob])
+            .unwrap();
+        assert_eq!(bad_key(&key).await, refused);
+        s.db()
+            .execute("UPDATE users SET disabled = 0 WHERE id = ?1", [bob])
+            .unwrap();
+        assert_eq!(bad_key(&key).await.0, StatusCode::OK);
+
+        s.db()
+            .execute("UPDATE api_keys SET expires_at = ?1", [now() - 1])
+            .unwrap();
+        assert_eq!(bad_key(&key).await, refused);
+
+        let other = create("other").await.body;
+        let other_key = other["key"].as_str().unwrap();
+        let id = other["info"]["id"].as_str().unwrap();
+        assert_eq!(bad_key(other_key).await.0, StatusCode::OK);
+        let uri = format!("/api/me/keys/{id}");
+        let revoked = call(&app, "DELETE", &uri, Some(&cookie), None).await;
+        assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+        assert_eq!(bad_key(other_key).await, refused);
+        assert_eq!(bad_key("ek_made-up").await, refused);
+
+        // Past expiry dates and blank names are refused.
+        let past = json!({ "name": "x", "expiresAt": 1 });
+        let a = call(&app, "POST", "/api/me/keys", Some(&cookie), Some(past)).await;
+        assert_eq!(a.code(), "key_expiry");
+        assert_eq!(create(" ").await.code(), "key_name");
     }
 
     /// The cookie's Max-Age would end a session in daily use: when the server renews the

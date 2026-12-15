@@ -15,8 +15,8 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    AudioChapter, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState,
-    Me, Mode, Position, Role, Tint,
+    ApiKey, AudioChapter, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match,
+    MatchState, Me, Mode, Position, Role, Tint,
 };
 
 /// A book's stable id.
@@ -262,6 +262,29 @@ const MIGRATIONS: &[&str] = &[
        FROM positions;
      DROP TABLE positions;
      ALTER TABLE positions_v12 RENAME TO positions;",
+    // v13: API keys (only their SHA-256 is kept; `prefix` is the key's first 8 characters,
+    // to tell them apart), and the audit log: sign-ins, sign-outs and admin actions, kept
+    // 90 days. `username` is the name at the time, so a row outlives its user.
+    "CREATE TABLE api_keys (
+       id INTEGER PRIMARY KEY,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       name TEXT NOT NULL,
+       key_hash TEXT NOT NULL UNIQUE,
+       prefix TEXT NOT NULL,
+       created_at INTEGER NOT NULL,
+       last_used_at INTEGER,
+       expires_at INTEGER
+     );
+     CREATE INDEX api_keys_by_user ON api_keys (user_id);
+     CREATE TABLE audit (
+       id INTEGER PRIMARY KEY,
+       at INTEGER NOT NULL,
+       ip TEXT,
+       username TEXT,
+       event TEXT NOT NULL,
+       detail TEXT
+     );
+     CREATE INDEX audit_by_time ON audit (at);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -1623,6 +1646,77 @@ pub fn set_role(conn: &Connection, user: i64, role: Role) -> rusqlite::Result<bo
         params![user, role],
     )?;
     Ok(true)
+}
+
+/// A new API key for `user` (its hash, and its first characters); its id.
+pub fn create_api_key(
+    conn: &Connection,
+    user: i64,
+    name: &str,
+    (hash, prefix): (&str, &str),
+    now: u64,
+    expires_at: Option<u64>,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![user, name, hash, prefix, now, expires_at],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// The user's API keys, newest first.
+pub fn api_keys(conn: &Connection, user: i64) -> rusqlite::Result<Vec<ApiKey>> {
+    conn.prepare(
+        "SELECT id, name, prefix, created_at, last_used_at, expires_at FROM api_keys
+         WHERE user_id = ?1 ORDER BY id DESC",
+    )?
+    .query_map([user], |r| {
+        Ok(ApiKey {
+            id: r.get::<_, i64>(0)?.to_string(),
+            name: r.get(1)?,
+            prefix: r.get(2)?,
+            created_at: r.get(3)?,
+            last_used_at: r.get(4)?,
+            expires_at: r.get(5)?,
+        })
+    })?
+    .collect()
+}
+
+/// Revokes one of the user's API keys; its name, or `None` if they have no such key.
+pub fn delete_api_key(conn: &Connection, user: i64, id: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "DELETE FROM api_keys WHERE id = ?2 AND user_id = ?1 RETURNING name",
+        [user, id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// The user of an API key (its hash) that hasn't expired, unless they are turned off; its
+/// use is recorded.
+pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Option<User>> {
+    let user = conn
+        .query_row(
+            "SELECT u.id, u.role FROM api_keys k JOIN users u ON u.id = k.user_id
+             WHERE k.key_hash = ?1 AND coalesce(k.expires_at > ?2, 1) AND u.disabled = 0",
+            params![hash, now],
+            |r| {
+                Ok(User {
+                    id: r.get(0)?,
+                    role: role_at(r, 1)?,
+                })
+            },
+        )
+        .optional()?;
+    if user.is_some() {
+        conn.execute(
+            "UPDATE api_keys SET last_used_at = ?2 WHERE key_hash = ?1",
+            params![hash, now],
+        )?;
+    }
+    Ok(user)
 }
 
 /// A reader who isn't an admin, as an admin would add them (phase W).
