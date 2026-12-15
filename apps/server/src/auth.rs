@@ -89,7 +89,7 @@ impl Config {
     }
 
     fn max_age(&self) -> u64 {
-        self.session_days * 86_400
+        self.session_days.saturating_mul(86_400)
     }
 }
 
@@ -150,11 +150,13 @@ pub fn shown_code(code: &str) -> String {
     format!("{}-{}", &code[..4], &code[4..])
 }
 
-/// Sign-in failures per username: after 5 in 15 minutes, one try per 30 seconds.
+/// Sign-in tries per username: after 5 in 15 minutes, one try per 30 seconds. A try counts
+/// as a failure from when it starts, until it succeeds, so a burst of tries at once can't
+/// all pass before the first one fails.
 #[derive(Default)]
-struct Limit(Mutex<HashMap<String, Failures>>);
+struct Limit(Mutex<HashMap<String, Tries>>);
 
-struct Failures {
+struct Tries {
     count: u32,
     first: Instant,
     last: Instant,
@@ -165,29 +167,27 @@ const FREE_TRIES: u32 = 5;
 const PAUSE: Duration = Duration::from_secs(30);
 
 impl Limit {
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failures>> {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Tries>> {
         self.0.lock().expect("sign-in limit lock poisoned")
     }
 
-    /// How long `name` must wait before trying again, and how many failures they have.
-    fn wait(&self, name: &str, now: Instant) -> Option<(Duration, u32)> {
-        let map = self.map();
-        let f = map.get(name)?;
-        let left = PAUSE.checked_sub(now - f.last)?;
-        (f.count >= FREE_TRIES && now - f.first < WINDOW && !left.is_zero())
-            .then_some((left, f.count))
-    }
-
-    fn failed(&self, name: &str, now: Instant) {
+    /// Counts a try by `name`, or refuses it with how long to wait and how many tries
+    /// they have made.
+    fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
         let mut map = self.map();
-        map.retain(|_, f| now - f.first < WINDOW);
-        let f = map.entry(name.to_owned()).or_insert(Failures {
+        map.retain(|_, t| now - t.first < WINDOW);
+        let t = map.entry(name.to_owned()).or_insert(Tries {
             count: 0,
             first: now,
             last: now,
         });
-        f.count += 1;
-        f.last = now;
+        let since = now - t.last;
+        if t.count >= FREE_TRIES && since < PAUSE {
+            return Err((PAUSE - since, t.count));
+        }
+        t.count += 1;
+        t.last = now;
+        Ok(())
     }
 
     fn succeeded(&self, name: &str) {
@@ -390,7 +390,7 @@ fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
 pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<Response, Response> {
     let name = b.username.trim().to_lowercase();
     let started = Instant::now();
-    if let Some((wait, count)) = s.auth.limit.wait(&name, started) {
+    if let Err((wait, count)) = s.auth.limit.attempt(&name, started) {
         eprintln!("sign-in refused: \"{name}\" is rate limited after {count} failures");
         let mut res = failure(
             StatusCode::TOO_MANY_REQUESTS,
@@ -411,7 +411,6 @@ pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<R
     };
     let Some(account) = account.filter(|_| ok) else {
         eprintln!("sign-in failed for \"{name}\": {why}");
-        s.auth.limit.failed(&name, started);
         return Ok(failure(
             StatusCode::UNAUTHORIZED,
             "bad_credentials",
@@ -526,16 +525,17 @@ pub async fn save_preference(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// At start: completes the first admin from `ADMIN_USERNAME` while in setup, else logs the
-/// setup code (`base`: where people open the web app).
+/// At start: completes the first admin from `ADMIN_USERNAME` while in setup (sign-in off
+/// too, so turning it on later needs no setup), else logs the setup code (`base`: where
+/// people open the web app).
 pub fn bootstrap(s: &Shared, base: &str) -> Result<()> {
-    if !db::in_setup(&s.db())? || s.auth.config.disabled {
+    if !db::in_setup(&s.db())? {
         return Ok(());
     }
     if let Some((name, password)) = &s.auth.config.admin {
         db::complete_admin(&s.db(), name, &hash(password))?;
         eprintln!("created admin \"{name}\" from ADMIN_USERNAME");
-    } else {
+    } else if !s.auth.config.disabled {
         eprintln!(
             "setup: open {base}/setup and enter code {}",
             shown_code(&s.auth.setup_code)
@@ -1006,26 +1006,29 @@ mod tests {
         let limit = Limit::default();
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
-        for i in 0..5 {
-            assert_eq!(limit.wait("ada", at(i)), None);
-            limit.failed("ada", at(i));
+        // Five at once, as a burst would send them: the sixth waits, though none has
+        // finished failing yet.
+        for _ in 0..5 {
+            assert_eq!(limit.attempt("ada", at(0)), Ok(()));
         }
-        assert_eq!(limit.wait("ada", at(4)), Some((PAUSE, 5)));
-        assert_eq!(limit.wait("bob", at(4)), None);
-        // One try per 30 seconds.
-        assert_eq!(limit.wait("ada", at(34)), None);
-        limit.failed("ada", at(34));
         assert_eq!(
-            limit.wait("ada", at(40)),
-            Some((Duration::from_secs(24), 6))
+            limit.attempt("ada", at(4)),
+            Err((Duration::from_secs(26), 5))
+        );
+        assert_eq!(limit.attempt("bob", at(4)), Ok(()));
+        // One try per 30 seconds.
+        assert_eq!(limit.attempt("ada", at(30)), Ok(()));
+        assert_eq!(
+            limit.attempt("ada", at(40)),
+            Err((Duration::from_secs(20), 6))
         );
         // A success, or 15 minutes, clears it.
         limit.succeeded("ada");
-        assert_eq!(limit.wait("ada", at(40)), None);
-        for i in 0..5 {
-            limit.failed("bob", at(i));
+        assert_eq!(limit.attempt("ada", at(40)), Ok(()));
+        for _ in 0..5 {
+            limit.attempt("cy", at(5)).unwrap();
         }
-        assert_eq!(limit.wait("bob", at(15 * 60 + 1)), None);
+        assert_eq!(limit.attempt("cy", at(15 * 60 + 5)), Ok(()));
     }
 
     #[tokio::test]
