@@ -60,7 +60,7 @@ Authorization code flow with PKCE (S256), as a confidential client.
 3. The provider redirects back to `GET /api/auth/oidc/callback?code=…&state=…`.
 4. The server takes (and removes) the pending login for `state`, exchanges the code with the client secret and verifier, and verifies the ID token: signature against the provider's JWKS, `iss`, `aud`, `exp`, `nonce`. All of that is the `openidconnect` crate's job, not ours.
 5. It finds the account linked to (issuer, `sub`). If there is one, it signs in. If not, see *First-time linking*.
-6. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP` set, the role follows the claim at every sign-in: in the group, admin; not, user. Without them, roles are set in Earmark only.
+6. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP` set, the role follows the claim at every sign-in: in the group, admin; not, user. Without them, roles are set in Earmark only. A sign-in never demotes the last admin who can sign in: they stay admin, and the log says `not demoting "<name>": the last admin (not in OIDC_ADMIN_GROUP)`. Phase W's admin UI uses the same guard.
 7. It creates the session and redirects to `next` (a same-site path only; anything else becomes `/`).
 
 Pending logins live in memory: a restart in the middle of a sign-in means pressing the button again. Discovery runs at start and is cached. When a token's key ID isn't in the cached JWKS, the server rediscovers once and retries, which covers key rotation. If the provider is down at start, the server still starts, logs it, and retries discovery on the next OIDC sign-in; local sign-in is unaffected.
@@ -145,6 +145,9 @@ CREATE TABLE users (
   oidc_subject TEXT,
   created_at INTEGER NOT NULL,                  -- unix seconds
   last_login_at INTEGER,
+  -- Settings that follow the user: a JSON object of the client's stores, e.g.
+  -- {"earmark:appearance": {...}, "earmark:reader": {...}}. Opaque to the server.
+  preferences TEXT NOT NULL DEFAULT '{}',
   UNIQUE (oidc_issuer, oidc_subject)
 );
 INSERT INTO users (id, role, created_at) VALUES (1, 'admin', unixepoch());
@@ -152,7 +155,7 @@ CREATE TABLE sessions (
   token_hash TEXT PRIMARY KEY,                  -- SHA-256 of the cookie's token
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
-  seen_at INTEGER NOT NULL,                     -- sliding expiry: 30 days after this
+  seen_at INTEGER NOT NULL,                     -- sliding expiry: SESSION_DAYS after this
   id_token TEXT                                 -- OIDC only: the hint for RP-initiated logout
 );
 CREATE INDEX sessions_by_user ON sessions (user_id);
@@ -182,9 +185,9 @@ A fresh database runs the same migration, so it has the placeholder too: one pat
 
 **What stays shared.** Books, files, maps, covers, jobs, and review `decisions`: they describe the library, not a reader.
 
-**Preferences.** Theme, Tint from cover and Library size stay per device (local storage), as now. They are about the screen, and syncing them is a feature nobody asked for yet.
+**Preferences.** Theme, Tint from cover and Library size, and the reader's Aa settings (page colour, text size, layout, follow-along), follow the user. They are one JSON column on `users`, not a table: they are always read and written whole and never queried, so the server stores them without knowing their shape. A new setting then needs no migration and no bindings change. The client already checks every stored value (`Checks` in `packages/screens/src/stored.ts`), so a stale or unknown value reads as the default. With `AUTH_DISABLED` they are user 1's. See [Preferences in the web app](#preferences-in-the-web-app).
 
-**Sessions survive restarts.** They are in the database. A session ends after 30 days unused, at sign-out, or when the user is disabled, deleted or has their password reset. `seen_at` is written at most once an hour per session, not on every request.
+**Sessions survive restarts.** They are in the database. A session ends after `SESSION_DAYS` unused, at sign-out, or when the user is disabled, deleted or has their password reset. `seen_at` is written at most once an hour per session, not on every request.
 
 ## Configuration
 
@@ -209,13 +212,14 @@ Every setting is an environment variable. Secrets also read from `<NAME>_FILE` (
 | `OIDC_TRUST_UNVERIFIED_EMAIL` | `false` | Link by email even when `email_verified` isn't `true`. |
 | `OIDC_GROUPS_CLAIM` | — | The ID token claim holding groups, e.g. `groups`. |
 | `OIDC_ADMIN_GROUP` | — | Members are admins, others users. Needs `OIDC_GROUPS_CLAIM`. |
+| `SESSION_DAYS` | `30` | A session ends after this many days unused. |
 | `TRUSTED_PROXIES` | — | Phase W. Comma-separated IPs or CIDRs whose `X-Forwarded-For` is believed, e.g. `172.16.0.0/12`. |
 
 The redirect URI to register at the provider is `PUBLIC_URL` + `/api/auth/oidc/callback`, and the post-logout URI is `PUBLIC_URL` + `/sign-in`. The server logs both at start when OIDC is on; the admin UI (W) shows them.
 
 `.env.example` and `compose.yaml` gain the variables, commented out, with `OIDC_CLIENT_SECRET_FILE` shown against a compose `secrets:` entry. The README's Docker section says what to set for each case.
 
-Not configurable, on purpose: session lifetime (30 days), argon2 parameters (the crate's defaults, which follow OWASP), cookie name, rate limits.
+Not configurable, on purpose: argon2 parameters (the crate's defaults, which follow OWASP), cookie name, rate limits.
 
 ## Server seams
 
@@ -226,14 +230,14 @@ Not configurable, on purpose: session lifetime (30 days), argon2 parameters (the
 | Public (no session) | |
 |---|---|
 | `GET /api/health` | `{ok, version}` signed out (the Docker `HEALTHCHECK` uses it); adds `scan` when signed in, since it names library folders. |
-| `GET /api/auth` | The caller's user or `null`, whether the server is in setup, whether auth is disabled, and OIDC's button text and auto-launch. The web app's first call. |
+| `GET /api/auth` | The caller's user (with their preferences) or `null`, whether the server is in setup, whether auth is disabled, and OIDC's button text and auto-launch. The web app's first call. |
 | `POST /api/auth/setup` | Setup code, username, password. `409` once an admin exists. |
 | `POST /api/auth/sign-in` | Local sign-in. |
 | `POST /api/auth/sign-out` | Ends the session if there is one. |
 | `GET /api/auth/oidc/start`, `GET /api/auth/oidc/callback` | OIDC. |
 | the web app's files and SPA shell | They hold no data. |
 
-Behind the auth layer: the other 14 routes of today, plus `/api/me/*` (own account, API keys) and `/api/admin/*` (W). The `/api/{*rest}` 404 stays last, after the auth layer, so an unknown path signed out is `401`, not a hint about which paths exist.
+Behind the auth layer: the other 14 routes of today, plus `/api/me/*` (own account: `PUT /api/me/preferences/{key}`; API keys in W) and `/api/admin/*` (W). The `/api/{*rest}` 404 stays last, after the auth layer, so an unknown path signed out is `401`, not a hint about which paths exist.
 
 ### The auth layer
 
@@ -247,11 +251,11 @@ A `middleware::from_fn_with_state` on the private router:
 
 Admin-only routes check `role` in one small extractor (`Admin`), used by the handlers that need it.
 
-**Which routes are admin-only?** Reading, listening and saving a position are for every user. `POST /api/library/scan`, `process`, and the review actions (`confirm`, `split`, `choose`, `pair`) change the shared library, so they are admin-only (see [Open questions](#open-questions)).
+**Which routes are admin-only?** Reading, listening and saving a position are for every user. `POST /api/library/scan`, `process`, and the review actions (`confirm`, `split`, `choose`, `pair`) change the shared library, so they are admin-only (see [Decisions](#decisions)).
 
 ### Cookie
 
-`earmark_session=<32 random bytes, base64url>; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`, plus `Secure` when `PUBLIC_URL` is `https`. The database holds only its SHA-256.
+`earmark_session=<32 random bytes, base64url>; HttpOnly; SameSite=Lax; Path=/; Max-Age=<SESSION_DAYS in seconds>`, plus `Secure` when `PUBLIC_URL` is `https`. The database holds only its SHA-256.
 
 ### Media requests
 
@@ -261,12 +265,23 @@ Admin-only routes check `role` in one small extractor (`Admin`), used by the han
 
 The SPA shell and its assets stay public. In `packages/screens`:
 
-- `DataClient` gains `auth()`, `signIn()`, `setup()` and `signOut()`.
+- `DataClient` gains `auth()`, `signIn()`, `setup()`, `signOut()` and `savePreference()`.
 - The root route calls `auth()` before anything else: in setup, it goes to `/setup`; signed out, to `/sign-in?next=<path>`; otherwise on as now.
 - `httpClient`'s `get`/`send` turn a `401` into a redirect to `/sign-in?next=<path>` (a session that ran out mid-read). The position save on page hide (`keepalive`) loses that one save, which is fine: the next sign-in picks up from the last saved one.
 - New screens: **Sign in** (username, password, the OIDC button, the error message from `?error=`) and **Setup** (code, username, password). Settings gains the account: who is signed in, Sign out, and (W) API keys and, for admins, users.
 
 All are shared screens in `packages/screens` with Storybook stories, so the mobile app can reuse them.
+
+### Preferences in the web app
+
+`useStored` (`packages/screens/src/stored.ts`) stays the one seam: `useAppearance` and the reader's `useSettings` keep calling it, unchanged. Local storage stays too, as this device's copy. It is what `themeScript` reads before the first paint, and what a future offline app reads. The server's copy is the truth.
+
+- **API.** `GET /api/auth` carries the user's `preferences`, so no second request is made before the first screen. `PUT /api/me/preferences/{key}` replaces one store (`earmark:appearance` or `earmark:reader`), so a reader save and an appearance save never overwrite each other. The body is a JSON object of at most 4 KiB; anything else is `400`.
+- **Sign-in and load.** When `auth()` answers, each store the server has is written to local storage with `save()`, which tells every reader and `watchTheme`, so the theme and the library size change at once. So a first sign-in on a new device takes the user's settings.
+- **Saving.** `save()` also sends the store with `client.savePreference(key, value)`. The root route hands `stored.ts` that function once `auth()` answers (one module-level setter, as `stored.ts` keeps its state today). A failed send logs and keeps the local copy; the next save sends it again.
+- **Before `/api/auth` answers.** This device's copy, as today: the right theme on a device used before, the system theme on a new one. The root route renders nothing else until `auth()` answers (it needs the answer to pick sign-in, setup or the app), so only the theme can change after first paint, and only on a new device.
+- **Upgrade.** On first load after the upgrade, a store the user has nothing saved for on the server takes this device's value: it is sent with `savePreference`. The first device to load wins; later devices then take the server's. Local storage also records whose copy it is (`earmark:user`, the user id), and a device's values are sent only when that is unset (from before the upgrade) or the same user.
+- **Sign-out** removes both stores and `earmark:user` from local storage. A session that ran out without a sign-out leaves them, but the owner check above keeps the next person from inheriting them.
 
 ## Crates
 
@@ -291,6 +306,7 @@ Not used:
 ### U: local accounts, sessions, per-user positions
 
 - Migration v12; `users`, `sessions`, and per-user positions through every position query.
+- Per-user preferences: the column, `PUT /api/me/preferences/{key}`, and `useStored` synced through `DataClient`.
 - Setup page with the setup code, the env bootstrap, local sign-in and sign-out, the auth layer, `AUTH_DISABLED`, the config checks at start.
 - The admin-only routes. `GET /api/auth`. Health split.
 - Web: Sign in, Setup, the root route check, the `401` redirect, Sign out in Settings.
@@ -302,18 +318,19 @@ Acceptance:
 
 - An upgraded database keeps every position, and they are the first admin's once setup completes it. Positions saved before setup (with `AUTH_DISABLED`) are too.
 - Two users read the same book; each sees their own position and library progress.
+- A user's theme, tint, library size and Aa settings follow them to a new device at sign-in. After the upgrade, the first device loaded keeps its settings and they become the user's.
 - Fresh install with `ADMIN_USERNAME`/`ADMIN_PASSWORD_FILE`: sign in works with no UI step. Without them, the log shows the setup code and the page needs it.
 - Every private route answers `401` without a session; a `PUT` with a foreign `Origin` answers `403`.
 - A session survives a container restart, and ends at sign-out, password reset and disable.
 - `reset-password` works while the server runs, and an OIDC-only account can then sign in with it.
 - The server refuses to start with `ADMIN_PASSWORD` and `ADMIN_PASSWORD_FILE` both set, or a `_FILE` it can't read, naming the variable.
 
-Tests (`cargo nextest`, in-process like `reader_endpoints`): the migration from a v11 database with positions; one table test over every route listing public vs private (fails when a route is added without a decision); a session's lifecycle; the Origin check; the rate limit; setup's code and `409`; the merge of a merged book's positions for two users. Bun tests for the client's `401` redirect and the root route's choice of page; Storybook stories for the two new screens.
+Tests (`cargo nextest`, in-process like `reader_endpoints`): the migration from a v11 database with positions; one table test over every route listing public vs private (fails when a route is added without a decision); a session's lifecycle; the Origin check; the rate limit; setup's code and `409`; the merge of a merged book's positions for two users. the preferences `PUT` (one store doesn't touch the other; a non-object or oversized body is `400`). Bun tests for the client's `401` redirect, the root route's choice of page, and `stored.ts`: server values win at load, a store the server lacks is sent from the device, a save is sent, sign-out clears both stores; Storybook stories for the two new screens.
 
 ### V: OIDC sign-in
 
 - `openidconnect` client from discovery; start and callback; pending logins in memory; JWKS refresh on an unknown key.
-- Linking by (issuer, `sub`), first-time linking by `OIDC_LINK_BY`, auto-register, roles from groups.
+- Linking by (issuer, `sub`), first-time linking by `OIDC_LINK_BY`, auto-register, roles from groups, and the last-admin guard (W reuses it).
 - RP-initiated logout. The sign-in button and auto-launch. The failure codes and messages above.
 
 Acceptance:
@@ -339,11 +356,12 @@ Tests: a mock provider in-process (an axum router serving discovery, JWKS, token
 | unknown user, auto-register off | `oidc_no_account` |
 | unknown user, auto-register on | new account, username de-duplicated |
 | in `OIDC_ADMIN_GROUP` / not | admin / user, and it changes at the next sign-in |
+| the only admin, no longer in `OIDC_ADMIN_GROUP` | stays admin, logged |
 | `next=https://evil.example` | redirects to `/` |
 
 ### W: admin, API keys, audit, proxies, guide
 
-- Admin UI in Settings: list users with last sign-in; create, disable, delete; reset a local password; link or unlink an OIDC identity; the redirect URIs to register. The last admin can't be demoted, disabled or deleted.
+- Admin UI in Settings: list users with last sign-in; create, disable, delete; reset a local password; link or unlink an OIDC identity; the redirect URIs to register. V's last-admin guard also stops demoting, disabling or deleting the last admin here.
 - API keys (migration v13: `api_keys`), in Settings for every user.
 - Audit log (v13: `audit`): sign-ins and failures, sign-outs, and every admin action, with user, IP and time. Kept 90 days. Shown to admins.
 - `TRUSTED_PROXIES`, the client IP from `X-Forwarded-For` only through them, and a per-IP sign-in limit.
@@ -351,7 +369,7 @@ Tests: a mock provider in-process (an axum router serving discovery, JWKS, token
 
 Acceptance: an admin manages users without the database; a key works as `Bearer`, stops when revoked or expired, and is shown only once; the audit log records a failed sign-in with its reason; behind a trusted proxy the log shows the real client IP, and an untrusted `X-Forwarded-For` is ignored.
 
-Tests: the last-admin guard; key expiry and revoke; proxy trust (trusted vs untrusted peer); an admin route answers `403` for a user.
+Tests: the last-admin guard in the admin routes; key expiry and revoke; proxy trust (trusted vs untrusted peer); an admin route answers `403` for a user.
 
 ### Later: mobile sign-in
 
@@ -367,14 +385,19 @@ What U and V must not rule out:
 
 Also later: a read-only guest role.
 
-## Open questions
+## Decisions
 
-| Question | Recommended answer |
+Answered by the user on 2026-12-15, except where marked as a recommendation.
+
+| Question | Answer |
 |---|---|
 | Naming: unprefixed (`OIDC_ISSUER`) or `EARMARK_OIDC_ISSUER`? | Unprefixed, matching every existing variable (see [Configuration](#configuration)). |
-| Should the library-changing routes (rescan, Sync again, the review actions) be admin-only? | Yes. They change what every reader sees. A household's second reader rarely needs them; if they do, make them admin. |
+| Should the library-changing routes (rescan, Sync again, the review actions) be admin-only? | Yes. They change what every reader sees. |
 | A fresh server with nothing set: refuse to start, or serve setup only? | Serve setup only, guarded by the setup code in the log. Refuse to start only on broken config. |
-| Default for `OIDC_LINK_BY`? | `email`, which with the verified-email rule is safe and needs no admin step. |
-| Should display preferences (theme, tint, library size) follow the user? | Not now: they stay per device. |
-| Sessions after a container restart? | They survive (stored in the database). |
-| Keep the audit log how long? | 90 days, not configurable. |
+| Where do existing positions go? | To user 1, the placeholder admin that setup or the env bootstrap completes. |
+| Should preferences (theme, tint, library size) follow the user? | Yes, stored on the server per user, from phase U. The reader's Aa settings too (one mechanism). |
+| Can OIDC group sync demote the last admin? | No. The guard is in V; W reuses it. |
+| Session lifetime and rate limits configurable? | `SESSION_DAYS` (default 30) is. Rate limits stay fixed. |
+| Default for `OIDC_LINK_BY`? | Recommendation: `email`, which with the verified-email rule is safe and needs no admin step. |
+| Sessions after a container restart? | Recommendation: they survive (stored in the database). |
+| Keep the audit log how long? | Recommendation: 90 days, not configurable. |
