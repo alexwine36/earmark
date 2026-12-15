@@ -19,7 +19,7 @@ export const signInUrl = (next: string) =>
 
 /**
  * `next` from the sign-in page's URL if it is a path on this site, else the library. It is
- * resolved as the browser would (`/\\evil.example` and `/\t/evil.example` are other sites).
+ * resolved as the browser would (`/\evil.example` and `/\t/evil.example` are other sites).
  */
 export function safeNext(next: unknown) {
   const here = "http://earmark.invalid";
