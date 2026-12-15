@@ -65,7 +65,7 @@ Authorization code flow with PKCE (S256), as a confidential client.
 6. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP` set, the role follows the claim at every sign-in: in the group, admin; not, user. Without them, roles are set in Earmark only. A sign-in never demotes the last admin who can sign in: they stay admin, and the log says `not demoting "<name>": the last admin (not in OIDC_ADMIN_GROUP)`. Phase W's admin UI uses the same guard.
 7. It creates the session and redirects to `next` (a same-site path only; anything else becomes `/`).
 
-Pending logins live in memory: a restart in the middle of a sign-in means pressing the button again. Discovery runs at start and is cached. When a token's key ID isn't in the cached JWKS, the server rediscovers once and retries, which covers key rotation. If the provider is down at start, the server still starts, logs it, and retries discovery on the next OIDC sign-in; local sign-in is unaffected.
+Pending logins live in memory: a restart in the middle of a sign-in means pressing the button again. Step 2 also sets a cookie holding `state` (`earmark_oidc`: `HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oidc`, 10 minutes), and the callback refuses a `state` that isn't the cookie's (`oidc_state`) and clears it: otherwise another site could send a visitor to the callback with its own code, signing them in as the attacker. Discovery runs at start and is cached. When a token's key ID isn't in the cached JWKS, the server rediscovers once and retries, which covers key rotation. If the provider is down at start, the server still starts, logs it, and retries discovery on the next OIDC sign-in; local sign-in is unaffected.
 
 #### First-time linking
 
@@ -78,6 +78,8 @@ An identity that isn't linked yet links to an existing account, or registers a n
 | `none` | Never links; an admin links accounts by hand (phase W). |
 
 No match: with `OIDC_AUTO_REGISTER=true` a new account is created (username from `preferred_username`, a number added if it is taken; no local password). With it off (the default), sign-in is refused.
+
+An email the token doesn't say is verified never links. With `OIDC_AUTO_REGISTER=true` the identity then gets a new account; with it off, sign-in is refused with `oidc_unverified_email` (rather than `oidc_no_account`), so the person learns why.
 
 Once linked, the account is found by (issuer, `sub`) only. A later change of email at the provider changes nothing.
 
@@ -128,7 +130,7 @@ Each failure has a reason code (for tests and logs) and a message (for the scree
 | `oidc_no_account` | No account here matches your sign-in. Ask an admin to add you. | `sub`, email, username, and that `OIDC_AUTO_REGISTER` is off |
 | `oidc_provider_error` | The sign-in provider said: *{error_description}*. | the error query parameters |
 
-OIDC failures redirect to `/sign-in?error=<code>` and the page shows the message. Tokens, codes, secrets and passwords never appear in a log line or an error.
+OIDC failures redirect to `/sign-in?error=<code>` and the page shows the message; the one table of messages is in `packages/screens` (the server only logs). For `oidc_exchange` and `oidc_provider_error` the provider's words come as `&detail=`: anyone can write that into a link, so the page shows it only inside those two messages, as text, cut at 200 characters. Tokens, codes, secrets and passwords never appear in a log line or an error.
 
 ## Data model
 
