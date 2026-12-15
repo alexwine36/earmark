@@ -971,7 +971,13 @@ mod tests {
         let t = test(|_| {}).await;
         t.linked("ada", "ada-sub", false);
         let k1 = key(1, "k1");
-        let cases: [(&str, Box<dyn FnOnce(&mut Value)>, &CoreRsaPrivateSigningKey); 4] = [
+        // What the log says, how the token is changed, and the key that signs it.
+        type Case<'a> = (
+            &'a str,
+            Box<dyn FnOnce(&mut Value)>,
+            &'a CoreRsaPrivateSigningKey,
+        );
+        let cases: [Case; 4] = [
             ("nonce", Box::new(|c| c["nonce"] = json!("another")), &k1),
             ("Expired", Box::new(|c| c["exp"] = json!(now() - 3600)), &k1),
             (

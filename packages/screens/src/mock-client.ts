@@ -293,7 +293,7 @@ export function mockClient(
         );
       return mockMe;
     },
-    signOut: async () => {},
+    signOut: async () => ({ logoutUrl: null }),
     savePreference: async () => {},
     listBooks: async () => books,
     health: async () => ({ ok: true, version: "0.1.0", scan }),

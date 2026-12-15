@@ -11,7 +11,7 @@ const meta = {
   title: "Screens/Sign in",
   component: SignInScreen,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onSignedIn: fn() },
+  args: { client: mockClient(), onSignedIn: fn(), onProvider: fn() },
 } satisfies Meta<typeof SignInScreen>;
 
 export default meta;
@@ -32,6 +32,59 @@ export const SignIn: Story = {
     await userEvent.type(canvas.getByLabelText("Password"), MOCK_PASSWORD);
     await userEvent.click(canvas.getByRole("button", { name: "Sign in" }));
     await expect(args.onSignedIn).toHaveBeenCalled();
+  },
+};
+
+/** With a sign-in provider: its button, and why the last try there failed. */
+const withProvider = (autoLaunch: boolean) => ({
+  ...mockClient(),
+  auth: async () => ({
+    user: null,
+    setup: false,
+    disabled: false,
+    oidc: { buttonText: "Sign in with Authentik", autoLaunch },
+  }),
+});
+
+/** The provider's words are quoted, and cut short: anyone can write them in a link. */
+export const ProviderRefused: Story = {
+  args: {
+    client: withProvider(false),
+    error: {
+      code: "oidc_exchange",
+      detail: `The code has expired.${" x".repeat(200)}`,
+    },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const alert = canvas.getByRole("alert");
+    await expect(alert).toHaveTextContent(
+      "The sign-in provider refused the sign-in: The code has expired.",
+    );
+    await expect(alert.textContent?.length).toBeLessThan(260);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Sign in with Authentik" }),
+    );
+    await expect(args.onProvider).toHaveBeenCalledOnce();
+  },
+};
+
+/** Auto-launch goes straight to the provider, unless `?local` asks for the form. */
+export const AutoLaunch: Story = {
+  args: { client: withProvider(true) },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Sign in with Authentik" });
+    await expect(args.onProvider).toHaveBeenCalled();
+  },
+};
+
+export const AutoLaunchLocal: Story = {
+  args: { client: withProvider(true), local: true },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Sign in with Authentik" });
+    await expect(args.onProvider).not.toHaveBeenCalled();
   },
 };
 

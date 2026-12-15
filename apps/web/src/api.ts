@@ -48,9 +48,7 @@ export const httpClient: DataClient = {
     (
       await send("POST", "/api/auth/setup", { code, username, password })
     ).json(),
-  signOut: async () => {
-    await send("POST", "/api/auth/sign-out", null);
-  },
+  signOut: async () => (await send("POST", "/api/auth/sign-out", null)).json(),
   savePreference: async (key, value) => {
     await send("PUT", `/api/me/preferences/${encodeURIComponent(key)}`, value);
   },
