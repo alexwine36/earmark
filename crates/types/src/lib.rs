@@ -260,7 +260,62 @@ pub struct Health {
     pub ok: bool,
     /// Earmark's version: the image's when it runs in one.
     pub version: String,
-    pub scan: ScanStatus,
+    /// Only for a signed-in caller: it names the library's folders.
+    pub scan: Option<ScanStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    Admin,
+    User,
+}
+
+/// The signed-in user, with the settings that follow them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct Me {
+    pub id: String,
+    /// `None` only for the first admin before setup (with `AUTH_DISABLED`).
+    pub username: Option<String>,
+    pub role: Role,
+    /// The client's stores by key (`earmark:appearance`, `earmark:reader`), as it saved them.
+    /// Opaque here: the client checks every value it reads.
+    // Exported (tests only) as `unknown`: specta refuses `Value`, whose numbers include i64.
+    #[cfg_attr(test, specta(type = std::collections::HashMap<String, specta_typescript::Unknown>))]
+    pub preferences: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `GET /api/auth`: who is calling, and what the server needs before anything else.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AuthStatus {
+    /// `None`: signed out.
+    pub user: Option<Me>,
+    /// No admin yet: only the setup page works.
+    pub setup: bool,
+    /// `AUTH_DISABLED`: no sign-in at all.
+    pub disabled: bool,
+}
+
+/// `POST /api/auth/sign-in`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SignIn {
+    pub username: String,
+    pub password: String,
+}
+
+/// `POST /api/auth/setup`: the code from the server's log, and the first admin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Setup {
+    pub code: String,
+    pub username: String,
+    pub password: String,
+}
+
+/// Why sign-in or setup failed: `code` for tests and logs, `message` for the screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AuthFailure {
+    pub code: String,
+    pub message: String,
 }
 
 /// The outcome of the library scan, so failures are visible outside the logs.
@@ -326,7 +381,11 @@ mod tests {
             .register::<ContentBlock>()
             .register::<Position>()
             .register::<Review>()
-            .register::<Health>();
+            .register::<Health>()
+            .register::<AuthStatus>()
+            .register::<SignIn>()
+            .register::<Setup>()
+            .register::<AuthFailure>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"

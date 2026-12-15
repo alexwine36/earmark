@@ -16,7 +16,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
     AudioChapter, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState,
-    Mode, Position, Tint,
+    Me, Mode, Position, Role, Tint,
 };
 
 /// A book's stable id.
@@ -266,16 +266,27 @@ const MIGRATIONS: &[&str] = &[
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
 
+/// Opens the database for the server, which owns every lease in it.
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
-    let mut conn = Connection::open(path)?;
-    // WAL keeps API reads from waiting on the worker's writes; in-memory databases ignore it.
-    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
-    migrate(&mut conn)?;
+    let conn = connect(path)?;
     // shortcut: every lease belongs to this process's workers, so leases left by a previous
     // run are dead and released now rather than after they expire; keep remote workers'
     // leases once they exist.
     release_leases(&conn, None)?;
+    Ok(conn)
+}
+
+/// Opens and migrates the database, leaving leases alone: for a second process beside a
+/// running server (`reset-password`), which SQLite's WAL allows.
+pub fn connect(path: &Path) -> anyhow::Result<Connection> {
+    let mut conn = Connection::open(path)?;
+    // WAL keeps API reads from waiting on the worker's writes; in-memory databases ignore it.
+    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    // A write from the other process waits its turn instead of failing.
+    conn.execute_batch(
+        "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+    )?;
+    migrate(&mut conn)?;
     Ok(conn)
 }
 
@@ -1293,6 +1304,202 @@ pub fn finish_job(
 }
 
 /// A sure book titled `title` in uppercase, known by its files.
+/// A signed-in user, as the auth layer hands them to handlers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct User {
+    pub id: i64,
+    pub role: Role,
+}
+
+/// The role in column `i`.
+fn role_at(r: &Row, i: usize) -> rusqlite::Result<Role> {
+    match r.get_ref(i)?.as_str()? {
+        "admin" => Ok(Role::Admin),
+        "user" => Ok(Role::User),
+        s => Err(rusqlite::Error::InvalidColumnType(i, s.into(), Type::Text)),
+    }
+}
+
+/// Whether the server is in setup: the first admin is still a placeholder.
+pub fn in_setup(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT username IS NULL FROM users WHERE id = ?1",
+        [FIRST_ADMIN],
+        |r| r.get(0),
+    )
+}
+
+/// Completes the placeholder first admin; false if it already was.
+pub fn complete_admin(conn: &Connection, username: &str, hash: &str) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE users SET username = ?2, password_hash = ?3
+         WHERE id = ?1 AND username IS NULL",
+        params![FIRST_ADMIN, username, hash],
+    )?;
+    Ok(n == 1)
+}
+
+/// An account found by username (any case): the user, their password hash (`None`: no
+/// local password) and whether it is turned off.
+pub struct Account {
+    pub user: User,
+    pub hash: Option<String>,
+    pub disabled: bool,
+}
+
+pub fn account(conn: &Connection, username: &str) -> rusqlite::Result<Option<Account>> {
+    conn.query_row(
+        "SELECT id, role, password_hash, disabled FROM users WHERE username = ?1",
+        [username],
+        |r| {
+            Ok(Account {
+                user: User {
+                    id: r.get(0)?,
+                    role: role_at(r, 1)?,
+                },
+                hash: r.get(2)?,
+                disabled: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Starts a session for `user` (its token's hash), and records the sign-in. Sessions unused
+/// for `max_age` seconds go first.
+pub fn create_session(
+    conn: &Connection,
+    token_hash: &str,
+    user: i64,
+    now: u64,
+    max_age: u64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM sessions WHERE seen_at + ?2 <= ?1",
+        [now, max_age],
+    )?;
+    conn.execute(
+        "INSERT INTO sessions (token_hash, user_id, created_at, seen_at) VALUES (?1, ?2, ?3, ?3)",
+        params![token_hash, user, now],
+    )?;
+    conn.execute(
+        "UPDATE users SET last_login_at = ?2 WHERE id = ?1",
+        params![user, now],
+    )?;
+    Ok(())
+}
+
+/// The user of a session used in the last `max_age` seconds. Its last use is written at
+/// most once an hour, not on every request.
+pub fn session_user(
+    conn: &Connection,
+    token_hash: &str,
+    now: u64,
+    max_age: u64,
+) -> rusqlite::Result<Option<User>> {
+    let Some((user, seen_at)) = conn
+        .query_row(
+            "SELECT u.id, u.role, s.seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = ?1 AND s.seen_at + ?3 > ?2",
+            params![token_hash, now, max_age],
+            |r| {
+                let user = User {
+                    id: r.get(0)?,
+                    role: role_at(r, 1)?,
+                };
+                Ok((user, r.get::<_, u64>(2)?))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    if now.saturating_sub(seen_at) >= 3600 {
+        conn.execute(
+            "UPDATE sessions SET seen_at = ?2 WHERE token_hash = ?1",
+            params![token_hash, now],
+        )?;
+    }
+    Ok(Some(user))
+}
+
+pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])?;
+    Ok(())
+}
+
+/// The user as `GET /api/auth` shows them, with their preferences.
+pub fn me(conn: &Connection, user: i64) -> rusqlite::Result<Me> {
+    conn.query_row(
+        "SELECT username, role, preferences FROM users WHERE id = ?1",
+        [user],
+        |r| {
+            Ok(Me {
+                id: user.to_string(),
+                username: r.get(0)?,
+                role: role_at(r, 1)?,
+                preferences: json(r, 2)?,
+            })
+        },
+    )
+}
+
+/// Replaces one of the user's preference stores (`value`: a JSON object).
+pub fn save_preference(
+    conn: &Connection,
+    user: i64,
+    key: &str,
+    value: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE users SET preferences = json_set(preferences, '$.' || json_quote(?2), json(?3))
+         WHERE id = ?1",
+        params![user, key, value],
+    )?;
+    Ok(())
+}
+
+/// Sets the account's password, turns it on, makes it admin with `admin`, and ends its
+/// sessions; false if there's no such username.
+pub fn reset_password(
+    conn: &mut Connection,
+    username: &str,
+    hash: &str,
+    admin: bool,
+) -> rusqlite::Result<bool> {
+    let tx = conn.transaction()?;
+    let n = tx.execute(
+        "UPDATE users SET password_hash = ?2, disabled = 0,
+           role = iif(?3, 'admin', role)
+         WHERE username = ?1",
+        params![username, hash, admin],
+    )?;
+    tx.execute(
+        "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?1)",
+        [username],
+    )?;
+    tx.commit()?;
+    Ok(n == 1)
+}
+
+/// Every username, in order.
+pub fn usernames(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    conn.prepare("SELECT username FROM users WHERE username IS NOT NULL ORDER BY username")?
+        .query_map([], |r| r.get(0))?
+        .collect()
+}
+
+/// A reader who isn't an admin, as an admin would add them (phase W).
+#[cfg(test)]
+pub fn test_user(conn: &Connection, name: &str) -> i64 {
+    conn.execute(
+        "INSERT INTO users (username, role, created_at) VALUES (?1, 'user', 0)",
+        [name],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
 #[cfg(test)]
 pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
     let files = |p: &[&str]| -> Vec<library::File> {
@@ -1855,16 +2062,6 @@ mod tests {
         let path = std::env::temp_dir().join(format!("earmark-{name}-{}.db", std::process::id()));
         remove_db(&path);
         path
-    }
-
-    /// A second reader, as an admin would add them.
-    pub fn test_user(conn: &Connection, name: &str) -> i64 {
-        conn.execute(
-            "INSERT INTO users (username, role, created_at) VALUES (?1, 'user', 0)",
-            [name],
-        )
-        .unwrap();
-        conn.last_insert_rowid()
     }
 
     #[test]

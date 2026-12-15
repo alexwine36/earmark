@@ -1,6 +1,7 @@
 //! Earmark server: scans the library folders, processes books with its worker,
 //! and serves both over HTTP.
 
+mod auth;
 mod covers;
 mod db;
 mod reader;
@@ -17,12 +18,12 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path as UrlPath, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{any, get, post},
+    routing::{any, get, post, put},
 };
 use library::{Book, Item};
 use rusqlite::Connection;
@@ -43,6 +44,7 @@ struct Config {
     /// The web app's build (`apps/web/dist/client`).
     web_dir: PathBuf,
     worker: worker::Config,
+    auth: auth::Config,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -77,7 +79,7 @@ impl Config {
         );
         Ok(Self {
             library_dirs,
-            data_dir: var("DATA_DIR").unwrap_or_else(|| "data".into()).into(),
+            data_dir: data_dir(),
             scan_interval: Duration::from_secs(interval),
             port: num("PORT", 8080)?,
             web_dir: var("WEB_DIR").unwrap_or_else(|| "/app/web".into()).into(),
@@ -86,8 +88,13 @@ impl Config {
                 model: var("MODEL").unwrap_or_else(|| "base.en".into()),
                 workers: num("WORKERS", 1)?,
             },
+            auth: auth::Config::from_env()?,
         })
     }
+}
+
+fn data_dir() -> PathBuf {
+    var("DATA_DIR").unwrap_or_else(|| "data".into()).into()
 }
 
 struct AppState {
@@ -111,10 +118,11 @@ struct AppState {
     cover_waiting: AtomicBool,
     /// The books as last matched, with their ids: what `covers::update` looks at.
     matched: Mutex<Arc<Vec<(db::BookId, Book)>>>,
+    auth: auth::Auth,
 }
 
 impl AppState {
-    fn new(db: Connection, covers: PathBuf) -> Arc<Self> {
+    fn new(db: Connection, covers: PathBuf, auth: auth::Config) -> Arc<Self> {
         Arc::new(Self {
             db: Mutex::new(db),
             scan: Mutex::default(),
@@ -126,6 +134,7 @@ impl AppState {
             covering: Mutex::default(),
             cover_waiting: AtomicBool::default(),
             matched: Mutex::default(),
+            auth: auth::Auth::new(auth),
         })
     }
 
@@ -154,9 +163,16 @@ impl AppState {
 
 type Shared = Arc<AppState>;
 
+/// The public routes, then the rest behind the auth layer: a new route is private unless
+/// it's added to the public ones. One Origin check covers both.
 fn router(state: Shared) -> Router {
-    Router::new()
+    let public = Router::new()
         .route("/api/health", get(health))
+        .route("/api/auth", get(auth::status))
+        .route("/api/auth/setup", post(auth::setup))
+        .route("/api/auth/sign-in", post(auth::sign_in))
+        .route("/api/auth/sign-out", post(auth::sign_out));
+    let private = Router::new()
         .route("/api/library", get(library))
         .route("/api/library/scan", post(scan::trigger))
         .route("/api/books/{id}", get(book))
@@ -174,8 +190,20 @@ fn router(state: Shared) -> Router {
             "/api/books/{id}/position",
             get(reader::position).put(reader::save_position),
         )
-        // Unknown API paths stay 404 instead of falling through to the web app.
+        .route("/api/me/preferences/{key}", put(auth::save_preference))
+        // Unknown API paths stay 404 instead of falling through to the web app; signed out,
+        // 401, which says nothing about which paths exist.
         .route("/api/{*rest}", any(StatusCode::NOT_FOUND))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_user,
+        ));
+    public
+        .merge(private)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::check_origin,
+        ))
         .with_state(state)
 }
 
@@ -209,12 +237,15 @@ async fn cache_control(req: Request, next: Next) -> Response {
     res
 }
 
-async fn health(State(s): State<Shared>) -> Json<Health> {
+/// Public, for the Docker `HEALTHCHECK`; the scan only for a signed-in caller, since it
+/// names the library's folders.
+async fn health(State(s): State<Shared>, headers: HeaderMap) -> Json<Health> {
+    let signed_in = matches!(auth::caller(&s, &headers), Ok(Some(_)));
     Json(Health {
         ok: true,
         // The image's version when built as one (Dockerfile), else this crate's.
         version: var("EARMARK_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
-        scan: s.scan.lock().expect("scan lock poisoned").clone(),
+        scan: signed_in.then(|| s.scan.lock().expect("scan lock poisoned").clone()),
     })
 }
 
@@ -259,15 +290,17 @@ pub fn tagged(
     Ok((tags, [(header::CONTENT_TYPE, content_type)], body).into_response())
 }
 
-async fn library(State(s): State<Shared>) -> Result<Json<Vec<LibraryBook>>, ApiError> {
-    db::library(&s.db(), db::FIRST_ADMIN)
-        .map(Json)
-        .map_err(internal)
+async fn library(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+) -> Result<Json<Vec<LibraryBook>>, ApiError> {
+    db::library(&s.db(), user.id).map(Json).map_err(internal)
 }
 
 /// A book's status, processing progress and audio durations.
 async fn book(
     State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<Json<types::BookDetail>, ApiError> {
     // Probes the audio and its chapters if nothing has yet; the book still shows without.
@@ -275,7 +308,7 @@ async fn book(
         Ok(files) if !files.is_empty() => reader::audio_chapters(&s, id, files).await.map(drop),
         other => other.map(drop),
     };
-    let detail = db::book(&s.db(), db::FIRST_ADMIN, id)
+    let detail = db::book(&s.db(), user.id, id)
         .map_err(internal)?
         .ok_or_else(not_found)?;
     if let Err((code, e)) = probed
@@ -288,6 +321,7 @@ async fn book(
 
 /// Processes the book again from scratch.
 async fn process(
+    _: auth::Admin,
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
 ) -> Result<StatusCode, ApiError> {
@@ -315,6 +349,10 @@ fn main() -> Result<()> {
     {
         return Err(e).context("reading .env");
     }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "reset-password") {
+        return auth::reset_password(&db_path(&data_dir())?, &args[1..]);
+    }
     let rt = tokio::runtime::Runtime::new()?;
     let served = rt.block_on(serve(Config::from_env()?));
     // Exits without waiting for a scan in progress: it writes nothing once the database
@@ -334,12 +372,31 @@ async fn serve(cfg: Config) -> Result<()> {
     let state = AppState::new(
         db::open(&db_path(&cfg.data_dir)?)?,
         cfg.data_dir.join("covers"),
+        cfg.auth,
     );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     // `docker stop` sends SIGTERM, then kills the server 10 s later.
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     eprintln!("listening on {}", listener.local_addr()?);
+    let base = state.auth.config.origin.clone();
+    auth::bootstrap(
+        &state,
+        &base.unwrap_or_else(|| format!("http://<this server>:{}", cfg.port)),
+    )?;
+    if state.auth.config.disabled {
+        tokio::spawn(async {
+            // The first tick is now: at start, then hourly.
+            let mut hourly = tokio::time::interval(Duration::from_secs(3600));
+            loop {
+                hourly.tick().await;
+                eprintln!(
+                    "WARNING: AUTH_DISABLED=true: anyone who can reach this server can read, \
+                     change and delete everything. Use it only on a trusted network."
+                );
+            }
+        });
+    }
     // Without a writable model cache a model can't download: each book then stops once,
     // needing attention with the reason, and Sync again recovers it once the cache is fixed.
     // A read-only cache that already holds the model still works, so this only warns.
@@ -487,6 +544,7 @@ mod tests {
                 model: "tiny.en".into(),
                 workers: 1,
             },
+            auth: auth::Config::off(),
         }));
         let job = Connection::open(&db).unwrap();
         let state = || -> (String, i64) {
@@ -572,7 +630,7 @@ mod tests {
     async fn serves_library() {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/b/a.epub"], &[])]).unwrap();
-        let res = router(AppState::new(conn, PathBuf::new()))
+        let res = router(AppState::new(conn, PathBuf::new(), auth::Config::off()))
             .oneshot(Request::get("/api/library").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -671,7 +729,7 @@ mod tests {
             [serde_json::to_string(&spec).unwrap()],
         )
         .unwrap();
-        let state = AppState::new(conn, PathBuf::new());
+        let state = AppState::new(conn, PathBuf::new(), auth::Config::off());
         let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
@@ -833,7 +891,11 @@ mod tests {
         std::fs::write(dir.join("_shell.html"), "<html>shell</html>").unwrap();
         std::fs::write(dir.join("assets/app-abc.js"), "js").unwrap();
         let app = app(
-            AppState::new(db::open(Path::new(":memory:")).unwrap(), PathBuf::new()),
+            AppState::new(
+                db::open(Path::new(":memory:")).unwrap(),
+                PathBuf::new(),
+                auth::Config::off(),
+            ),
             &dir,
         );
         let call = |uri: &'static str| {
@@ -877,7 +939,7 @@ mod tests {
             db::test_book("hc", &["/b.epub"], &["/b.mp3"]),
         ];
         db::replace_library(&mut conn, &books).unwrap();
-        let state = AppState::new(conn, PathBuf::new());
+        let state = AppState::new(conn, PathBuf::new(), auth::Config::off());
         let app = router(state.clone());
         let call = |req: Request<Body>| {
             let app = app.clone();
@@ -917,6 +979,7 @@ mod tests {
         let state = AppState::new(
             db::open(Path::new(":memory:")).unwrap(),
             root.with_extension("covers"),
+            auth::Config::off(),
         );
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 4);
@@ -983,6 +1046,7 @@ mod tests {
         let state = AppState::new(
             db::open(Path::new(":memory:")).unwrap(),
             root.with_extension("covers"),
+            auth::Config::off(),
         );
         // Titles this far apart pair only because the user said so.
         let paired = library::Decision::Pair {
@@ -1071,6 +1135,7 @@ mod tests {
         let state = AppState::new(
             db::open(Path::new(":memory:")).unwrap(),
             root.with_extension("covers"),
+            auth::Config::off(),
         );
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 3);

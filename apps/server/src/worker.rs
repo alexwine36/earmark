@@ -241,7 +241,7 @@ mod tests {
         };
         db::save_plan(&mut conn, &c, &spec, &[0, 20_000, 40_000], 20_000).unwrap();
         let mut w = Worker {
-            state: AppState::new(conn, PathBuf::new()),
+            state: AppState::new(conn, PathBuf::new(), crate::auth::Config::off()),
             cfg: Arc::new(Config {
                 engine: spec.engine.clone(),
                 model: spec.model.clone(),

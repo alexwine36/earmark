@@ -6,6 +6,22 @@ export type AudioChapter = {
 	startMs: number,
 };
 
+/**  Why sign-in or setup failed: `code` for tests and logs, `message` for the screen. */
+export type AuthFailure = {
+	code: string,
+	message: string,
+};
+
+/**  `GET /api/auth`: who is calling, and what the server needs before anything else. */
+export type AuthStatus = {
+	/**  `None`: signed out. */
+	user?: Me | null,
+	/**  No admin yet: only the setup page works. */
+	setup: boolean,
+	/**  `AUTH_DISABLED`: no sign-in at all. */
+	disabled: boolean,
+};
+
 export type BlockKind = { kind: "paragraph" } | { kind: "heading" } | 
 /**  `href` is the image's path in the EPUB; `/api/books/{id}/assets/{href}` serves it. */
 { kind: "image"; href: string };
@@ -63,7 +79,8 @@ export type Health = {
 	ok: boolean,
 	/**  Earmark's version: the image's when it runs in one. */
 	version: string,
-	scan: ScanStatus,
+	/**  Only for a signed-in caller: it names the library's folders. */
+	scan?: ScanStatus | null,
 };
 
 /**  A book's chunk jobs by state. */
@@ -163,6 +180,19 @@ export type MatchState =
  */
 "needsReview";
 
+/**  The signed-in user, with the settings that follow them. */
+export type Me = {
+	id: string,
+	/**  `None` only for the first admin before setup (with `AUTH_DISABLED`). */
+	username?: string | null,
+	role: Role,
+	/**
+	 *  The client's stores by key (`earmark:appearance`, `earmark:reader`), as it saved them.
+	 *  Opaque here: the client checks every value it reads.
+	 */
+	preferences: { [key in string]: unknown },
+};
+
 /**  Which view the reader was in. */
 export type Mode = "read" | "listen";
 
@@ -207,6 +237,8 @@ export type Review = {
 	with?: string | null,
 };
 
+export type Role = "admin" | "user";
+
 /**  The outcome of the library scan, so failures are visible outside the logs. */
 export type ScanStatus = {
 	/**  Unix seconds. */
@@ -218,6 +250,19 @@ export type ScanStatus = {
 	 *  they were.
 	 */
 	unreadable: string[],
+};
+
+/**  `POST /api/auth/setup`: the code from the server's log, and the first admin. */
+export type Setup = {
+	code: string,
+	username: string,
+	password: string,
+};
+
+/**  `POST /api/auth/sign-in`. */
+export type SignIn = {
+	username: string,
+	password: string,
 };
 
 /**  One copy of a book on disk, with what its metadata says. */
