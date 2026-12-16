@@ -56,8 +56,7 @@ struct Code {
     id_token: Option<String>,
 }
 
-/// A device's name is at most this many characters, and the app's `state` this many bytes.
-const MAX_DEVICE: usize = 100;
+/// The app's `state` is at most this many bytes.
 const MAX_STATE: usize = 512;
 
 #[derive(Deserialize)]
@@ -75,30 +74,32 @@ fn bad(code: &'static str, message: &str) -> Response {
 
 /// The app opens this in the system browser: it checks what the app sent, and shows the
 /// normal sign-in page for it.
-pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<StartQuery>) -> Response {
+pub async fn start(
+    State(s): State<Shared>,
+    ip: ClientIp,
+    Query(q): Query<StartQuery>,
+) -> Result<Redirect, Response> {
     if s.auth.config.disabled {
-        return StatusCode::NOT_FOUND.into_response();
+        return Err(StatusCode::NOT_FOUND.into_response());
     }
-    let start = match checked(&s, q) {
-        Ok(start) => start,
-        Err(e) => return e,
-    };
+    let start = checked(&s, q)?;
     // Each start holds memory: limited as the provider's are.
     if let Some(ip) = ip.key()
         && let Err((wait, count)) = s.auth.start_limit.attempt(&ip, Instant::now())
     {
         eprintln!("app sign-in refused: {ip} started {count} sign-ins in 15 minutes");
-        return auth::rate_limited(wait);
+        return Err(auth::rate_limited(wait));
     }
     let id = random(32);
     if !s.auth.mobile.starts.put(id.clone(), start, Instant::now()) {
-        return failure(
+        return Err(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "oidc_busy",
             "Too many sign-ins are in progress. Try again in a minute.",
-        );
+        ));
     }
-    Redirect::to(&format!("/sign-in?mobile={id}")).into_response()
+    // The id is base64url: nothing to escape.
+    Ok(Redirect::to(&format!("/sign-in?mobile={id}")))
 }
 
 /// What the app sent to `start`, checked: an allowed return URI, a `state`, a device name
@@ -116,14 +117,7 @@ fn checked(s: &Shared, q: StartQuery) -> Result<Start, Response> {
     if state.is_empty() || state.len() > MAX_STATE {
         return Err(bad("state", "The app sent no state, or a too long one."));
     }
-    let device = q.device.unwrap_or_default().trim().to_owned();
-    if device.is_empty() || device.chars().count() > MAX_DEVICE || device.contains(char::is_control)
-    {
-        return Err(bad(
-            "device",
-            &format!("The app must name the device, in at most {MAX_DEVICE} characters."),
-        ));
-    }
+    let device = auth::valid_name(&q.device.unwrap_or_default(), "device", "the device")?;
     // The challenge of a 32-byte verifier hash, base64url: 43 characters. `plain` is refused.
     let challenge = q.code_challenge.unwrap_or_default();
     let s256 = q.code_challenge_method.as_deref() == Some("S256");
@@ -163,9 +157,6 @@ pub fn signed_in(s: &Shared, mobile: &str, user: i64, id_token: Option<&str>) ->
     Some(url.into())
 }
 
-/// Why `signed_in` found no start, for the screen.
-pub const EXPIRED: &str = "The sign-in took too long. Start again in the app.";
-
 /// The sign-in page's password form, for a sign-in the app started: as `/api/auth/sign-in`,
 /// but answering where the browser goes back to the app, and setting no cookie.
 pub async fn sign_in(
@@ -180,8 +171,12 @@ pub async fn sign_in(
     } = b;
     let form = SignIn { username, password };
     auth::with_password(&s, &ip, form, |s, user| {
-        let url =
-            signed_in(s, &mobile, user, None).ok_or_else(|| bad("mobile_expired", EXPIRED))?;
+        let url = signed_in(s, &mobile, user, None).ok_or_else(|| {
+            bad(
+                "mobile_expired",
+                "The sign-in took too long. Start again in the app.",
+            )
+        })?;
         let mut res = Json(MobileSignedIn { url }).into_response();
         res.extensions_mut().insert(Outcome::SignedIn(user));
         Ok(res)
@@ -195,29 +190,42 @@ fn refused(why: &str) -> Response {
     failure(StatusCode::UNAUTHORIZED, "signed_out", "Sign in again.")
 }
 
-/// New tokens for a device: an access token and its expiry, and the refresh token's
-/// second part, which rotates.
+/// New tokens for a device, with the hashes the server keeps. The refresh token is
+/// `<family>.<secret>`: the family stays for the device's life, so an old refresh token is
+/// known as the device's; the secret changes at each refresh.
 struct Tokens {
     access: String,
-    secret: String,
+    refresh: String,
+    hashes: (String, String),
     expires_at: u64,
 }
 
 impl Tokens {
-    fn new(s: &Shared, now: u64) -> Self {
+    fn new(s: &Shared, now: u64, family: &str) -> Self {
+        let access = random(32);
+        let refresh = format!("{family}.{}", random(32));
         Self {
-            access: random(32),
-            secret: random(32),
+            hashes: (token_hash(&access), token_hash(&refresh)),
+            access,
+            refresh,
             expires_at: now + s.auth.config.access_secs,
         }
     }
 
-    /// The refresh token, `<family>.<secret>`: the family stays for the device's life, so
-    /// an old refresh token is known as the device's.
-    fn answer(self, s: &Shared, family: &str) -> Json<MobileTokens> {
+    /// What the server keeps of them; `ip`: where the device asked from.
+    fn stored<'a>(&'a self, ip: &'a ClientIp) -> db::DeviceTokens<'a> {
+        db::DeviceTokens {
+            access: &self.hashes.0,
+            expires_at: self.expires_at,
+            refresh: &self.hashes.1,
+            ip: ip.0.as_deref(),
+        }
+    }
+
+    fn answer(self, s: &Shared) -> Json<MobileTokens> {
         Json(MobileTokens {
             access_token: self.access,
-            refresh_token: format!("{family}.{}", self.secret),
+            refresh_token: self.refresh,
             expires_in: s.auth.config.access_secs,
         })
     }
@@ -235,7 +243,6 @@ pub async fn token(
     }
     let now = now();
     let ages = (now, s.auth.config.refresh_secs);
-    let new = Tokens::new(&s, now);
     match grant {
         MobileGrant::Code {
             code,
@@ -256,20 +263,14 @@ pub async fn token(
                 return Err(refused("the code verifier doesn't match the challenge"));
             }
             let family = random(32);
-            let refresh = format!("{family}.{}", new.secret);
-            let hashed = db::DeviceTokens {
-                access: &token_hash(&new.access),
-                expires_at: new.expires_at,
-                refresh: &token_hash(&refresh),
-            };
+            let new = Tokens::new(&s, now, &family);
             let made = db::create_device(
                 &s.db(),
                 c.user,
                 &c.start.device,
                 &token_hash(&family),
-                &hashed,
+                &new.stored(&ip),
                 c.id_token.as_deref(),
-                ip.0.as_deref(),
                 ages,
             )
             .map_err(server_error)?;
@@ -278,24 +279,18 @@ pub async fn token(
             }
             let device = Some(c.start.device.as_str());
             auth::audit(&s, &ip, db::Who::Id(c.user), "device_signed_in", device);
-            Ok(new.answer(&s, &family))
+            Ok(new.answer(&s))
         }
         MobileGrant::Refresh { refresh_token } => {
             let Some((family, _)) = refresh_token.split_once('.') else {
                 return Err(refused("the refresh token isn't one"));
             };
-            let refresh = format!("{family}.{}", new.secret);
-            let hashed = db::DeviceTokens {
-                access: &token_hash(&new.access),
-                expires_at: new.expires_at,
-                refresh: &token_hash(&refresh),
-            };
+            let new = Tokens::new(&s, now, family);
             let old = (token_hash(family), token_hash(&refresh_token));
-            let done =
-                db::refresh_device(&s.db(), (&old.0, &old.1), &hashed, ip.0.as_deref(), ages)
-                    .map_err(server_error)?;
+            let done = db::refresh_device(&s.db(), (&old.0, &old.1), &new.stored(&ip), ages)
+                .map_err(server_error)?;
             match done {
-                db::Refreshed::Done => Ok(new.answer(&s, family)),
+                db::Refreshed::Done => Ok(new.answer(&s)),
                 db::Refreshed::Unknown => Err(refused("the refresh token is unknown or expired")),
                 db::Refreshed::Reused { user, device } => {
                     let who = db::Who::Id(user);
@@ -345,7 +340,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::auth::tests::{Answer, call, on, request, send, server, set_up};
+    use crate::auth::tests::{Answer, call, on, send, server, set_up, with_key};
 
     pub(crate) const VERIFIER: &str = "a-verifier-the-app-keeps-to-itself-0123456789";
 
@@ -413,13 +408,15 @@ pub(crate) mod tests {
         json!({ "grant": "refresh", "refreshToken": tokens["refreshToken"] })
     }
 
+    /// `method uri` with the app's access token.
+    async fn with_token(app: &Router, method: &str, uri: &str, tokens: &Value) -> Answer {
+        let token = tokens["accessToken"].as_str().unwrap();
+        send(app, with_key(method, uri, token)).await
+    }
+
     /// The status of `GET uri` with the app's access token.
-    async fn with_token(app: &Router, uri: &str, tokens: &Value) -> StatusCode {
-        let mut req = request("GET", uri, None, None);
-        let bearer = format!("Bearer {}", tokens["accessToken"].as_str().unwrap());
-        req.headers_mut()
-            .insert(header::AUTHORIZATION, bearer.parse().unwrap());
-        send(app, req).await.status
+    async fn status(app: &Router, uri: &str, tokens: &Value) -> StatusCode {
+        with_token(app, "GET", uri, tokens).await.status
     }
 
     /// Ada signs the app in: its tokens.
@@ -438,7 +435,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_app_must_return_to_an_allowed_uri_with_an_s256_challenge() {
         let (_, app) = server(on());
-        let long = "x".repeat(MAX_DEVICE + 1);
+        let long = "x".repeat(auth::MAX_NAME + 1);
         for (change, refused) in [
             (("redirect_uri", "evil://auth"), "redirect_uri"),
             (("redirect_uri", "earmark://auth/x"), "redirect_uri"),
@@ -495,16 +492,10 @@ pub(crate) mod tests {
 
         // Media and positions take the access token; nothing is in a URL.
         assert_eq!(
-            with_token(&app, "/api/books/1/position", &a.body).await,
+            status(&app, "/api/books/1/position", &a.body).await,
             StatusCode::OK
         );
-        let me = {
-            let mut req = request("GET", "/api/auth", None, None);
-            let bearer = format!("Bearer {}", a.body["accessToken"].as_str().unwrap());
-            req.headers_mut()
-                .insert(header::AUTHORIZATION, bearer.parse().unwrap());
-            send(&app, req).await.body
-        };
+        let me = with_token(&app, "GET", "/api/auth", &a.body).await.body;
         assert_eq!(me["user"]["username"], "Ada");
     }
 
@@ -542,13 +533,10 @@ pub(crate) mod tests {
         let second = a.body;
         assert_ne!(second["refreshToken"], first["refreshToken"]);
         assert_eq!(
-            with_token(&app, "/api/library", &first).await,
+            status(&app, "/api/library", &first).await,
             StatusCode::UNAUTHORIZED
         );
-        assert_eq!(
-            with_token(&app, "/api/library", &second).await,
-            StatusCode::OK
-        );
+        assert_eq!(status(&app, "/api/library", &second).await, StatusCode::OK);
 
         // The first refresh token again: someone else may have it. The device is out.
         let a = grant(&app, refresh(&first)).await;
@@ -557,7 +545,7 @@ pub(crate) mod tests {
             (StatusCode::UNAUTHORIZED, "signed_out")
         );
         assert_eq!(
-            with_token(&app, "/api/library", &second).await,
+            status(&app, "/api/library", &second).await,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
@@ -585,7 +573,7 @@ pub(crate) mod tests {
         let a = call(&app, "DELETE", &uri, Some(&ada), None).await;
         assert_eq!(a.status, StatusCode::NO_CONTENT);
         assert_eq!(
-            with_token(&app, "/api/library", &phone).await,
+            status(&app, "/api/library", &phone).await,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
@@ -596,13 +584,9 @@ pub(crate) mod tests {
 
         // The app signs itself out with its access token.
         let phone = tokens(&app).await;
-        let mut req = request("POST", "/api/auth/sign-out", None, None);
-        let bearer = format!("Bearer {}", phone["accessToken"].as_str().unwrap());
-        req.headers_mut()
-            .insert(header::AUTHORIZATION, bearer.parse().unwrap());
-        send(&app, req).await;
+        with_token(&app, "POST", "/api/auth/sign-out", &phone).await;
         assert_eq!(
-            with_token(&app, "/api/library", &phone).await,
+            status(&app, "/api/library", &phone).await,
             StatusCode::UNAUTHORIZED
         );
 
@@ -630,13 +614,13 @@ pub(crate) mod tests {
         let off = json!({ "role": null, "disabled": true });
         call(&app, "PATCH", &uri, Some(&ada), Some(off)).await;
         assert_eq!(
-            with_token(&app, "/api/library", &bobs).await,
+            status(&app, "/api/library", &bobs).await,
             StatusCode::UNAUTHORIZED
         );
         let on = json!({ "role": null, "disabled": false });
         call(&app, "PATCH", &uri, Some(&ada), Some(on)).await;
         assert_eq!(
-            with_token(&app, "/api/library", &bobs).await,
+            status(&app, "/api/library", &bobs).await,
             StatusCode::UNAUTHORIZED
         );
 
@@ -651,7 +635,7 @@ pub(crate) mod tests {
         .await;
         assert_eq!(a.status, StatusCode::NO_CONTENT);
         assert_eq!(
-            with_token(&app, "/api/library", &ada_phone).await,
+            status(&app, "/api/library", &ada_phone).await,
             StatusCode::UNAUTHORIZED
         );
     }

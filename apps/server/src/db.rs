@@ -383,7 +383,7 @@ const MIGRATIONS: &[&str] = &[
        SELECT token_hash, user_id, created_at, seen_at, id_token FROM sessions;
      DROP TABLE sessions;
      ALTER TABLE sessions_v23 RENAME TO sessions;
-     CREATE INDEX sessions_by_user ON sessions (user_id);",
+     CREATE INDEX sessions_by_user ON sessions (user_id, device);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -2276,17 +2276,18 @@ pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Opt
     Ok(user)
 }
 
-/// A device's tokens, hashed: the access token with its expiry, and the refresh token.
+/// A device's tokens, hashed: the access token with its expiry, and the refresh token; and
+/// the address it asked for them from.
 pub struct DeviceTokens<'a> {
     pub access: &'a str,
     pub expires_at: u64,
     pub refresh: &'a str,
+    pub ip: Option<&'a str>,
 }
 
 /// Signs the app in on a device named `name` for `user`, unless they are turned off now;
 /// whether it did. `family`: the hash of the part of the refresh token every rotation
 /// keeps. Devices that haven't refreshed in `max_age` seconds go first.
-#[expect(clippy::too_many_arguments, reason = "one row's columns")]
 pub fn create_device(
     conn: &Connection,
     user: i64,
@@ -2294,7 +2295,6 @@ pub fn create_device(
     family: &str,
     t: &DeviceTokens,
     id_token: Option<&str>,
-    ip: Option<&str>,
     (now, max_age): (u64, u64),
 ) -> rusqlite::Result<bool> {
     conn.execute(
@@ -2314,7 +2314,7 @@ pub fn create_device(
             family,
             t.refresh,
             t.expires_at,
-            ip
+            t.ip
         ],
     )?;
     conn.execute(
@@ -2358,7 +2358,6 @@ pub fn refresh_device(
     conn: &Connection,
     (family, hash): (&str, &str),
     new: &DeviceTokens,
-    ip: Option<&str>,
     (now, max_age): (u64, u64),
 ) -> rusqlite::Result<Refreshed> {
     let found = conn
@@ -2387,7 +2386,15 @@ pub fn refresh_device(
         "UPDATE sessions SET token_hash = ?3, refresh_hash = ?4, expires_at = ?5, seen_at = ?6,
            ip = ?7
          WHERE id = ?1 AND refresh_hash = ?2",
-        params![id, hash, new.access, new.refresh, new.expires_at, now, ip],
+        params![
+            id,
+            hash,
+            new.access,
+            new.refresh,
+            new.expires_at,
+            now,
+            new.ip
+        ],
     )?;
     if n == 1 {
         return Ok(Refreshed::Done);

@@ -287,7 +287,10 @@ impl<V> Expiring<V> {
     /// Keeps `v` under `key`; false when `MAX_TRACKED` are already waiting.
     pub fn put(&self, key: String, v: V, now: Instant) -> bool {
         let mut map = self.map();
-        map.retain(|_, (at, _)| now - *at < self.ttl);
+        // Expired ones linger until there's no room (`take` refuses them meanwhile).
+        if map.len() >= MAX_TRACKED {
+            map.retain(|_, (at, _)| now - *at < self.ttl);
+        }
         if map.len() >= MAX_TRACKED {
             return false;
         }
@@ -520,14 +523,26 @@ pub fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
-/// The token of an `Authorization: Bearer` header: an API key, or the app's access token.
-/// A browser never sends one by itself.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers
+/// The token of an `Authorization: Bearer` header, which a browser never sends by itself.
+#[derive(Clone, Copy)]
+enum Bearer<'a> {
+    /// An API key (`ek_…`).
+    Key(&'a str),
+    /// The app's access token (docs/auth.md, Mobile sign-in).
+    App(&'a str),
+}
+
+fn bearer(headers: &HeaderMap) -> Option<Bearer<'_>> {
+    let token = headers
         .get(header::AUTHORIZATION)?
         .to_str()
         .ok()?
-        .strip_prefix("Bearer ")
+        .strip_prefix("Bearer ")?;
+    Some(if token.starts_with(KEY_PREFIX) {
+        Bearer::Key(token)
+    } else {
+        Bearer::App(token)
+    })
 }
 
 /// API keys start with this, so a leaked one is easy to recognise.
@@ -544,19 +559,17 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User,
         };
         return Ok(Some((admin, false)));
     }
-    if let Some(token) = bearer(headers) {
-        let hash = token_hash(token);
-        let user = if token.starts_with(KEY_PREFIX) {
-            db::key_user(&s.db(), &hash, now())?
-        } else {
-            db::device_user(&s.db(), &hash, now())?
-        };
-        return Ok(user.map(|u| (u, false)));
-    }
-    let Some(token) = token(headers) else {
-        return Ok(None);
+    let user = match bearer(headers) {
+        Some(Bearer::Key(key)) => db::key_user(&s.db(), &token_hash(key), now())?,
+        Some(Bearer::App(token)) => db::device_user(&s.db(), &token_hash(token), now())?,
+        None => {
+            let Some(token) = token(headers) else {
+                return Ok(None);
+            };
+            return db::session_user(&s.db(), &token_hash(token), now(), s.auth.config.max_age());
+        }
     };
-    db::session_user(&s.db(), &token_hash(token), now(), s.auth.config.max_age())
+    Ok(user.map(|u| (u, false)))
 }
 
 /// The auth layer over every private route: the caller's `User` goes into the request's
@@ -582,7 +595,7 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
             }
             res
         }
-        Ok(None) if bearer(req.headers()).is_some_and(|b| b.starts_with(KEY_PREFIX)) => failure(
+        Ok(None) if matches!(bearer(req.headers()), Some(Bearer::Key(_))) => failure(
             StatusCode::UNAUTHORIZED,
             "bad_key",
             "That API key was revoked or has expired.",
@@ -956,7 +969,10 @@ pub async fn sign_out(
     ip: ClientIp,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let app = bearer(&headers).filter(|b| !b.starts_with(KEY_PREFIX));
+    let app = match bearer(&headers) {
+        Some(Bearer::App(token)) => Some(token),
+        _ => None,
+    };
     let ended = match app.or_else(|| token(&headers)) {
         Some(token) => db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?,
         None => None,
@@ -1029,8 +1045,22 @@ pub async fn api_keys(
     db::api_keys(&s.db(), user.id).map(Json).map_err(internal)
 }
 
-/// A key's name is at most this many characters.
-const MAX_KEY_NAME: usize = 100;
+/// A name someone gives (an API key's, the app's device's) is at most this many characters.
+pub const MAX_NAME: usize = 100;
+
+/// A name someone gives, trimmed: not blank, not too long, no control characters. `what`
+/// says what is named, for the message.
+pub fn valid_name(name: &str, code: &'static str, what: &str) -> Result<String, Response> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME || name.contains(char::is_control) {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            code,
+            &format!("Name {what}, in at most {MAX_NAME} characters."),
+        ));
+    }
+    Ok(name.to_owned())
+}
 
 /// A new API key for the caller, answered this once: only its hash is kept.
 pub async fn create_api_key(
@@ -1040,14 +1070,7 @@ pub async fn create_api_key(
     axum::Extension(user): axum::Extension<User>,
     Json(b): Json<NewApiKey>,
 ) -> Result<Json<CreatedApiKey>, Response> {
-    let name = b.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_KEY_NAME {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "key_name",
-            &format!("Name the key, in at most {MAX_KEY_NAME} characters."),
-        ));
-    }
+    let name = &valid_name(&b.name, "key_name", "the key")?;
     let now = now();
     if b.expires_at.is_some_and(|at| at <= now) {
         return Err(failure(
@@ -2125,7 +2148,7 @@ pub(crate) mod tests {
     }
 
     /// A request from a script with `key` as `Authorization: Bearer`, and no `Origin`.
-    fn with_key(method: &str, uri: &str, key: &str) -> Request {
+    pub(crate) fn with_key(method: &str, uri: &str, key: &str) -> Request {
         let mut req = request(method, uri, None, None);
         req.headers_mut().remove(header::ORIGIN);
         let bearer = HeaderValue::from_str(&format!("Bearer {key}")).unwrap();

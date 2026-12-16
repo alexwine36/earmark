@@ -111,7 +111,6 @@ export function SignInScreen({
   useEffect(() => {
     if (launch) onProvider();
   }, [launch, onProvider]);
-  let appUrl: string | undefined;
   return (
     <AccountForm
       title="Sign in"
@@ -121,15 +120,13 @@ export function SignInScreen({
       }
       submit="Sign in"
       onSubmit={async (f) => {
-        if (!mobile) return client.signIn(f("username"), f("password"));
-        const answer = await client.mobileSignIn(
-          mobile,
-          f("username"),
-          f("password"),
-        );
-        appUrl = answer.url;
+        if (!mobile) await client.signIn(f("username"), f("password"));
+        else
+          return (
+            await client.mobileSignIn(mobile, f("username"), f("password"))
+          ).url;
       }}
-      onDone={() => onSignedIn(appUrl)}
+      onDone={onSignedIn}
       {...provider(oidc, props)}
     >
       <Field name="username" label="Username" autoComplete="username" />
@@ -222,8 +219,9 @@ export function ConnectScreen({
   );
 }
 
-/** A form whose submit shows the server's message when it's refused. */
-function AccountForm({
+/** A form whose submit shows the server's message when it's refused; `onDone` gets what
+ * `onSubmit` answered. */
+function AccountForm<T>({
   title,
   intro,
   submit,
@@ -237,8 +235,8 @@ function AccountForm({
   intro?: string;
   submit: string;
   /** `field(name)`: what the form's field `name` holds. */
-  onSubmit: (field: (name: string) => string) => Promise<unknown>;
-  onDone: () => void;
+  onSubmit: (field: (name: string) => string) => Promise<T>;
+  onDone: (answer: T) => void;
   /** Shown until the form is sent. */
   error?: string;
   /** Below the form: another way in. */
@@ -254,8 +252,7 @@ function AccountForm({
     setBusy(true);
     setError(undefined);
     try {
-      await onSubmit(field);
-      onDone();
+      onDone(await onSubmit(field));
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
