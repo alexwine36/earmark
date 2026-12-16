@@ -1820,7 +1820,13 @@ pub(crate) mod tests {
             (limited.status, limited.code()),
             (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
         );
-        assert_eq!(limited.headers[header::RETRY_AFTER], "30");
+        // Each argon2 sign-in can take a second on a slow runner, eating into the 30 s pause.
+        let wait: u64 = limited.headers[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=30).contains(&wait), "Retry-After: {wait}");
     }
 
     #[tokio::test]
