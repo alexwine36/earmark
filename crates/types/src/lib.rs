@@ -142,6 +142,9 @@ pub struct LibraryBook {
     /// Where the position is, as the client saved it; `null` before it's opened, or for a
     /// position saved before places were.
     pub place: Option<Place>,
+    /// When the scan first found the book (Unix ms), for the library's Added sort.
+    #[specta(type = f64)]
+    pub added_at: i64,
 }
 
 /// Where a position is in its book, worked out by the client when it saves the position
@@ -634,10 +637,11 @@ mod tests {
             mode: Some(Mode::Listen),
             opened_at: Some(7),
             place: None,
+            added_at: 9,
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null}"#
+            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null,"addedAt":9}"#
         );
     }
 }

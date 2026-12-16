@@ -208,6 +208,8 @@ export type LibraryBook = {
 	 *  position saved before places were.
 	 */
 	place?: Place | null,
+	/**  When the scan first found the book (Unix ms), for the library's Added sort. */
+	addedAt: number | null,
 };
 
 /**  A book's library status, computed by the server from its files and its processing. */

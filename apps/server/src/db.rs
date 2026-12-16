@@ -305,6 +305,10 @@ const MIGRATIONS: &[&str] = &[
        created_at INTEGER NOT NULL
      );
      CREATE INDEX bookmarks_by_book ON bookmarks (user_id, book_id);",
+    // v17: when the scan first saw the book (unix seconds), for the library's Added sort.
+    // Books already stored count as added now.
+    "ALTER TABLE books ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0;
+     UPDATE books SET added_at = unixepoch();",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -446,6 +450,12 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
             .execute([id, into])?;
             tx.prepare_cached("UPDATE bookmarks SET book_id = ?2 WHERE book_id = ?1")?
                 .execute([id, into])?;
+            // Added when the first of the two was.
+            tx.prepare_cached(
+                "UPDATE books SET added_at = min(added_at, (SELECT added_at FROM books WHERE id = ?1))
+                 WHERE id = ?2",
+            )?
+            .execute([id, into])?;
         }
         tx.prepare_cached("DELETE FROM books WHERE id = ?1")?
             .execute([id])?;
@@ -479,8 +489,9 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
             }
             None => {
                 tx.prepare_cached(
-                    "INSERT INTO books (title, author, files_sig, matched, author_sort, description)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT INTO books
+                       (title, author, files_sig, matched, author_sort, description, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch())",
                 )?
                 .execute(params![
                     b.title,
@@ -579,7 +590,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
-  author_sort
+  author_sort, added_at * 1000
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
 
 /// Nullable stored JSON.
@@ -683,6 +694,7 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         mode: mode_at(r, 13)?,
         opened_at: r.get(14)?,
         place: json_opt(r, 16)?,
+        added_at: r.get(19)?,
     })
 }
 
@@ -2301,6 +2313,38 @@ mod tests {
     }
 
     #[test]
+    fn a_book_keeps_when_it_was_added_across_rescans_and_pairing() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("e", &["/p.epub"], &[]),
+                test_book("a", &[], &["/p.m4b"]),
+            ],
+        )
+        .unwrap();
+        let added = |conn: &Connection| {
+            library(conn, FIRST_ADMIN)
+                .unwrap()
+                .iter()
+                .map(|b| b.added_at)
+                .collect::<Vec<_>>()
+        };
+        assert!(added(&conn).iter().all(|&at| at > 0));
+        // The audiobook (the book that merges away) was found first.
+        conn.execute_batch(
+            "UPDATE books SET added_at = 200 WHERE title = 'E';
+             UPDATE books SET added_at = 100 WHERE title = 'A';",
+        )
+        .unwrap();
+        let both = test_book("p", &["/p.epub"], &["/p.m4b"]);
+        for _ in 0..2 {
+            replace_library(&mut conn, std::slice::from_ref(&both)).unwrap();
+            assert_eq!(added(&conn), [100_000]);
+        }
+    }
+
+    #[test]
     fn pairing_two_books_keeps_the_newer_position() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_library(
@@ -2811,7 +2855,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((p.block_id.as_str(), p.ms, p.updated_at), ("b", 5, 7));
-        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 40);
+        let b = library(&conn, FIRST_ADMIN).unwrap().remove(0);
+        assert_eq!(b.progress, 40);
+        // Stored before books knew when they were added: added at the upgrade.
+        assert!(b.added_at > 0);
         // The placeholder admin, still without a name: the server is in setup.
         let admin: (Option<String>, String) = conn
             .query_row("SELECT username, role FROM users", [], |r| {
