@@ -50,6 +50,8 @@ type ReaderProps = {
   target: { index: number };
   /** The reading position changed: the block at the reading line, or the target. */
   onIndex: (index: number) => void;
+  /** The block at the reading line, as last reported: names the chapter in the header. */
+  index: number;
   /** The reader turned or scrolled the page by hand. */
   onManual: () => void;
   wash?: Wash | null;
@@ -451,7 +453,8 @@ export function Reader(p: ReaderProps) {
   const maxImage = paged ? size.h * 0.9 : undefined;
   const at = drag ?? book.before + page;
   const contentsList = useMemo(() => toc(blocks), [blocks]);
-  const contentsHere = tocAt(contentsList, first);
+  // By the reading line: a chapter can start partway through a file.
+  const contentsHere = tocAt(contentsList, p.index);
   const chapter = contentsHere?.title;
   // The narrator's page, where "Back to the narrator" goes: measured in this chapter.
   const backPage =

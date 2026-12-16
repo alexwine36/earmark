@@ -62,7 +62,8 @@ const FRONT =
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 /** The endnotes' heading. */
-export const NOTES = /^((end|reference) ?)?notes( (and|on) sources)?\.?$/i;
+export const NOTES =
+  /^(((end|reference|source) ?)?notes( (and|on) sources)?|a note on (the )?sources)\.?$/i;
 /** A part of the book: "Part One", "Book II: The Return". */
 const PART = /^(part|book)\s/i;
 /** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
@@ -71,16 +72,12 @@ const SECTION = /^(chapter|part)\s+\S+\.?$/i;
 const UNNARRATED =
   /^(index|bibliography|(selected )?sources|acknowledge?ments|glossary|(illustration|photo(graph)?|picture|image) credits|((main|principal) )?characters|list of characters)\b/i;
 
-/** Not in the audio, by its name or as a section of the notes: left out of the synced share. */
-export const unnarrated = (c: TocEntry) =>
-  !!c.nested || NOTES.test(c.title) || UNNARRATED.test(c.title);
-
 /**
  * The narrated book's last block: the end of the last chapter that isn't notes or back
- * matter (`unnarrated`), else the last block; -1 without text.
+ * matter (`TocEntry.unnarrated`), else the last block; -1 without text.
  */
 export const narratedEnd = (blocks: ContentBlock[], list = toc(blocks)) =>
-  list.filter((c) => !unnarrated(c)).at(-1)?.last ?? blocks.length - 1;
+  list.filter((c) => !c.unnarrated).at(-1)?.last ?? blocks.length - 1;
 
 /** The audio's last 30 s, where the closing credits are, count as its end. */
 const END_MS = 30_000;
@@ -123,17 +120,67 @@ export function afterSave(s: Finishing, p: Place, end: boolean): Finishing {
   return end ? { finished: true } : s;
 }
 
-/** A chapter of the book: its name, its first and last block index, and if it's a section of the notes. */
+/**
+ * A chapter of the book: its name, its first and last block index, if it's inside another
+ * entry (shown indented), and if it isn't narrated (by its name, or as a section of the notes),
+ * which leaves it out of the synced share.
+ */
 export type TocEntry = {
   title: string;
   first: number;
   last: number;
   nested?: true;
+  unnarrated?: true;
 };
 
 /**
- * The book's chapters, named one way for the book page and the reader's Contents. Front
- * matter (by its heading, or a contents page of links) runs to its last item before the
+ * The book's chapters, named one way for the book page and the reader's Contents. Their
+ * headings decide where chapters run and which are narrated (`headingToc`). The book's own
+ * table of contents (`ContentBlock.nav`), where it has one, only names and nests them: an
+ * entry on a chapter's opening (up to its first paragraph) names it, and one further in starts
+ * a chapter there, with the same narration. An entry outside every chapter (front or back
+ * matter) is left out, and one is nested only inside another that's listed.
+ */
+export function toc(blocks: ContentBlock[]) {
+  const out: TocEntry[] = [];
+  // The depths of the listed entries the next one may be inside.
+  const open: number[] = [];
+  for (const c of headingToc(blocks)) {
+    let at: TocEntry = { ...c };
+    out.push(at);
+    const k = blocks
+      .slice(c.first, c.last + 1)
+      .findIndex((b) => b.kind === "paragraph");
+    const opening = k < 0 ? c.last : c.first + k;
+    let named = false;
+    for (let i = c.first; i <= c.last; i++) {
+      const nav = blocks[i]?.nav;
+      if (!nav) continue;
+      while ((open.at(-1) ?? -1) >= nav.depth) open.pop();
+      const nested = (c.nested || open.length > 0) && { nested: true as const };
+      open.push(nav.depth);
+      if (!named && i <= opening) {
+        named = true;
+        at.title = nav.title;
+        Object.assign(at, nested);
+        continue;
+      }
+      at.last = i - 1;
+      at = {
+        title: nav.title,
+        first: i,
+        last: c.last,
+        ...nested,
+        ...(c.unnarrated && { unnarrated: true as const }),
+      };
+      out.push(at);
+    }
+  }
+  return out;
+}
+
+/**
+ * The book's chapters by their headings. Front matter (by its heading, or a contents page of links) runs to its last item before the
  * first chapter's. After it, a spine item with a
  * heading is a chapter (unless it's copyright or the author's note). When most
  * items have a heading, an untitled item continues the chapter before it; else headings
@@ -141,12 +188,12 @@ export type TocEntry = {
  * leaving out image-only ones. The sections after a Notes heading at the back are nested
  * in it, up to the next back matter (Index, Acknowledgements).
  */
-export function toc(blocks: ContentBlock[]) {
+function headingToc(blocks: ContentBlock[]) {
   const items = [...spineRanges(blocks).values()].map(([first, last]) => {
     const own = blocks.slice(first, last + 1);
     const heading = own.find((b) => b.kind === "heading");
-    const title = heading?.text.replace(/\s+/g, " ").trim();
     const paragraphs = own.filter((b) => b.kind === "paragraph");
+    const title = heading?.text.replace(/\s+/g, " ").trim();
     return {
       first,
       last,
@@ -203,7 +250,10 @@ export function toc(blocks: ContentBlock[]) {
   for (const c of notes < 0 ? [] : out.slice(notes + 1)) {
     if (UNNARRATED.test(c.title)) break;
     c.nested = true;
+    c.unnarrated = true;
   }
+  for (const c of out)
+    if (NOTES.test(c.title) || UNNARRATED.test(c.title)) c.unnarrated = true;
   return out;
 }
 

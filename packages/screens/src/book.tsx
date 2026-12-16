@@ -552,6 +552,7 @@ function Book({
         fontSize={settings.fontSize}
         target={target}
         onIndex={setIndex}
+        index={index}
         onManual={onManual}
         search={search}
         onFound={(i) => {

@@ -1,14 +1,7 @@
 // The book page's chapters, sync map and position line, as pure functions of the book's text,
 // map and position (docs/ux.md, "Confidence" and "Core flows").
 import type { AudioChapter, Place, State } from "@repo/bindings";
-import {
-  chapterKeys,
-  NOTES,
-  type TocEntry,
-  toc,
-  tocAt,
-  unnarrated,
-} from "./book-state";
+import { chapterKeys, NOTES, type TocEntry, toc, tocAt } from "./book-state";
 import type { BlockMap, ContentBlock } from "./client";
 import { minutes } from "./player";
 import { chapterSpan } from "./sync";
@@ -43,7 +36,7 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
  */
 export function syncOf(list: Chapter[], totalMs: number) {
   const bar = list
-    .filter((c) => !unnarrated(c))
+    .filter((c) => !c.unnarrated)
     .map((c) => ({ state: c.state, size: c.last - c.first + 1 }));
   const sum = (s: typeof bar) => s.reduce((n, c) => n + c.size, 0);
   const done = sum(

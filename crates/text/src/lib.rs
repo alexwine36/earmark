@@ -64,7 +64,20 @@ pub struct Block {
 pub struct Book {
     pub spine: Vec<String>,
     pub blocks: Vec<Block>,
+    /// The book's own table of contents, in its order: entries that reach a block.
+    pub toc: Vec<TocEntry>,
     language: String,
+}
+
+/// An entry of the EPUB's navigation document (`nav.xhtml`, else `toc.ncx`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TocEntry {
+    /// Whitespace collapsed.
+    pub title: String,
+    /// 0 for a top-level entry, 1 for one inside it, and so on.
+    pub depth: u32,
+    /// The index in `Book::blocks` of the block it goes to.
+    pub block: usize,
 }
 
 impl Book {
@@ -247,14 +260,7 @@ fn html_text(node: NodeRef, out: &mut String) {
 pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
     let (mut zip, opf_path, opf) = open_opf(path)?;
     let doc = roxmltree::Document::parse(&opf)?;
-    let epub3 = doc
-        .descendants()
-        .find(|n| {
-            n.tag_name().name() == "item"
-                && n.attribute("properties")
-                    .is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image"))
-        })
-        .and_then(|n| n.attribute("href"));
+    let epub3 = item_with_property(&doc, "cover-image");
     let epub2 = || {
         let id = doc
             .descendants()
@@ -302,30 +308,179 @@ pub fn read_epub(path: &Path) -> Result<Book> {
     for (b, link) in blocks.iter_mut().zip(links) {
         b.link = link;
     }
+    // A table of contents that can't be read is left out: the client names chapters by
+    // their headings instead.
+    let toc = read_toc(&mut zip, &doc, opf_dir, &spine, &blocks);
     Ok(Book {
         spine,
         blocks,
+        toc,
         language,
     })
 }
 
-/// The id of the block `b`'s link goes to: the one holding its `#fragment`, else its file's
-/// first. `None` for a link out of the book (`http:`, `mailto:`) or to a file not in the spine.
+/// The href of the manifest item whose `properties` include `property`.
+fn item_with_property<'a>(opf: &'a roxmltree::Document<'a>, property: &str) -> Option<&'a str> {
+    opf.descendants()
+        .find(|n| {
+            n.tag_name().name() == "item"
+                && n.attribute("properties")
+                    .is_some_and(|p| p.split_whitespace().any(|p| p == property))
+        })
+        .and_then(|n| n.attribute("href"))
+}
+
+/// The navigation document's titled entries that reach a block, in order: EPUB 3's
+/// `nav.xhtml`, else EPUB 2's `toc.ncx` when that's missing or lists nothing; empty when
+/// neither does. An entry whose `#fragment` isn't in its file is left out, not put at the
+/// file's start; entries in a row that start at one block are one, their titles joined.
+fn read_toc<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    opf: &roxmltree::Document,
+    opf_dir: &str,
+    spine: &[String],
+    blocks: &[Block],
+) -> Vec<TocEntry> {
+    let ncx = || {
+        let id = opf
+            .descendants()
+            .find(|n| n.tag_name().name() == "spine")?
+            .attribute("toc")?;
+        manifest_href(opf, id)
+    };
+    let mut read = |href: Option<&str>, parse: fn(&str) -> Vec<(String, u32, String)>| {
+        let path = resolve_href(opf_dir, href?);
+        let entries = parse(&read_entry(zip, &path).ok()?);
+        (!entries.is_empty()).then_some((path, entries))
+    };
+    let Some((path, entries)) =
+        read(item_with_property(opf, "nav"), nav_xhtml).or_else(|| read(ncx(), ncx_entries))
+    else {
+        return Vec::new();
+    };
+    let mut out: Vec<TocEntry> = Vec::new();
+    for (title, depth, href) in entries {
+        let Some((block, true)) = target(spine, blocks, &path, &href) else {
+            continue;
+        };
+        match out.last_mut() {
+            _ if title.is_empty() => {}
+            // Entries that start at one block (a part and its first chapter) are one.
+            Some(last) if last.block == block => last.title = format!("{}: {title}", last.title),
+            _ => out.push(TocEntry {
+                title,
+                depth,
+                block,
+            }),
+        }
+    }
+    out
+}
+
+/// (title, depth, href) of each linked entry of a `nav.xhtml`'s contents (`epub:type="toc"`
+/// or `role="doc-toc"`, never its landmarks or page list); an entry without a link (a
+/// `<span>` heading) is left out, and its entries keep their depth.
+fn nav_xhtml(html: &str) -> Vec<(String, u32, String)> {
+    let doc = Html::parse_document(html);
+    let navs: Vec<NodeRef> = doc
+        .tree
+        .nodes()
+        .filter(|n| n.value().as_element().is_some_and(|e| e.name() == "nav"))
+        .collect();
+    let is_toc = |n: &NodeRef| {
+        n.value().as_element().is_some_and(|e| {
+            e.attrs().any(|(k, v)| {
+                (k == "epub:type" && v.split_whitespace().any(|t| t == "toc"))
+                    || (k == "role" && v == "doc-toc")
+            })
+        })
+    };
+    let Some(nav) = navs.iter().find(|n| is_toc(n)) else {
+        return Vec::new();
+    };
+    let is = |n: NodeRef, name: &str| n.value().as_element().is_some_and(|e| e.name() == name);
+    nav.descendants()
+        .filter_map(|a| {
+            let href = a
+                .value()
+                .as_element()
+                .filter(|e| e.name() == "a")?
+                .attr("href")?;
+            let mut text = String::new();
+            spoken_text(a, &mut text);
+            let lis = a.ancestors().take_while(|n| n.id() != nav.id());
+            let depth = u32::try_from(lis.filter(|n| is(*n, "li")).count()).ok()?;
+            Some((collapse(&text), depth.saturating_sub(1), href.to_string()))
+        })
+        .collect()
+}
+
+/// (title, depth, href) of each `navPoint` of a `toc.ncx`.
+fn ncx_entries(xml: &str) -> Vec<(String, u32, String)> {
+    // roxmltree refuses a DOCTYPE unless DTDs are allowed, and a DTD's entities can expand to
+    // gigabytes of text. The NCX's only names its public DTD, so it's cut; what's left of
+    // one with its own entities doesn't parse.
+    let doc = match xml
+        .find("<!DOCTYPE")
+        .and_then(|i| Some((i, i + xml[i..].find('>')?)))
+    {
+        Some((i, end)) => format!("{}{}", &xml[..i], &xml[end + 1..]),
+        None => xml.to_string(),
+    };
+    let Ok(doc) = roxmltree::Document::parse(&doc) else {
+        return Vec::new();
+    };
+    let named = |n: &roxmltree::Node, name: &str| n.tag_name().name() == name;
+    doc.descendants()
+        .filter(|n| named(n, "navPoint"))
+        .filter_map(|p| {
+            let child = |name| p.children().find(|c| named(c, name));
+            let label = child("navLabel")?
+                .descendants()
+                .find(|n| named(n, "text"))?;
+            let title = collapse(label.text().unwrap_or_default());
+            let href = child("content")?.attribute("src")?.to_string();
+            let depth = p
+                .ancestors()
+                .skip(1)
+                .filter(|n| named(n, "navPoint"))
+                .count();
+            Some((title, u32::try_from(depth).ok()?, href))
+        })
+        .collect()
+}
+
+/// The id of the block `b`'s link goes to (see [`target`]).
 fn link_target(spine: &[String], blocks: &[Block], b: &Block) -> Option<String> {
-    let href = b.link.as_deref().filter(|h| !h.contains(':'))?;
+    let here = spine.get(b.id.spine as usize)?;
+    let (i, _) = target(spine, blocks, here, b.link.as_deref()?)?;
+    Some(blocks[i].id.to_string())
+}
+
+/// The index of the block `href`, in the file at `base`, goes to: the one holding its
+/// `#fragment`, else its file's first; and whether that's where it goes (it has no fragment,
+/// or the fragment was found). `None` for a link out of the book (`http:`, `mailto:`) or to a
+/// file not in the spine.
+fn target(spine: &[String], blocks: &[Block], base: &str, href: &str) -> Option<(usize, bool)> {
+    if href.contains(':') {
+        return None;
+    }
     let (file, fragment) = href.split_once('#').unwrap_or((href, ""));
     let fragment = percent_decode(fragment);
-    let here = spine.get(b.id.spine as usize)?;
+    let file = file.split('?').next().unwrap_or(file);
     let file = if file.is_empty() {
-        here.clone()
+        base.to_string()
     } else {
-        resolve_href(dir_of(here), file)
+        resolve_href(dir_of(base), file)
     };
     let to = u32::try_from(spine.iter().position(|p| *p == file)?).ok()?;
-    let mut there = blocks.iter().filter(|t| t.id.spine == to);
+    let mut there = blocks.iter().enumerate().filter(|(_, t)| t.id.spine == to);
     let first = there.clone().next()?;
-    let held = there.find(|t| !fragment.is_empty() && t.ids.contains(&fragment));
-    Some(held.unwrap_or(first).id.to_string())
+    if fragment.is_empty() {
+        return Some((first.0, true));
+    }
+    let held = there.find(|(_, t)| t.ids.contains(&fragment));
+    Some(held.map_or((first.0, false), |(i, _)| (i, true)))
 }
 
 /// An open EPUB, kept to read files from it (images) without reopening it each time.
@@ -385,9 +540,11 @@ fn dir_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-/// Join an OPF-relative, percent-encoded href onto the OPF's directory.
+/// Join an OPF-relative, percent-encoded href onto the OPF's directory; one starting with `/`
+/// is from the EPUB's root. Its `#fragment` and `?query` are dropped.
 fn resolve_href(dir: &str, href: &str) -> String {
-    let href = href.split('#').next().unwrap_or(href);
+    let href = href.split(['#', '?']).next().unwrap_or(href);
+    let dir = if href.starts_with('/') { "" } else { dir };
     let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
     for p in href.split('/') {
         match p {
@@ -939,10 +1096,7 @@ mod tests {
         let contents = r#"<html><body><h1 id="t">CONTENTS</h1><p><a href="ch%201.xhtml#w%20rap">Wrapped</a></p><p><a href="ch%201.xhtml#anchor">Anchored</a></p><p class="ct"><a href="ch%201.xhtml"><span class="CN">CHAPTER ONE</span><br/>Openings</a></p><p><a href="ch%201.xhtml#s2">A Second Part</a></p><p><a href="ch%201.xhtml#nowhere">Lost</a></p><p><a href="https://example.com/">Elsewhere</a></p><p>Read <a href="ch%201.xhtml">this</a> first.</p></body></html>"#;
         let files = [
             ("mimetype", "application/epub+zip"),
-            (
-                "META-INF/container.xml",
-                r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
-            ),
+            ("META-INF/container.xml", CONTAINER),
             (
                 "OEBPS/content.opf",
                 r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="t" href="xhtml/toc.xhtml" media-type="application/xhtml+xml"/><item id="c" href="xhtml/ch%201.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="t"/><itemref idref="c"/></spine></package>"#,
@@ -998,6 +1152,103 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// EPUB 3's nav and EPUB 2's NCX give the same entries: titles, nesting (the notes'
+    /// sections inside Notes) and the block each goes to, by file and fragment.
+    #[test]
+    fn reads_the_books_own_table_of_contents() {
+        let dir = std::env::temp_dir().join(format!("earmark-nav-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chapters = r#"<html><body><h1>One</h1><p>Text.</p><h1 id="two">Two</h1><p>More.</p></body></html>"#;
+        let notes = r#"<html><body><h1>Notes</h1><h2 id="n1">Chapter 1</h2><p>A note.</p><h2 id="n2">Chapter 2</h2><p>Another.</p></body></html>"#;
+        let nav = r##"<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+            <nav epub:type="landmarks"><ol><li><a href="text/notes.xhtml">Landmark</a></li></ol></nav>
+            <nav epub:type="toc"><ol>
+              <li><a href="text/ch.xhtml?v=1">One</a></li>
+              <li><a href="/OEBPS/text/ch.xhtml#two"> Two
+                </a></li>
+              <li><a href="text/ch.xhtml#gone">Lost</a></li>
+              <li><a href="text/notes.xhtml">Notes</a><a href="text/notes.xhtml">Endnotes</a><ol>
+                <li><a href="text/notes.xhtml#n1">Chapter 1</a></li>
+                <li><span>Unlinked</span><ol><li><a href="text/notes.xhtml#n2">Chapter 2</a></li></ol></li>
+              </ol></li>
+              <li><a href="https://example.com/">Elsewhere</a></li>
+              <li><a href="text/missing.xhtml">Missing</a></li>
+            </ol></nav></body></html>"##;
+        let ncx = r#"<?xml version="1.0"?><!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd"><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>
+            <navPoint id="a"><navLabel><text>One</text></navLabel><content src="text/ch.xhtml"/></navPoint>
+            <navPoint id="b"><navLabel><text> Two </text></navLabel><content src="text/ch.xhtml#two"/></navPoint>
+            <navPoint id="l"><navLabel><text>Lost</text></navLabel><content src="text/ch.xhtml#gone"/></navPoint>
+            <navPoint id="c"><navLabel><text>Notes</text></navLabel><content src="text/notes.xhtml"/></navPoint>
+            <navPoint id="c2"><navLabel><text>Endnotes</text></navLabel><content src="text/notes.xhtml"/>
+              <navPoint id="d"><navLabel><text>Chapter 1</text></navLabel><content src="text/notes.xhtml#n1"/></navPoint>
+              <navPoint id="e"><navLabel><text>Chapter 2</text></navLabel><content src="text/notes.xhtml#n2"/></navPoint>
+            </navPoint></navMap></ncx>"#;
+        let opf = |nav_item: &str, spine_attr: &str| {
+            format!(
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest>{nav_item}<item id="c" href="text/ch.xhtml" media-type="application/xhtml+xml"/><item id="n" href="text/notes.xhtml" media-type="application/xhtml+xml"/></manifest><spine{spine_attr}><itemref idref="c"/><itemref idref="n"/></spine></package>"#
+            )
+        };
+        let epub3 = opf(
+            r#"<item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>"#,
+            "",
+        );
+        let ncx_item = r#"<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#;
+        let epub2 = opf(ncx_item, r#" toc="ncx""#);
+        // A nav without contents (landmarks only) gives way to the NCX.
+        let both = opf(
+            &format!(
+                r#"{ncx_item}<item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>"#
+            ),
+            r#" toc="ncx""#,
+        );
+        let landmarks = r#"<html><body><nav epub:type="landmarks"><ol><li><a href="text/notes.xhtml">Notes</a></li></ol></nav></body></html>"#;
+        // The nav's unlinked <span> entry is left out; its entry keeps its depth.
+        for (name, opf, nav_text, ncx_text, deepest) in [
+            ("nav.epub", &epub3, nav, "", 2),
+            ("ncx.epub", &epub2, "", ncx, 1),
+            ("both.epub", &both, landmarks, ncx, 1),
+        ] {
+            let path = dir.join(name);
+            let files = [
+                ("mimetype", "application/epub+zip"),
+                ("META-INF/container.xml", CONTAINER),
+                ("OEBPS/content.opf", opf.as_str()),
+                ("OEBPS/nav.xhtml", nav_text),
+                ("OEBPS/toc.ncx", ncx_text),
+                ("OEBPS/text/ch.xhtml", chapters),
+                ("OEBPS/text/notes.xhtml", notes),
+            ];
+            write_zip(&path, files.map(|(n, b)| (n, b.as_bytes())));
+            let book = read_epub(&path).unwrap();
+            let toc: Vec<_> = book
+                .toc
+                .iter()
+                .map(|e| {
+                    (
+                        e.title.as_str(),
+                        e.depth,
+                        book.blocks[e.block].text.as_str(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                toc,
+                [
+                    ("One", 0, "One"),
+                    ("Two", 0, "Two"),
+                    ("Notes: Endnotes", 0, "Notes"),
+                    ("Chapter 1", 1, "Chapter 1"),
+                    ("Chapter 2", deepest, "Chapter 2"),
+                ],
+                "{name}"
+            );
+        }
+        std::fs::remove_dir_all(dir).ok();
+        // An NCX declaring its own entities isn't read: they could expand without end.
+        let hostile = r#"<?xml version="1.0"?><!DOCTYPE ncx [<!ENTITY a "aaaa">]><ncx><navMap><navPoint><navLabel><text>&a;</text></navLabel><content src="a.xhtml"/></navPoint></navMap></ncx>"#;
+        assert_eq!(ncx_entries(hostile), []);
+    }
+
     #[test]
     fn reads_tiny_epub() {
         let dir = std::env::temp_dir().join(format!("earmark-test-{}", std::process::id()));
@@ -1005,10 +1256,7 @@ mod tests {
         let path = dir.join("tiny.epub");
         let files = [
             ("mimetype", "application/epub+zip"),
-            (
-                "META-INF/container.xml",
-                r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
-            ),
+            ("META-INF/container.xml", CONTAINER),
             (
                 "OEBPS/content.opf",
                 r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-GB</dc:language><dc:title> Unruly </dc:title><dc:creator>David Mitchell</dc:creator><dc:identifier>9781405953207</dc:identifier><dc:identifier/><dc:description>&lt;p&gt;Hi.&lt;/p&gt;</dc:description></metadata><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
@@ -1035,6 +1283,7 @@ mod tests {
             .collect();
         assert_eq!(t, [(0, "Two"), (0, "Para."), (0, ""), (1, "One & only.")]);
         assert_eq!(book.language(), "en");
+        assert!(book.toc.is_empty(), "no navigation document");
         assert_eq!(read_language(&path).unwrap(), "en");
         assert_eq!(
             read_metadata(&path).unwrap(),
@@ -1064,6 +1313,9 @@ mod tests {
         assert!(zip.read("OEBPS/nope.jpg").is_err());
         std::fs::remove_dir_all(dir).ok();
     }
+
+    /// `META-INF/container.xml` naming `OEBPS/content.opf`.
+    const CONTAINER: &str = r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
 
     fn write_zip<'a>(path: &Path, files: impl IntoIterator<Item = (&'a str, &'a [u8])>) {
         let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
