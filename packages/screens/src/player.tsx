@@ -17,8 +17,16 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import { tintStyle, useTint } from "./appearance";
+import type { BlockMap, Position } from "./client";
 import { SettingsButton } from "./reader";
-import { type Player, usePlayerState } from "./use-player";
+import { resumeAt } from "./sync";
+import {
+  BACK_MS,
+  FORWARD_MS,
+  type Player,
+  skip,
+  usePlayerState,
+} from "./use-player";
 
 /** 1:05 or 1:02:05. */
 function clock(ms: number) {
@@ -156,7 +164,7 @@ export function PlayerView(p: PlayerViewProps) {
             variant="ghost"
             size="icon-lg"
             aria-label="Back 15 seconds"
-            onClick={() => player.seek(Math.max(0, player.ms - 15_000))}
+            onClick={() => skip(player, -BACK_MS)}
           >
             <RotateCcw className="size-5" />
           </Button>
@@ -165,7 +173,7 @@ export function PlayerView(p: PlayerViewProps) {
             variant="ghost"
             size="icon-lg"
             aria-label="Forward 30 seconds"
-            onClick={() => player.seek(player.ms + 30_000)}
+            onClick={() => skip(player, FORWARD_MS)}
           >
             <RotateCw className="size-5" />
           </Button>
@@ -239,6 +247,35 @@ function SpeedButton({ player }: { player: Player }) {
       {rate.toFixed(1)}×
     </Button>
   );
+}
+
+/**
+ * Resuming after a pause goes back a little (`resumeAt`), however it resumes: the app, a
+ * headset, the lock screen. A pause before this visit counts from `saved.pausedAt`, or, if
+ * it was saved while playing (the page closed), from that save. A seek while paused (a
+ * scrub, a switch) chose where to start: no rewind then. Gives when playback paused, null
+ * while playing, to save with the position.
+ */
+export function useResumeRewind(
+  player: Player,
+  map: BlockMap | null,
+  saved: Position | null,
+) {
+  const playing = usePlayerState(player, (p) => p.playing);
+  const was = useRef(playing);
+  const since =
+    saved?.pausedAt ?? (saved?.mode === "listen" ? saved.updatedAt : null);
+  const paused = useRef(since ? { at: since, ms: saved?.ms ?? 0 } : null);
+  useEffect(() => {
+    if (playing === was.current) return;
+    was.current = playing;
+    const p = paused.current;
+    paused.current = playing ? null : { at: Date.now(), ms: player.ms };
+    // Within a second: the last time update after the pause, not a seek.
+    if (playing && p && Math.abs(player.ms - p.ms) < 1000)
+      player.seek(resumeAt(map, player.ms, Date.now() - p.at), true);
+  }, [playing, player, map]);
+  return () => paused.current?.at ?? null;
 }
 
 const SLEEP = [15, 30, 60, "chapter"] as const;

@@ -884,20 +884,32 @@ mod tests {
                 chapter: Some("One".into()),
                 chapter_left_ms: Some(60_000),
             }),
+            rate: Some(1.5),
+            paused_at: Some(1_765_000_000_500),
         };
-        let put = |uri: &str| {
+        let put = |uri: &str, p: &Position| {
             Request::put(uri)
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(serde_json::to_vec(&p).unwrap()))
+                .body(Body::from(serde_json::to_vec(p).unwrap()))
                 .unwrap()
         };
         assert_eq!(
-            call(put("/api/books/1/position")).await.0,
+            call(put("/api/books/1/position", &p)).await.0,
             StatusCode::NO_CONTENT
         );
         assert_eq!(
-            call(put("/api/books/9/position")).await.0,
+            call(put("/api/books/9/position", &p)).await.0,
             StatusCode::NOT_FOUND
+        );
+        // A speed the browser would refuse is refused here instead.
+        let fast = Position {
+            rate: Some(100.0),
+            updated_at: p.updated_at + 1,
+            ..p.clone()
+        };
+        assert_eq!(
+            call(put("/api/books/1/position", &fast)).await.0,
+            StatusCode::BAD_REQUEST
         );
         let (_, _, body, _) = call(get("/api/books/1/position")).await;
         assert_eq!(serde_json::from_slice::<Position>(&body).unwrap(), p);
@@ -1035,6 +1047,8 @@ mod tests {
             mode: types::Mode::Listen,
             updated_at: 1,
             place: None,
+            rate: None,
+            paused_at: None,
         };
         assert!(db::save_position(&state.db(), db::FIRST_ADMIN, b, &at, None).unwrap());
         let before = library();
@@ -1101,6 +1115,8 @@ mod tests {
             mode: types::Mode::Listen,
             updated_at: 1,
             place: None,
+            rate: None,
+            paused_at: None,
         };
         let book_id = id.parse().map(db::BookId).unwrap();
         assert!(db::save_position(&state.db(), db::FIRST_ADMIN, book_id, &at, None).unwrap());

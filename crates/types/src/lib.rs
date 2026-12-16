@@ -497,7 +497,7 @@ pub enum Mode {
 }
 
 /// The one reading position of a book (one user in v1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Position {
     /// The block it's at; `""` for a book without text (an audiobook alone).
@@ -511,6 +511,15 @@ pub struct Position {
     /// Where this is, for the library; optional for clients from before places.
     #[serde(default)]
     pub place: Option<Place>,
+    /// The playback speed the book was last listened at; optional for clients from before
+    /// it, whose saves keep the stored one.
+    #[serde(default)]
+    pub rate: Option<f64>,
+    /// Unix ms when playback paused here, set by the client; `None` while playing. Resuming
+    /// rewinds by how long ago that was, even after a reload or on another device.
+    #[serde(default)]
+    #[specta(type = Option<f64>)]
+    pub paused_at: Option<i64>,
 }
 
 /// A book's chunk jobs by state.

@@ -322,6 +322,16 @@ export type Position = {
 	updatedAt: number | null,
 	/**  Where this is, for the library; optional for clients from before places. */
 	place?: Place | null,
+	/**
+	 *  The playback speed the book was last listened at; optional for clients from before
+	 *  it, whose saves keep the stored one.
+	 */
+	rate?: number | null,
+	/**
+	 *  Unix ms when playback paused here, set by the client; `None` while playing. Resuming
+	 *  rewinds by how long ago that was, even after a reload or on another device.
+	 */
+	pausedAt?: number | null,
 };
 
 /**  The URIs to register at the sign-in provider. */

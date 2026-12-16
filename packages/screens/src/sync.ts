@@ -6,6 +6,16 @@ import type { BlockMap, State } from "@repo/bindings";
 
 /** Playback starts this long before a block, so its first word isn't cut off. */
 export const LEAD_MS = 1500;
+/**
+ * Resuming after a pause goes back a little, more the longer the pause: [pause, back] in ms,
+ * longest first. Under 10 s, not at all.
+ */
+const RESUME_BACK = [
+  [3_600_000, 15_000],
+  [60_000, 5_000],
+  [10_000, 2_000],
+] as const;
+
 /** A guessed start may run this early: replaying beats missing words (decision 2). */
 const MAX_EARLY_MS = 20_000;
 
@@ -156,4 +166,15 @@ export function chapterSpan(
     if (key !== undefined && s > key) return [start ?? 0, t];
   }
   return [start ?? 0, totalMs];
+}
+
+/**
+ * Where playback resumes after pausing at `ms` for `pausedMs` (`RESUME_BACK`), never before
+ * the start of the block playing (with its lead-in). Without a map, the book has no blocks.
+ */
+export function resumeAt(map: BlockMap | null, ms: number, pausedMs: number) {
+  const back = RESUME_BACK.find(([after]) => pausedMs >= after)?.[1] ?? 0;
+  const floor = map ? Math.max(0, timeOf(map, blockAt(map, ms)) - LEAD_MS) : 0;
+  // A block about to start (within the lead-in) is already `blockAt`'s: don't go forward.
+  return Math.min(ms, Math.max(ms - back, floor));
 }

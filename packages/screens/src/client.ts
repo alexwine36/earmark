@@ -148,3 +148,17 @@ export const statusLine: Record<LibraryStatus, { text: string; dot: string }> =
 /** The book's cover image at `size`, or none: draw the generated cover. */
 export const cover = (client: DataClient, b: LibraryBook, size: CoverSize) =>
   b.cover ? client.coverUrl(b.id, b.cover, size) : undefined;
+
+/** Each cover size's largest width in px, as the server makes them (covers.rs, `SIZES`). */
+const COVER_WIDTH: Record<CoverSize, number> = {
+  grid: 320,
+  page: 600,
+  player: 1000,
+};
+
+/** The book's cover at every size, smallest first, with its width; none without a cover. */
+export const coverSizes = (client: DataClient, b: LibraryBook) =>
+  (Object.keys(COVER_WIDTH) as CoverSize[]).flatMap((size) => {
+    const src = cover(client, b, size);
+    return src ? [{ src, width: COVER_WIDTH[size] }] : [];
+  });

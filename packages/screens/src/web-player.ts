@@ -1,5 +1,12 @@
 import { globalMs, locate } from "./sync";
-import type { Player } from "./use-player";
+import {
+  BACK_MS,
+  FORWARD_MS,
+  nextChapter,
+  type Player,
+  previousChapter,
+  skip,
+} from "./use-player";
 
 export type WebPlayer = Player & {
   /** For tests: the element and the file it has loaded. */
@@ -7,7 +14,10 @@ export type WebPlayer = Player & {
   readonly file: number;
 };
 
-/** A `Player` over one `<audio>` element that loads file `n` from `src(n)`. */
+/**
+ * A `Player` over one `<audio>` element that loads file `n` from `src(n)`, shown on the
+ * system's controls through the Media Session once `nowPlaying` says what's playing.
+ */
 export function webPlayer(
   audioMs: number[],
   src: (n: number) => string,
@@ -22,6 +32,39 @@ export function webPlayer(
   const listeners = new Set<() => void>();
   const emit = () => {
     for (const l of listeners) l();
+  };
+  const session = globalThis.navigator?.mediaSession;
+  const totalMs = audioMs.reduce((x, y) => x + y, 0);
+  let chapters: number[] = [];
+  // Whether this player is on the system's controls: a closed one's late events stay off.
+  let shown = false;
+  // The system extrapolates the position from these, so no update per tick.
+  const showPosition = () => {
+    if (!session || !shown || !totalMs) return;
+    session.setPositionState({
+      duration: totalMs / 1000,
+      position: Math.min(ms, totalMs) / 1000,
+      playbackRate: a.playbackRate,
+    });
+  };
+  const setHandlers = (on: boolean) => {
+    for (const [action, handler] of Object.entries(handlers)) {
+      // With one chapter, the system shows its seek buttons instead.
+      const track = action === "previoustrack" || action === "nexttrack";
+      try {
+        session?.setActionHandler(
+          action as MediaSessionAction,
+          on && (!track || chapters.length > 1) ? handler : null,
+        );
+      } catch {} // An action this browser doesn't know.
+    }
+  };
+  const hide = () => {
+    if (!session || !shown) return;
+    shown = false;
+    session.metadata = null;
+    session.setPositionState();
+    setHandlers(false);
   };
   const tryPlay = () =>
     a.play().catch((e: unknown) => {
@@ -56,6 +99,8 @@ export function webPlayer(
     if (p.play) tryPlay();
   });
   a.addEventListener("ratechange", emit);
+  for (const e of ["play", "pause", "ratechange", "seeked"])
+    a.addEventListener(e, showPosition);
   a.addEventListener("timeupdate", () => {
     if (pending) return;
     ms = globalMs(audioMs, file, a.currentTime * 1000);
@@ -65,6 +110,7 @@ export function webPlayer(
   a.addEventListener("pause", emit);
   a.addEventListener("ended", () => {
     if (file < audioMs.length - 1) seek(globalMs(audioMs, file + 1, 0), true);
+    else hide();
   });
   a.addEventListener("error", () => {
     // A src removed by release() isn't an error.
@@ -74,7 +120,7 @@ export function webPlayer(
     emit();
   });
 
-  return {
+  const player: WebPlayer = {
     get ms() {
       return ms;
     },
@@ -110,7 +156,26 @@ export function webPlayer(
       a.defaultPlaybackRate = r;
       a.playbackRate = r;
     },
+    nowPlaying(info) {
+      if (!session) return;
+      chapters = info.chapters;
+      // The chapter on the artist line: Android shows title and artist only, iOS adds album.
+      session.metadata = new MediaMetadata({
+        title: info.title,
+        artist: info.chapter ?? info.author,
+        album: info.chapter ? info.author : "",
+        // Sizes only rank the images: a cover's height isn't known here.
+        artwork: info.artwork.map((i) => ({
+          src: i.src,
+          sizes: `${i.width}x${i.width}`,
+        })),
+      });
+      shown = true;
+      setHandlers(true);
+      showPosition();
+    },
     release() {
+      hide();
       pending = null;
       a.pause();
       a.removeAttribute("src");
@@ -122,4 +187,24 @@ export function webPlayer(
       return () => listeners.delete(l);
     },
   };
+  const handlers: Partial<
+    Record<MediaSessionAction, MediaSessionActionHandler>
+  > = {
+    play: () => player.play(),
+    pause: () => player.pause(),
+    seekbackward: (d) =>
+      skip(player, d.seekOffset != null ? -d.seekOffset * 1000 : -BACK_MS),
+    seekforward: (d) =>
+      skip(player, d.seekOffset != null ? d.seekOffset * 1000 : FORWARD_MS),
+    seekto: (d) => d.seekTime != null && seek(d.seekTime * 1000),
+    previoustrack: () => {
+      const to = previousChapter(chapters, ms);
+      if (to !== undefined) seek(to);
+    },
+    nexttrack: () => {
+      const to = nextChapter(chapters, ms);
+      if (to !== undefined) seek(to);
+    },
+  };
+  return player;
 }
