@@ -318,6 +318,11 @@ const MIGRATIONS: &[&str] = &[
      UPDATE books SET process = 'queued', lease_until = NULL, spec = NULL, sync = 0,
        error = NULL, map = NULL, stalled = 0
      WHERE process IN ('queued', 'processing');",
+    // v19: Sync again keeps the book's sync until the new run is ready: the map and sync %
+    // it had wait here, served instead of the run's, until the run reaches ready. NULL when
+    // nothing is kept.
+    "ALTER TABLE books ADD COLUMN kept_map TEXT;
+     ALTER TABLE books ADD COLUMN kept_sync INTEGER;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -538,9 +543,9 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
         let processable = processable(!b.ebook.is_empty(), !b.audiobook.is_empty(), &b.matched);
         if changed && process.is_some() {
             // The results no longer fit the files in use.
-            restart(&tx, id, processable.then_some(Process::Queued))?;
+            restart(&tx, id, processable.then_some(Process::Queued), false)?;
         } else if processable && process.is_none() {
-            restart(&tx, id, Some(Process::Queued))?;
+            restart(&tx, id, Some(Process::Queued), false)?;
         }
         out.push(id);
     }
@@ -548,19 +553,32 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     Ok(out)
 }
 
-/// Drops a book's jobs, plan, map, probed audio and chapters, and the place the position
-/// names in them, and sets its processing state.
-fn restart(tx: &Transaction, id: BookId, process: Option<Process>) -> rusqlite::Result<()> {
+/// Drops a book's jobs, plan and map, and sets its processing state. Unless `keep_sync`
+/// (the files are the same), its probed audio and chapters go too, with the place the
+/// position names in them; with it, the map and sync % are kept and served until the new
+/// run is ready.
+fn restart(
+    tx: &Transaction,
+    id: BookId,
+    process: Option<Process>,
+    keep_sync: bool,
+) -> rusqlite::Result<()> {
     tx.prepare_cached("DELETE FROM jobs WHERE book_id = ?1")?
         .execute([id])?;
-    tx.prepare_cached("UPDATE positions SET place = NULL WHERE book_id = ?1")?
-        .execute([id])?;
+    if !keep_sync {
+        tx.prepare_cached("UPDATE positions SET place = NULL WHERE book_id = ?1")?
+            .execute([id])?;
+    }
+    // Kept already when a run before this one never got to ready: that's the sync to keep.
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
-           map = NULL, stalled = 0, audio = NULL, audio_chapters = NULL
+           map = NULL, stalled = 0,
+           kept_map = iif(?3, coalesce(kept_map, map), NULL),
+           kept_sync = iif(?3, iif(kept_map IS NULL, sync, kept_sync), NULL),
+           audio = iif(?3, audio, NULL), audio_chapters = iif(?3, audio_chapters, NULL)
          WHERE id = ?1",
     )?
-    .execute(params![id, process])?;
+    .execute(params![id, process, keep_sync])?;
     Ok(())
 }
 
@@ -576,7 +594,7 @@ fn processable(has_ebook: bool, has_audiobook: bool, matched: &Match) -> bool {
     has_ebook && has_audiobook && matched.state == MatchState::Confident
 }
 
-/// Processes a book again from scratch.
+/// Processes a book again from scratch, keeping its sync until the new run is ready.
 pub fn requeue(conn: &mut Connection, id: BookId) -> rusqlite::Result<Requeue> {
     let tx = conn.transaction()?;
     let Some((e, a, matched)) = tx
@@ -595,7 +613,7 @@ pub fn requeue(conn: &mut Connection, id: BookId) -> rusqlite::Result<Requeue> {
     if !processable(e, a, &matched) {
         return Ok(Requeue::NotPaired);
     }
-    restart(&tx, id, Some(Process::Queued))?;
+    restart(&tx, id, Some(Process::Queued), true)?;
     tx.commit()?;
     Ok(Requeue::Queued)
 }
@@ -604,7 +622,7 @@ const BOOKS: &str = "
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
-  process, sync, error, audio,
+  process, iif(kept_map IS NULL, sync, kept_sync), error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
   author_sort, added_at
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
@@ -1156,10 +1174,15 @@ pub fn delete_bookmark(
     .map(|n| n > 0)
 }
 
-/// The book's latest block map as stored JSON; outer `None` if there's no such book.
+/// The book's latest block map as stored JSON, or the one Sync again keeps until the new
+/// run is ready; outer `None` if there's no such book.
 pub fn map(conn: &Connection, id: BookId) -> rusqlite::Result<Option<Option<String>>> {
-    conn.query_row("SELECT map FROM books WHERE id = ?1", [id], |r| r.get(0))
-        .optional()
+    conn.query_row(
+        "SELECT coalesce(kept_map, map) FROM books WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
 }
 
 /// Book-level work a worker has leased.
@@ -1295,7 +1318,8 @@ pub fn save_plan(
     let tx = conn.transaction()?;
     if release(&tx, c)? {
         tx.execute(
-            "UPDATE books SET process = ?2, spec = ?3, audio = ?4, audio_chapters = NULL
+            "UPDATE books SET process = ?2, spec = ?3, audio = ?4,
+               audio_chapters = iif(audio IS ?4, audio_chapters, NULL)
              WHERE id = ?1",
             params![
                 c.id,
@@ -1338,9 +1362,11 @@ pub fn save_round(
         )?;
         match outcome {
             Outcome::More(at) => insert_jobs(&tx, c.id, at, len_ms)?,
+            // The new sync replaces the one kept.
             Outcome::Ready => {
                 tx.execute(
-                    "UPDATE books SET process = ?2 WHERE id = ?1",
+                    "UPDATE books SET process = ?2, kept_map = NULL, kept_sync = NULL
+                     WHERE id = ?1",
                     params![c.id, Process::Ready],
                 )?;
             }
@@ -2851,6 +2877,69 @@ mod tests {
         assert!(c.id == b && matches!(c.work, Work::Resolve { .. }));
     }
 
+    /// Sync again on a ready book: its map, sync %, audio chapters and place stay served
+    /// through the new run, a server restart included, until the run is ready; a run that
+    /// fails keeps them, and shows why.
+    #[test]
+    fn sync_again_keeps_the_sync_until_the_new_run_is_ready() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
+        let id = plan(&mut conn, 0);
+        conn.execute_batch(
+            "UPDATE books SET process = 'ready', map = '{\"old\":1}', sync = 90,
+               audio_chapters = '[{\"title\":\"One\",\"startMs\":0}]';
+             INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at, place)
+               VALUES (1, 1, 'b', 5, 'listen', 7, '{\"chapter\":\"One\",\"chapterLeftMs\":9}');",
+        )
+        .unwrap();
+        let served = |conn: &Connection| {
+            let d = book(conn, FIRST_ADMIN, id).unwrap().unwrap();
+            let map = map(conn, id).unwrap().unwrap().unwrap();
+            let kept = (d.audio_chapters.len(), d.book.place.is_some());
+            (d.book.status, map, d.book.sync, kept)
+        };
+        let old = |status| (status, r#"{"old":1}"#.to_string(), 90, (1, true));
+        let new_map = BlockMap {
+            blocks: vec![],
+            anchors: vec![],
+        };
+        // A round of the new run: claim the book, run its one job, resolve.
+        let round = |conn: &mut Connection, outcome: Outcome| {
+            let l = lease_job(conn, 0, 10).unwrap().unwrap();
+            finish_job(conn, l.id, Ok(None)).unwrap();
+            let c = claim_book(conn, 0, 10).unwrap().unwrap();
+            save_round(conn, &c, &new_map, 0, &outcome, 10_000).unwrap();
+        };
+
+        assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
+        assert_eq!(served(&conn), old(LibraryStatus::Queued));
+        // The server restarts mid-run; the run's own rounds don't replace it either.
+        release_leases(&conn, None).unwrap();
+        plan(&mut conn, 0);
+        round(&mut conn, Outcome::More(vec![2000]));
+        assert_eq!(served(&conn), old(LibraryStatus::Processing));
+        // Ready: the new sync replaces it.
+        round(&mut conn, Outcome::Ready);
+        let (status, map_now, sync, _) = served(&conn);
+        assert_eq!(
+            (status, map_now, sync),
+            (LibraryStatus::Ready, to_json(&new_map).unwrap(), 0)
+        );
+
+        // Again, and this run fails: the sync it had stays, with the reason.
+        conn.execute("UPDATE books SET map = '{\"old\":1}', sync = 90", [])
+            .unwrap();
+        requeue(&mut conn, id).unwrap();
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
+        fail_book(&mut conn, &c, "no EPUB").unwrap();
+        assert_eq!(served(&conn), old(LibraryStatus::NeedsAttention));
+        let d = book(&conn, FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!(d.error.as_deref(), Some("no EPUB"));
+        // Sync again after the failure still keeps that sync, not the failed run's.
+        requeue(&mut conn, id).unwrap();
+        assert_eq!(served(&conn), old(LibraryStatus::Queued));
+    }
+
     fn temp_db(name: &str) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("earmark-{name}-{}.db", std::process::id()));
         remove_db(&path);
@@ -2895,26 +2984,25 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_migrations_keep_positions_and_bookmarks_date_books_and_restart_processing() {
-        let path = temp_db("latest");
+    fn v16_to_v18_keep_positions_and_bookmarks_date_books_and_restart_processing() {
+        let path = temp_db("v16");
         {
             let old = Connection::open(&path).unwrap();
             old.execute_batch(SCHEMA_V2).unwrap();
-            for step in &MIGRATIONS[..MIGRATIONS.len() - 2] {
+            for step in &MIGRATIONS[..14] {
                 old.execute_batch(step).unwrap();
             }
-            old.execute_batch(&format!(
+            old.execute_batch(
                 "INSERT INTO books (id, title, author, files_sig) VALUES (1, 'T', 'A', '');
                  INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at)
                    VALUES (1, 1, 'b', 5, 'listen', 7);
                  INSERT INTO books (id, title, author, files_sig, process, spec, sync, map)
-                   VALUES (2, 'P', 'A', '', 'processing', '{{}}', 40, '{{}}'),
-                          (3, 'R', 'A', '', 'ready', '{{}}', 100, '{{}}');
+                   VALUES (2, 'P', 'A', '', 'processing', '{}', 40, '{}'),
+                          (3, 'R', 'A', '', 'ready', '{}', 100, '{}');
                  INSERT INTO jobs (book_id, round, at_ms, len_ms, state, result)
-                   VALUES (2, 1, 0, 1, 'done', '{{}}'), (3, 1, 0, 1, 'done', '{{}}');
-                 PRAGMA user_version = {};",
-                VERSION - 2
-            ))
+                   VALUES (2, 1, 0, 1, 'done', '{}'), (3, 1, 0, 1, 'done', '{}');
+                 PRAGMA user_version = 16;",
+            )
             .unwrap();
         }
         let conn = open(&path).unwrap();

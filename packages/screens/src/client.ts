@@ -111,7 +111,7 @@ export interface DataClient {
     action: "confirm" | "split" | "choose" | "pair",
     review: Review,
   ): Promise<string>;
-  /** Processes the book again from scratch. */
+  /** Processes the book again from scratch, keeping its sync until the new run is ready. */
   process(id: string): Promise<void>;
   assetUrl(id: string, href: string): string;
   /** The book's cover at `size`; `cover` is its `LibraryBook.cover`. */
