@@ -144,6 +144,11 @@ paths = ["apps/site/**", "apps/storybook/**", "packages/typescript-config/**"]
 [ci.jobs.rust]
 packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
 
+# The iOS app (Tauri): its TS and its Rust's formatting; no iOS build in CI.
+[ci.jobs.mobile]
+packages = ["@repo/screens", "@repo/ui", "@repo/bindings"]
+paths = ["apps/mobile/**"]
+
 [ci.jobs.bindings-drift]
 packages = ["types", "@repo/bindings"]
 

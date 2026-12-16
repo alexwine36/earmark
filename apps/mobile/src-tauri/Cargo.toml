@@ -1,0 +1,23 @@
+[package]
+name = "earmark-mobile"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+# Its own workspace: Tauri and its iOS build stay out of the server's (and CI's) build.
+[workspace]
+
+[lib]
+name = "earmark_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# native-tls: the system's trust store (a server behind a home CA the phone trusts), and no C crypto to cross-compile.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

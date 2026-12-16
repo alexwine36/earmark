@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- An audiobook keeps playing with the app in the background or the phone locked. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<!-- Shown when the app first reaches a server on the home network. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Earmark connects to the server on this network.</string>
+</dict>
+</plist>
