@@ -537,6 +537,17 @@ pub(crate) mod tests {
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(status(&app, "/api/library", &second).await, StatusCode::OK);
+        // An access token is no cookie session.
+        let cookie = format!(
+            "earmark_session={}",
+            second["accessToken"].as_str().unwrap()
+        );
+        assert_eq!(
+            call(&app, "GET", "/api/library", Some(&cookie), None)
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
 
         // The first refresh token again: someone else may have it. The device is out.
         let a = grant(&app, refresh(&first)).await;
