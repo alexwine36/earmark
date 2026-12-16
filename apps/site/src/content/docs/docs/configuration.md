@@ -1,5 +1,4 @@
 ---
-
 title: Configuration
 description: Every environment variable the server reads, with its default.
 ---

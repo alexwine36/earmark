@@ -16,7 +16,8 @@
       "!.changeset",
       "!.monochange",
       "!CHANGELOG.md",
-      "!apps/site/src/content/releases"
+      "!apps/site/src/content/releases",
+      "!apps/site/src/content/docs/docs/configuration.md"
     ]
   },
   "formatter": {
