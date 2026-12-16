@@ -1,12 +1,15 @@
-# The website (apps/site) on GitHub Pages, built from the latest image release (vX.Y.Z), so the
-# docs describe what people can install. Runs after each successful Release run, or by hand
-# with a tag. A PR only builds it (ci.yml, "Site").
+# The website (apps/site) on GitHub Pages, built from an image release's tag (vX.Y.Z), so the
+# docs describe what people can install. release.yml calls it when it tags a release; run it by
+# hand to redeploy a tag. A PR only builds it (ci.yml, "Site").
 name: Site
 
 on:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
+  workflow_call:
+    inputs:
+      tag:
+        description: "The vX.Y.Z tag to build"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -22,7 +25,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -43,7 +43,7 @@ The Rust build compiles whisper.cpp (needs cmake, libclang) and tests need `ffmp
 
 **Frontend:** `packages/screens` holds all screens and their state logic, written against the `DataClient` interface (`packages/screens/src/client.ts`), so the web app and a future Tauri app share them. `apps/web` (TanStack Start, SPA mode) implements `DataClient` over HTTP in `src/api.ts` and wires routes; `mock-client.ts` backs Storybook. `packages/ui` is shadcn/ui on Tailwind v4 with the theme from `docs/ux.md`. Testable logic sits in plain `.ts` files next to the `.tsx` screens (`book-state.ts`, `sync.ts`, ...) with `bun test` files beside them.
 
-**Website:** `apps/site` (Astro + Starlight, base `/earmark/`) is the public site and the user docs; user-facing guides live there, not in the README or `docs/` (`docs/` stays internal). It renders `@repo/ui` components to static HTML and uses the same tokens. Release notes come from `apps/site/src/content/releases/<version>.json`, written by monochange's `site` changelog output; screenshots are captured from the built Storybook at build time. `.github/workflows/site.yml` deploys the latest `vX.Y.Z` tag to Pages after each Release.
+**Website:** `apps/site` (Astro + Starlight, base `/earmark/`) is the public site and the user docs; user-facing guides live there, not in the README or `docs/` (`docs/` stays internal). It renders `@repo/ui` components to static HTML and uses the same tokens. Release notes come from `apps/site/src/content/releases/<version>.json`, written by monochange's `site` changelog output; screenshots are captured from the built Storybook at build time. `release.yml` calls `.github/workflows/site.yml` to deploy each new `vX.Y.Z` tag to Pages.
 
 ## Changesets
 
