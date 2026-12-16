@@ -14,6 +14,8 @@
 //!    [`CONFIDENT`] with agreeing authors pairs them; at least [`CANDIDATE`] pairs them
 //!    needing review; below that they stay apart. In a folder holding just that ebook and
 //!    that audiobook, both thresholds drop by [`SAME_FOLDER`]. Best pairs are taken first.
+//!    Titles whose numbers differ ("What If?" and "What If? 2") never match, as copies or
+//!    as a pair.
 //!    The user's splits keep two copies apart forever.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -29,6 +31,9 @@ pub const CONFIDENT: f64 = 0.9;
 pub const CANDIDATE: f64 = 0.75;
 /// How much both thresholds drop when the two are alone together in one folder.
 pub const SAME_FOLDER: f64 = 0.15;
+
+/// Words before a book's number in its series: "Dune, Book 1".
+const SERIES: [&str; 4] = ["book", "volume", "vol", "part"];
 
 /// Audio extensions besides M4B. Files of these in one folder are one book, in parts.
 const AUDIO: [&str; 7] = ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"];
@@ -68,32 +73,13 @@ pub struct Meta {
 
 impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
-    /// titles are chapters) the title; the album artist, else the artist, which may list
-    /// several names split by `;`, `&`, `/`, `,` or ` and ` (not "Tetlock, Philip E."); the
-    /// ISBN and ASIN; the synopsis, else the description, else the comment, as written.
+    /// titles are chapters) the title; the album artist, else the artist, through
+    /// [`names`]; the ISBN and ASIN; the synopsis, else the description, else the comment,
+    /// as written.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
         let get = |k: &str| tags.get(k).filter(|v| !v.is_empty());
         let tag = |keys: &[&str]| keys.iter().find_map(|k| get(k));
-        let authors = tag(&["album_artist", "artist"]).map_or_else(Vec::new, |a| {
-            a.split([';', '&', '/'])
-                .flat_map(|name| {
-                    // A comma or "and" between names, not inside "Last, First" or "Simon and
-                    // Garfunkel": every part is a full name.
-                    // shortcut: "Le Guin, Ursula K." splits too; harmless while each part
-                    // still agrees with the full name.
-                    let parts: Vec<&str> = name.split(',').flat_map(|p| p.split(" and ")).collect();
-                    if parts.iter().all(|p| p.split_whitespace().count() > 1) {
-                        parts
-                    } else {
-                        vec![name]
-                    }
-                })
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(String::from)
-                .collect()
-        });
         Self {
             title: tag(if parts {
                 &["album"]
@@ -101,7 +87,7 @@ impl Meta {
                 &["album", "title"]
             })
             .cloned(),
-            authors,
+            authors: tag(&["album_artist", "artist"]).map_or_else(Vec::new, |a| names(a)),
             identifiers: ["isbn", "asin", "audible_asin"]
                 .iter()
                 .filter_map(|k| get(k).cloned())
@@ -111,6 +97,32 @@ impl Meta {
             ..Self::default()
         }
     }
+}
+
+/// The names in an author tag, which may list several split by `;`, `&`,
+/// `/`, `,` or ` and ` (not "Tetlock, Philip E."), trimmed, without a trailing separator
+/// ("Randall Munroe;").
+#[must_use]
+fn names(field: &str) -> Vec<String> {
+    field
+        .trim_end_matches([';', '&', '/', ',', ' '])
+        .split([';', '&', '/'])
+        .flat_map(|name| {
+            // A comma or "and" between names, not inside "Last, First" or "Simon and
+            // Garfunkel": every part is a full name.
+            // shortcut: "Le Guin, Ursula K." splits too; harmless while each part
+            // still agrees with the full name.
+            let parts: Vec<&str> = name.split(',').flat_map(|p| p.split(" and ")).collect();
+            if parts.iter().all(|p| p.split_whitespace().count() > 1) {
+                parts
+            } else {
+                vec![name]
+            }
+        })
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 /// One copy of a book in one format: an EPUB, an M4B, or a folder's other audio files.
@@ -403,22 +415,52 @@ pub struct Book {
     pub matched: Match,
 }
 
-/// A title, normalized: all of it, and the part before a subtitle if it has one.
+/// A title, normalized: all of it, the part before a subtitle if it has one, and its
+/// numbers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Forms {
     full: String,
     short: Option<String>,
+    /// A sequel's numbers: "What If? 2", "Rocky II".
+    numbers: Vec<u32>,
+    /// The number after one of [`SERIES`].
+    series: Option<u32>,
 }
 
 impl Forms {
     fn of(raw: &str, authors: &[Vec<String>]) -> Self {
         let s = strip_brackets(&colons(raw));
+        // A sequel's number is the main title's last word ("Rocky II"), or a part between
+        // colons that is only a number ("What If: 2: …"); a subtitle's numbers aren't.
+        let mut parts = s.split(':');
+        let main = words(parts.next().unwrap_or_default());
+        let series = main
+            .windows(2)
+            .find(|p| SERIES.contains(&p[0].as_str()))
+            .and_then(|p| number(&p[1], true));
+        let last = match main.as_slice() {
+            [.., p, _] if SERIES.contains(&p.as_str()) => None,
+            [.., n] => number(n, false),
+            [] => None,
+        };
+        let numbers = last
+            .into_iter()
+            .chain(parts.filter_map(|p| match words(p).as_slice() {
+                [n] => number(n, false),
+                _ => None,
+            }))
+            .collect();
         let full = clean(words(&s), authors);
         let short = s
             .split_once(':')
             .map(|(main, _)| clean(words(main), authors))
             .filter(|m| !m.is_empty() && *m != full);
-        Self { full, short }
+        Self {
+            full,
+            short,
+            numbers,
+            series,
+        }
     }
 
     fn all(&self) -> impl Iterator<Item = &String> {
@@ -427,7 +469,14 @@ impl Forms {
 
     /// 0–1. Equal main titles alone only make a candidate when both have subtitles, and
     /// so does one title starting with the other (a subtitle run on without a colon).
+    /// Titles whose numbers differ are different books (a sequel), but a series number on
+    /// one side only ("The Hobbit" and "Hobbit, Book 1") is no difference.
     fn similarity(&self, other: &Self) -> f64 {
+        if self.numbers != other.numbers
+            || self.series.zip(other.series).is_some_and(|(a, b)| a != b)
+        {
+            return 0.0;
+        }
         let full = sim(&self.full, &other.full);
         let starts = |x: &str, y: &str| {
             x.contains(' ') && y.strip_prefix(x).is_some_and(|rest| rest.starts_with(' '))
@@ -453,6 +502,33 @@ fn sim(a: &str, b: &str) -> f64 {
     } else {
         strsim::normalized_levenshtein(a, b)
     }
+}
+
+/// A word's number: digits, or a Roman numeral of two letters or more ("I" is a word),
+/// any length after "Book" (`marked`).
+fn number(w: &str, marked: bool) -> Option<u32> {
+    if let Ok(n) = w.parse() {
+        return Some(n);
+    }
+    let v: Vec<i64> = w
+        .bytes()
+        .map(|b| match b {
+            b'i' => Some(1),
+            b'v' => Some(5),
+            b'x' => Some(10),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    if v.len() < 2 && !marked {
+        return None;
+    }
+    // A letter before a larger one subtracts: "iv" is 4. The sum stays positive.
+    let n: i64 = v
+        .iter()
+        .zip(v[1..].iter().chain([&0]))
+        .map(|(&a, &b)| if b > a { -a } else { a })
+        .sum();
+    u32::try_from(n).ok()
 }
 
 /// Filesystems can't hold `:`, so names carry `_ ` (Shelfmark) or a look-alike instead.
@@ -506,7 +582,7 @@ fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
     w.retain(|t| t != "unabridged" && t != "abridged");
     if let [.., marker, n] = w.as_slice()
         && w.len() > 2
-        && matches!(marker.as_str(), "book" | "volume" | "vol")
+        && SERIES.contains(&marker.as_str())
         && n.chars().all(|c| c.is_ascii_digit())
     {
         w.truncate(w.len() - 2);

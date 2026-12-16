@@ -150,6 +150,35 @@ test("front matter that isn't synced doesn't stop the synced count", () => {
   expect(syncWords(list).line).toBe("Synced through chapter 2 of 2");
 });
 
+test("a contents page under another name is front matter", () => {
+  // What If?: its contents page is headed "Questions", each entry a link to its chapter.
+  const b = book("Questions", "Disclaimer", "Global Windstorm");
+  b.splice(
+    2,
+    0,
+    ...["Disclaimer", "Global Windstorm"].map((text, n) => ({
+      id: `0:link${n}`,
+      spine: 0,
+      kind: "paragraph" as const,
+      text,
+      link: "1:2",
+    })),
+  );
+  const list = chapters(b, mapOf(b, [0, 1, 2, 3]));
+  expect(list.map((c) => c.title)).toEqual(["Disclaimer", "Global Windstorm"]);
+  expect(syncWords(list).line).toBe("Synced through chapter 2 of 2");
+  // Unlinked, it stays a chapter.
+  expect(toc(book("Questions", "Disclaimer"))[0]?.title).toBe("Questions");
+  // So does a part's opener listing its chapters.
+  const part = book("Part One", "Chapter 1", "Chapter 2");
+  part.splice(2, 0, ...b.slice(2, 4));
+  expect(toc(part).map((c) => c.title)).toEqual([
+    "Part One",
+    "Chapter 1",
+    "Chapter 2",
+  ]);
+});
+
 test("the synced count is of the narrated chapters, known by name", () => {
   // The cast, two chapters, the notes and a section of them: none but the chapters is
   // in the audio.

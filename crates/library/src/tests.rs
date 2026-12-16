@@ -905,3 +905,125 @@ fn the_copy_in_use_stays_in_use_over_a_newer_one() {
     assert_eq!(used(&[]), FRANKLIN_LOOSE);
     assert_eq!(used(&[FRANKLIN_NESTED]), FRANKLIN_NESTED);
 }
+
+#[test]
+fn splits_author_names() {
+    assert_eq!(names("Randall Munroe;"), ["Randall Munroe"]);
+    assert_eq!(names(" Randall Munroe , "), ["Randall Munroe"]);
+    assert_eq!(names("Plato,"), ["Plato"]);
+}
+
+const WHAT_IF: &str = "/b/ebooks/Randall Munroe/What If_ Serious Scientific Answers to Absurd Hypothetical Questions.epub";
+const WHAT_IF_2: &str = "/b/ebooks/Randall Munroe/What If_ 2_ Additional Serious Scientific Answers to Absurd Hypothetical Questions.epub";
+const WHAT_IF_MP3: &str = "/b/audiobooks/Randall Munroe";
+const WHAT_IF_2_M4B: &str = "/b/audiobooks/Randall Munroe/What If_ 2_ Additional Serious Scientific Answers to Absurd Hypothetical Questions.m4b";
+
+/// What If? and What If? 2 as found on the NAS: the files named with `_` for `?` and `:`,
+/// the sequel's EPUB creator "Randall Munroe;", the first book's MP3s and the sequel's M4B
+/// in one folder, read through `from_tags` and `names`.
+#[test]
+fn a_sequel_is_another_book() {
+    let mp3 = |n: u32| {
+        format!(
+            "{WHAT_IF_MP3}/What If_ Serious Scientific Answers to Absurd Hypothetical Questions-{n:02}.mp3"
+        )
+    };
+    let (one, two) = (mp3(1), mp3(2));
+    let sequel =
+        "What If? 2: Additional Serious Scientific Answers to Absurd Hypothetical Questions";
+    let mut found = scan(
+        &[
+            (WHAT_IF, 29),
+            (WHAT_IF_2, 81),
+            (WHAT_IF_2_M4B, 359),
+            (&one, 2),
+            (&two, 3),
+        ],
+        &[
+            (WHAT_IF, "What If?", "Randall Munroe"),
+            (WHAT_IF_2, sequel, ""),
+        ],
+    );
+    let tags = |kv: &[(&str, &str)]| -> HashMap<String, String> {
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let item = |found: &[Item], key: &str| found.iter().position(|i| i.key == key).unwrap();
+    let e2 = item(&found, WHAT_IF_2);
+    found[e2].meta.authors = vec!["Randall Munroe".into()];
+    let m4b = item(&found, WHAT_IF_2_M4B);
+    found[m4b].meta = Meta::from_tags(
+        &tags(&[
+            ("title", sequel),
+            ("album", sequel),
+            ("artist", "Randall Munroe"),
+        ]),
+        false,
+    );
+    let mp3s = item(&found, WHAT_IF_MP3);
+    found[mp3s].meta = Meta::from_tags(
+        &tags(&[
+            (
+                "title",
+                "What If?: Serious Scientific Answers to Absurd Hypothetical Questions (Unabridged)",
+            ),
+            ("album", "What If? (Unabridged)"),
+            ("artist", "Randall Munroe"),
+            ("track", "1"),
+        ]),
+        true,
+    );
+    let got: Vec<String> = match_books(&found, &[], &HashSet::new())
+        .iter()
+        .map(summary)
+        .collect();
+    assert_eq!(
+        got,
+        [
+            format!("What If? | Randall Munroe | e:{WHAT_IF} | a:{WHAT_IF_MP3} | "),
+            format!("{sequel} | Randall Munroe | e:{WHAT_IF_2} | a:{WHAT_IF_2_M4B} | "),
+        ]
+    );
+}
+
+#[test]
+fn titles_differing_by_a_number_are_different_books() {
+    let score = |a: &str, b: &str| Forms::of(a, &[]).similarity(&Forms::of(b, &[]));
+    for (a, b) in [
+        ("What If?", "What If? 2"),
+        (
+            "What If_ Serious Answers",
+            "What If_ 2_ Additional Serious Answers",
+        ),
+        ("Book 1", "Book 2"),
+        ("Dune, Book 1", "Dune, Book 2"),
+        ("Rocky", "Rocky II"),
+        ("Foundation, Volume I", "Foundation, Volume 2"),
+    ] {
+        assert_eq!(score(a, b), 0.0, "{a} / {b}");
+    }
+    // The same number however written, a series number on one side only, or numbers in
+    // a subtitle.
+    for (a, b) in [
+        ("Rocky II", "Rocky 2"),
+        ("What If? 2", "What If_ 2_ Additional Serious Answers"),
+        ("The Hobbit", "Hobbit, Book 1"),
+        ("I, Robot", "I, Robot"),
+        ("Dune", "Dune Part 1"),
+        // A subtitle's numbers aren't a sequel's.
+        (
+            "Unbroken",
+            "Unbroken: A World War II Story of Survival, Resilience, and Redemption",
+        ),
+        (
+            "The Boys in the Boat",
+            "The Boys in the Boat: Nine Americans and Their Epic Quest for Gold at the 1936 Berlin Olympics",
+        ),
+        ("Leviathan Wakes", "Leviathan Wakes: The Expanse 1"),
+    ] {
+        assert!(score(a, b) >= CANDIDATE, "{a} / {b}");
+    }
+    // No numbers: as before.
+    assert!(score("Dune", "Dune Messiah") < CANDIDATE);
+}
