@@ -117,6 +117,12 @@ const UNRULY_META: Metas = &[
     ),
 ];
 
+const SUPER_EBOOK: &str = "/b/ebooks/Philip E. Tetlock/Superforecasting.epub";
+const SUPER_AUDIO: &str =
+    "/b/audiobooks/Philip E. Tetlock/Superforecasting_ The Art and Science of Prediction.m4b";
+const SUPER: Files = &[(SUPER_EBOOK, 1), (SUPER_AUDIO, 1)];
+const SUPER_TITLE: &str = "Superforecasting: The Art and Science of Prediction (Unabridged)";
+
 const CODE_BREAKER: Files = &[("/e/code.epub", 1), ("/a/codebreakers.m4b", 1)];
 const CODE_BREAKER_META: Metas = &[
     ("/e/code.epub", "The Code Breaker", "Walter Isaacson"),
@@ -386,6 +392,45 @@ fn matches_every_case() {
             ],
         ),
         (
+            "Superforecasting: (Unabridged), \"Last, First\", two authors as two names vs one tag",
+            SUPER,
+            &[
+                (SUPER_EBOOK, "Superforecasting", "Tetlock, Philip E.;Gardner, Dan"),
+                (SUPER_AUDIO, SUPER_TITLE, "Dan Gardner, Philip Tetlock"),
+            ],
+            vec![],
+            vec![format!(
+                "Superforecasting | Tetlock, Philip E., Gardner, Dan | e:{SUPER_EBOOK} | a:{SUPER_AUDIO} | "
+            )],
+        ),
+        (
+            "same short title, different authors: the right author's audiobook wins, the other stays apart",
+            &[(SUPER_EBOOK, 1), (SUPER_AUDIO, 1), ("/b/audiobooks/Other/Superforecasting.m4b", 1)],
+            &[
+                (SUPER_EBOOK, "Superforecasting", "Philip E. Tetlock"),
+                (SUPER_AUDIO, SUPER_TITLE, "Philip E. Tetlock"),
+                ("/b/audiobooks/Other/Superforecasting.m4b", "Superforecasting: A Novel", "Jane Doe"),
+            ],
+            vec![],
+            vec![
+                format!("Superforecasting | Philip E. Tetlock | e:{SUPER_EBOOK} | a:{SUPER_AUDIO} | "),
+                "Superforecasting: A Novel | Jane Doe | e:- | a:/b/audiobooks/Other/Superforecasting.m4b | ".into(),
+            ],
+        ),
+        (
+            "same short title, different authors, titles not the same: never paired",
+            &[("/e/1.epub", 1), ("/a/2.m4b", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/a/2.m4b", "Wonderland", "Jane Doe"),
+            ],
+            vec![],
+            vec![
+                "Wonder | R. J. Palacio | e:/e/1.epub | a:- | ".into(),
+                "Wonderland | Jane Doe | e:- | a:/a/2.m4b | ".into(),
+            ],
+        ),
+        (
             "decisions about copies that are gone change nothing",
             UNRULY,
             UNRULY_META,
@@ -607,6 +652,9 @@ fn authors_agree_across_order_and_initials() {
     assert!(agree("David Mitchell", "D. Mitchell"));
     assert!(!agree("Stephen Fry", "Stephen King"));
     assert!(!agree("J. Smith", "K. Smith"));
+    assert!(agree("Tetlock, Philip E.", "Philip Tetlock"));
+    assert!(agree("Philip E. Tetlock", "Philip E. Tetlock, Dan Gardner"));
+    assert!(agree("Philip E. Tetlock", "Philip Tetlock"));
 }
 
 #[test]
@@ -631,6 +679,122 @@ fn reads_tags() {
     assert_eq!((m.title.as_deref(), m.authors.len()), (Some("Unruly"), 0));
     // A book in parts: the title tag names a chapter, so the folder's name stands in.
     assert_eq!(Meta::from_tags(&unruly, true).title, None);
+    let names = |artist: &str| Meta::from_tags(&tags(&[("artist", artist)]), false).authors;
+    assert_eq!(
+        names("Philip Tetlock and Dan Gardner"),
+        ["Philip Tetlock", "Dan Gardner"]
+    );
+    assert_eq!(names("Simon and Garfunkel"), ["Simon and Garfunkel"]);
+    // Superforecasting's M4B: two names in one tag, split by a comma.
+    let m = Meta::from_tags(
+        &tags(&[
+            ("artist", "Philip Tetlock, Dan Gardner"),
+            ("asin", "B00RKO6MS8"),
+            ("isbn", ""),
+        ]),
+        false,
+    );
+    assert_eq!(m.authors, ["Philip Tetlock", "Dan Gardner"]);
+    assert_eq!(m.identifiers, ["B00RKO6MS8"]);
+    let m = Meta::from_tags(&tags(&[("artist", "Tetlock, Philip E.")]), false);
+    assert_eq!(m.authors, ["Tetlock, Philip E."]);
+}
+
+#[test]
+fn says_why_an_ebook_and_audiobook_are_one_book() {
+    let by = |found: &[Item], decisions: &[Decision]| {
+        match_books(found, decisions, &HashSet::new())
+            .iter()
+            .map(|b| b.matched.by)
+            .collect::<Vec<_>>()
+    };
+    let (e, a) = ("/e/1.epub", "/a/2.m4b");
+    let mut found = scan(
+        &[(e, 1), (a, 1)],
+        &[
+            (e, "Superforecasting", "Philip E. Tetlock"),
+            (a, "Untitled", "Philip E. Tetlock"),
+        ],
+    );
+    assert_eq!(
+        by(&found, &[]),
+        [None, None],
+        "titles differ, no identifier"
+    );
+    assert_eq!(by(&found, &[pair(e, a)]), [Some(PairedBy::Manual)]);
+    // `found` is in key order: the audiobook first.
+    found[0].meta.identifiers = vec!["ISBN 978-0-8041-3669-3".into()];
+    found[1].meta.identifiers = vec!["urn:isbn:9780804136693".into()];
+    assert_eq!(by(&found, &[]), [Some(PairedBy::Identifier)]);
+    // An identifier with an unknown author still needs review.
+    found[0].meta.authors.clear();
+    let books = match_books(&found, &[], &HashSet::new());
+    assert_eq!(books.len(), 1);
+    assert_eq!(
+        books[0].matched.reasons,
+        ["authors unclear: “Philip E. Tetlock” and “a”"]
+    );
+    found[0].meta.authors = vec!["Philip E. Tetlock".into()];
+    found[0].meta.title = Some(SUPER_TITLE.into());
+    found[0].meta.identifiers.clear();
+    assert_eq!(by(&found, &[]), [Some(PairedBy::TitleAndAuthor)]);
+    // Confirming a sure pair (which stores a pairing) keeps its reason.
+    assert_eq!(by(&found, &[pair(e, a)]), [Some(PairedBy::TitleAndAuthor)]);
+}
+
+#[test]
+fn keeps_only_isbns_and_asins() {
+    assert_eq!(norm_id("ISBN 0-8041-3669-6").as_deref(), Some("0804136696"));
+    assert_eq!(
+        norm_id("urn:isbn:978-0-8041-3670-9").as_deref(),
+        Some("9780804136709")
+    );
+    assert_eq!(norm_id("B00RKO6MS8").as_deref(), Some("b00rko6ms8"));
+    for junk in [
+        "0",
+        "N/A",
+        "12",
+        "urn:uuid:2b1a3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    ] {
+        assert_eq!(norm_id(junk), None, "{junk}");
+    }
+}
+
+/// Superforecasting as its files are tagged, read through `from_tags`: a subtitle, a middle
+/// initial and a second author on the audiobook's side only.
+#[test]
+fn superforecasting_pairs_from_its_tags() {
+    let mut found = scan(
+        SUPER,
+        &[(SUPER_EBOOK, "Superforecasting", "Philip E. Tetlock")],
+    );
+    let tags: HashMap<String, String> = [
+        (
+            "title",
+            "Superforecasting: The Art and Science of Prediction",
+        ),
+        (
+            "album",
+            "Superforecasting: The Art and Science of Prediction",
+        ),
+        ("artist", "Philip Tetlock, Dan Gardner"),
+        ("album_artist", "Philip Tetlock, Dan Gardner"),
+        ("composer", "Joel Richards"),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    found[0].meta = Meta::from_tags(&tags, false);
+    let got: Vec<String> = match_books(&found, &[], &HashSet::new())
+        .iter()
+        .map(summary)
+        .collect();
+    assert_eq!(
+        got,
+        [format!(
+            "Superforecasting | Philip E. Tetlock | e:{SUPER_EBOOK} | a:{SUPER_AUDIO} | "
+        )]
+    );
 }
 
 fn source(key: &str, format: Format, in_use: bool) -> Source {
@@ -654,6 +818,7 @@ fn review_actions_become_decisions() {
             source(a, Format::Audiobook, true),
             source(dup, Format::Audiobook, false),
         ],
+        by: None,
     };
     assert_eq!(Decision::confirm(&m), [pair(e, a), keep(a, &[dup])]);
     assert_eq!(Decision::split(&m, a), Some(split(e, a)));

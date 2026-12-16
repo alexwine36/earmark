@@ -26,7 +26,7 @@ export const mockBooks: LibraryBook[] = [
     status: "ready",
     sync: 98,
     chapters: [a, a, a, a, a, a, a, a, a, a, a, g],
-    match: sure,
+    match: { ...sure, by: "titleAndAuthor" },
     cover: "1",
     tint: { hue: 140, chroma: 0.08 },
     mode: "listen",

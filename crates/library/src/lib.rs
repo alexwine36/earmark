@@ -8,7 +8,8 @@
 //!    else an M4B, then the largest, then the newest, then the first path. Several copies
 //!    make the book need review until the user confirms or chooses.
 //! 2. **Pairs.** The user's pairings first, newest first. Then every ebook with every
-//!    audiobook whose authors don't differ: title similarity (normalized Levenshtein over
+//!    audiobook whose authors don't differ: a shared ISBN or ASIN pairs them first (needing
+//!    review if the authors are unclear). Else title similarity (normalized Levenshtein over
 //!    normalized titles, the best of each side's candidate titles) of at least
 //!    [`CONFIDENT`] with agreeing authors pairs them; at least [`CANDIDATE`] pairs them
 //!    needing review; below that they stay apart. In a folder holding just that ebook and
@@ -19,7 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use types::{Format, Match, MatchState, Source};
+use types::{Format, Match, MatchState, PairedBy, Source};
 
 /// Title similarity (0–1) at which an ebook and an audiobook by the same author are paired,
 /// and two copies of one format are taken for the same book.
@@ -55,7 +56,8 @@ impl AsRef<Path> for File {
 pub struct Meta {
     pub title: Option<String>,
     pub authors: Vec<String>,
-    /// The EPUB's identifiers (ISBN, UUID): ebooks sharing one are copies of one book.
+    /// The EPUB's identifiers (ISBN, UUID), or the audio's ISBN and ASIN tags: copies
+    /// sharing one are one book.
     pub identifiers: Vec<String>,
     /// The EPUB's sort key for its first author ("Le Guin, Ursula K."), if it has one.
     pub author_sort: Option<String>,
@@ -64,15 +66,26 @@ pub struct Meta {
 impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
     /// titles are chapters) the title; the album artist, else the artist, which may list
-    /// several names split by `;`, `&` or `/`.
+    /// several names split by `;`, `&`, `/`, `,` or ` and ` (not "Tetlock, Philip E."); the
+    /// ISBN and ASIN.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
-        let tag = |keys: &[&str]| {
-            keys.iter()
-                .find_map(|k| tags.get(*k).filter(|v| !v.is_empty()))
-        };
+        let get = |k: &str| tags.get(k).filter(|v| !v.is_empty());
+        let tag = |keys: &[&str]| keys.iter().find_map(|k| get(k));
         let authors = tag(&["album_artist", "artist"]).map_or_else(Vec::new, |a| {
             a.split([';', '&', '/'])
+                .flat_map(|name| {
+                    // A comma or "and" between names, not inside "Last, First" or "Simon and
+                    // Garfunkel": every part is a full name.
+                    // shortcut: "Le Guin, Ursula K." splits too; harmless while each part
+                    // still agrees with the full name.
+                    let parts: Vec<&str> = name.split(',').flat_map(|p| p.split(" and ")).collect();
+                    if parts.iter().all(|p| p.split_whitespace().count() > 1) {
+                        parts
+                    } else {
+                        vec![name]
+                    }
+                })
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(String::from)
@@ -86,6 +99,10 @@ impl Meta {
             })
             .cloned(),
             authors,
+            identifiers: ["isbn", "asin", "audible_asin"]
+                .iter()
+                .filter_map(|k| get(k).cloned())
+                .collect(),
             ..Self::default()
         }
     }
@@ -523,6 +540,10 @@ struct Side<'a> {
     /// The authors are only the folder's name.
     weak: bool,
     titles: Vec<Forms>,
+    /// The identifiers, through [`norm_id`].
+    ///
+    /// shortcut: an ISBN-10 and its ISBN-13 don't match; convert if real tags mix them.
+    ids: Vec<String>,
 }
 
 impl<'a> Side<'a> {
@@ -558,7 +579,18 @@ impl<'a> Side<'a> {
             titles,
             authors: author_words,
             weak,
+            ids: item
+                .meta
+                .identifiers
+                .iter()
+                .filter_map(|i| norm_id(i))
+                .collect(),
         }
+    }
+
+    /// Identifiers alone aren't enough: Calibre numbers its books from 1 in every library.
+    fn shares_id(&self, other: &Self, authors: &Authors) -> bool {
+        *authors != Authors::Differ && self.ids.iter().any(|i| other.ids.contains(i))
     }
 
     fn authors(&self, other: &Self) -> Authors {
@@ -586,21 +618,26 @@ impl<'a> Side<'a> {
 
     /// Copies of one book in one format.
     fn same_book(&self, other: &Self) -> bool {
-        let ids = &other.item.meta.identifiers;
         let authors = self.authors(other);
-        // Identifiers alone aren't enough: Calibre numbers its books from 1 in every library.
-        (authors != Authors::Differ && self.item.meta.identifiers.iter().any(|i| ids.contains(i)))
+        self.shares_id(other, &authors)
             || (authors == Authors::Agree && self.similarity(other) >= CONFIDENT)
     }
 
-    /// Whether this ebook and that audiobook are one book: `Ok` if surely, `Err(reason)`
-    /// if maybe, with the title similarity to rank candidates.
-    fn pairs_with(&self, a: &Self, same_folder: bool) -> Option<(Result<(), String>, f64)> {
+    /// Whether this ebook and that audiobook are one book: `Ok(why)` if surely,
+    /// `Err(reason)` if maybe, with a score to rank candidates (a shared identifier first,
+    /// then title similarity).
+    fn pairs_with(&self, a: &Self, same_folder: bool) -> Option<(Result<PairedBy, String>, f64)> {
         let authors = self.authors(a);
         if authors == Authors::Differ {
             return None;
         }
-        let score = self.similarity(a);
+        // A shared identifier outranks any title; unclear authors still need review.
+        let id = self.shares_id(a, &authors);
+        let score = if id {
+            f64::INFINITY
+        } else {
+            self.similarity(a)
+        };
         let slack = if same_folder { SAME_FOLDER } else { 0.0 };
         if score < CANDIDATE - slack {
             return None;
@@ -616,11 +653,28 @@ impl<'a> Side<'a> {
                 }
             };
             Err(format!("authors unclear: {} and {}", name(self), name(a)))
+        } else if id {
+            Ok(PairedBy::Identifier)
         } else {
-            Ok(())
+            Ok(PairedBy::TitleAndAuthor)
         };
         Some((verdict, score))
     }
+}
+
+/// An ISBN-10, ISBN-13 or ASIN without scheme, separators or case (`urn:isbn:978-0-…`
+/// and `ISBN 978-0-…` are `9780…`); `None` for anything else ("0", "N/A", a UUID).
+fn norm_id(i: &str) -> Option<String> {
+    let id: String = i
+        .rsplit(':')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let id = id.strip_prefix("isbn").unwrap_or(&id);
+    matches!(id.len(), 10 | 13).then(|| id.into())
 }
 
 /// The title to show: colons back, and an author's name in front dropped.
@@ -748,9 +802,18 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
             .iter()
             .position(|g| g.iter().any(|&i| items[i].key == key))
     };
+    let mut per_folder: HashMap<(&str, Format), usize> = HashMap::new();
+    for i in items {
+        *per_folder.entry((i.dir(), i.format)).or_default() += 1;
+    }
+    let alone_together = |e: &Item, a: &Item| {
+        e.dir() == a.dir()
+            && per_folder[&(e.dir(), Format::Ebook)] == 1
+            && per_folder[&(a.dir(), Format::Audiobook)] == 1
+    };
     let mut taken = vec![false; groups.len()];
-    // (ebook group, audiobook group, why it needs review)
-    let mut pairs: Vec<(usize, usize, Option<String>)> = Vec::new();
+    // (ebook group, audiobook group, why they're one book or why that needs review)
+    let mut pairs: Vec<(usize, usize, Result<PairedBy, String>)> = Vec::new();
     for d in decisions.iter().rev() {
         if let Decision::Pair { ebook, audiobook } = d
             && let (Some(e), Some(a)) = (group_of(ebook), group_of(audiobook))
@@ -761,18 +824,15 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         {
             taken[e] = true;
             taken[a] = true;
-            pairs.push((e, a, None));
+            // Confirming a sure pair keeps its reason; only the user's own pairing is manual.
+            let (se, sa) = (&sides[groups[e][0]], &sides[groups[a][0]]);
+            let by = match se.pairs_with(sa, alone_together(se.item, sa.item)) {
+                Some((Ok(by), _)) => by,
+                _ => PairedBy::Manual,
+            };
+            pairs.push((e, a, Ok(by)));
         }
     }
-    let mut per_folder: HashMap<(&str, Format), usize> = HashMap::new();
-    for i in items {
-        *per_folder.entry((i.dir(), i.format)).or_default() += 1;
-    }
-    let alone_together = |e: &Item, a: &Item| {
-        e.dir() == a.dir()
-            && per_folder[&(e.dir(), Format::Ebook)] == 1
-            && per_folder[&(a.dir(), Format::Audiobook)] == 1
-    };
     let free = |f: Format| -> Vec<usize> {
         (0..groups.len())
             .filter(|&g| !taken[g] && items[groups[g][0]].format == f)
@@ -789,25 +849,30 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
             if !split
                 && let Some((verdict, score)) = se.pairs_with(sa, alone_together(se.item, sa.item))
             {
-                candidates.push((verdict.err(), score, e, a));
+                candidates.push((verdict, score, e, a));
             }
         }
     }
     candidates.sort_by(|x, y| {
-        (x.0.is_some().cmp(&y.0.is_some()))
+        (x.0.is_err().cmp(&y.0.is_err()))
             .then(y.1.total_cmp(&x.1))
             .then((x.2, x.3).cmp(&(y.2, y.3)))
     });
-    for (reason, _, e, a) in candidates {
+    for (verdict, _, e, a) in candidates {
         if !taken[e] && !taken[a] {
             taken[e] = true;
             taken[a] = true;
-            pairs.push((e, a, reason));
+            pairs.push((e, a, verdict));
         }
     }
 
-    let book = |e: Option<usize>, a: Option<usize>, reason: Option<String>| {
-        let mut reasons: Vec<String> = reason.into_iter().collect();
+    // `None` for a single format.
+    let book = |e: Option<usize>, a: Option<usize>, verdict: Option<Result<PairedBy, String>>| {
+        let (by, mut reasons) = match verdict {
+            Some(Ok(by)) => (Some(by), vec![]),
+            Some(Err(reason)) => (None, vec![reason]),
+            None => (None, vec![]),
+        };
         let mut sources = Vec::new();
         let mut keys = Vec::new();
         let mut links = Vec::new();
@@ -854,12 +919,13 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
                 },
                 reasons,
                 sources,
+                by,
             },
         }
     };
     let mut books: Vec<Book> = pairs
         .into_iter()
-        .map(|(e, a, reason)| book(Some(e), Some(a), reason))
+        .map(|(e, a, verdict)| book(Some(e), Some(a), Some(verdict)))
         .collect();
     for (g, group) in groups.iter().enumerate() {
         if !taken[g] {

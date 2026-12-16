@@ -1,4 +1,4 @@
-import type { Mode, State } from "@repo/bindings";
+import type { Mode, PairedBy, State } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
@@ -226,6 +226,11 @@ export function BookPage({
             {sync.note && (
               <p className="text-sm text-muted-foreground">{sync.note}</p>
             )}
+            {book.match.by && (
+              <p className="text-sm text-muted-foreground">
+                Paired by {PAIRED_BY[book.match.by]}
+              </p>
+            )}
             {book.error && (
               <p role="status" className="mt-2 text-sm text-destructive">
                 {book.error}
@@ -309,6 +314,13 @@ function SyncMap({ states }: { states: (State | undefined)[] }) {
     </div>
   );
 }
+
+/** Why the ebook and audiobook are one book, after "Paired by". */
+const PAIRED_BY: Record<PairedBy, string> = {
+  identifier: "ISBN or ASIN",
+  titleAndAuthor: "title and author",
+  manual: "hand",
+};
 
 type ReviewAction = "confirm" | "split" | "choose" | "pair";
 type ReviewExtra = { key?: string; with?: string };

@@ -55,6 +55,9 @@ export const WithCover: Story = {
     await expect(
       canvas.getByText("Synced through chapter 2 of 3"),
     ).toBeInTheDocument();
+    await expect(
+      canvas.getByText("Paired by title and author"),
+    ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("listen");
     await expect(
