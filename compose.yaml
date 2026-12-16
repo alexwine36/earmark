@@ -17,7 +17,8 @@ services:
       # ADMIN_USERNAME: admin
       # ADMIN_PASSWORD_FILE: /run/secrets/earmark_admin_password
       # PUBLIC_URL: https://earmark.example.com
-      # TRUSTED_PROXIES: 172.16.0.0/12
+      # Behind a reverse proxy: its network's subnet (docker network inspect <network>).
+      # TRUSTED_PROXIES: 172.20.0.0/16
       # Sign-in through a provider (README, "Signing in"; every variable is in .env.example).
       # OIDC_ISSUER: https://auth.example.com/application/o/earmark/
       # OIDC_CLIENT_ID: earmark

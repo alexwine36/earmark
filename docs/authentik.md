@@ -58,7 +58,7 @@ Without the claim in the ID token (the profile mapping removed, or **Include cla
 | Variable | Value here |
 |---|---|
 | `PUBLIC_URL` | `https://earmark.example.com` |
-| `TRUSTED_PROXIES` | Traefik's address or network, such as `172.16.0.0/12` for Docker's networks, so the audit log and the sign-in limits see the real client. |
+| `TRUSTED_PROXIES` | The subnet of the network Traefik and Earmark share (`docker network inspect traefik`), such as `172.20.0.0/16`, so the audit log and the sign-in limits see the real client. Not a broad range such as `172.16.0.0/12`. |
 | `OIDC_ISSUER` | `https://auth.example.com/application/o/earmark/` |
 | `OIDC_CLIENT_ID` | The provider's Client ID. |
 | `OIDC_CLIENT_SECRET_FILE` | `/run/secrets/earmark_oidc_client_secret` (or `OIDC_CLIENT_SECRET`, not both). |
@@ -87,7 +87,7 @@ services:
     environment:
       LIBRARY_DIRS: /media/books
       PUBLIC_URL: https://earmark.example.com
-      TRUSTED_PROXIES: 172.16.0.0/12
+      TRUSTED_PROXIES: 172.20.0.0/16 # the traefik network's subnet
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD_FILE: /run/secrets/earmark_admin_password
       OIDC_ISSUER: https://auth.example.com/application/o/earmark/
@@ -121,7 +121,7 @@ networks:
 
 Write each secret file with only the secret in it (a final newline is ignored), readable only by you: `chmod 600 secrets/*`. The entrypoint and certificate resolver names (`websecure`, `letsencrypt`) are whatever your Traefik uses.
 
-Traefik adds `X-Forwarded-For` by default. `TRUSTED_PROXIES` must cover the address Earmark sees Traefik connect from. With a narrower network than Docker's default ranges, use that network's subnet (`docker network inspect traefik`).
+Traefik adds `X-Forwarded-For` by default. `TRUSTED_PROXIES` must cover the address Earmark sees Traefik connect from: the `traefik` network's subnet, from `docker network inspect traefik`. The example publishes no port, so every request comes through Traefik.
 
 If Authentik's certificate is from a private CA, mount the CA's certificate into the Earmark container and set `SSL_CERT_FILE` to it (README, "Signing in").
 

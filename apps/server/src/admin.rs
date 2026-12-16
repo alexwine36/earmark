@@ -62,7 +62,7 @@ pub async fn create_user(
         })?;
     let user = db::user(&conn, id).map_err(server_error)?;
     drop(conn);
-    log(&s, ip, admin, "user_created", &name);
+    log(&s, &ip, admin, "user_created", &name);
     user.map(Json)
         .ok_or_else(|| server_error("the new user is gone"))
 }
@@ -71,7 +71,11 @@ pub async fn create_user(
 fn target(s: &Shared, id: i64) -> Result<AdminUser, Response> {
     db::user(&s.db(), id)
         .map_err(server_error)?
-        .ok_or_else(|| failure(StatusCode::NOT_FOUND, "no_user", "There's no such user."))
+        .ok_or_else(no_user)
+}
+
+fn no_user() -> Response {
+    failure(StatusCode::NOT_FOUND, "no_user", "There's no such user.")
 }
 
 fn last_admin() -> Response {
@@ -83,11 +87,11 @@ fn last_admin() -> Response {
 }
 
 /// Records an admin's action in the audit log.
-fn log(s: &Shared, ip: ClientIp, admin: db::User, event: &str, detail: &str) {
+fn log(s: &Shared, ip: &ClientIp, admin: db::User, event: &str, detail: &str) {
     auth::audit(s, ip, Who::Id(admin.id), event, Some(detail));
 }
 
-/// Changes a user's role or turns them off or on; never the last admin's.
+/// Changes a user's role or turns them off or on, all or nothing; never the last admin's.
 pub async fn change_user(
     Admin(admin): Admin,
     State(s): State<Shared>,
@@ -96,23 +100,22 @@ pub async fn change_user(
     Json(b): Json<UserChange>,
 ) -> Result<Json<AdminUser>, Response> {
     let user = target(&s, id)?;
+    match db::change_user(&mut s.db(), id, b.role, b.disabled).map_err(server_error)? {
+        db::Changed::Done => {}
+        db::Changed::LastAdmin => return Err(last_admin()),
+        db::Changed::NoUser => return Err(no_user()),
+    }
     if let Some(disabled) = b.disabled {
-        if !db::set_disabled(&mut s.db(), id, disabled).map_err(server_error)? {
-            return Err(last_admin());
-        }
         let event = if disabled {
             "user_disabled"
         } else {
             "user_enabled"
         };
-        log(&s, ip, admin, event, &user.username);
+        log(&s, &ip, admin, event, &user.username);
     }
     if let Some(role) = b.role {
-        if !db::set_role(&s.db(), id, role).map_err(server_error)? {
-            return Err(last_admin());
-        }
         let detail = format!("{}: {}", user.username, db::role_str(role));
-        log(&s, ip, admin, "role_changed", &detail);
+        log(&s, &ip, admin, "role_changed", &detail);
     }
     target(&s, id).map(Json)
 }
@@ -136,11 +139,11 @@ pub async fn delete_user(
     if !db::delete_user(&s.db(), id).map_err(server_error)? {
         return Err(last_admin());
     }
-    log(&s, ip, admin, "user_deleted", &user.username);
+    log(&s, &ip, admin, "user_deleted", &user.username);
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sets a user's local password and signs them out everywhere.
+/// Sets a user's local password, signs them out everywhere and revokes their API keys.
 pub async fn set_password(
     Admin(admin): Admin,
     State(s): State<Shared>,
@@ -151,12 +154,17 @@ pub async fn set_password(
     let user = target(&s, id)?;
     auth::valid_password(&b.password)?;
     let hashed = hashing(move || hash(&b.password)).await?;
-    db::set_password(&mut s.db(), id, &hashed).map_err(server_error)?;
-    log(&s, ip, admin, "password_reset", &user.username);
+    let keys = db::set_password(&mut s.db(), id, &hashed).map_err(server_error)?;
+    let detail = match keys {
+        0 => user.username,
+        n => format!("{}: {n} API key(s) revoked", user.username),
+    };
+    log(&s, &ip, admin, "password_reset", &detail);
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Forgets a user's OIDC identity: the provider no longer signs in to the account.
+/// Forgets a user's OIDC identity and ends the sessions it signed in: the provider no
+/// longer signs in to the account.
 pub async fn unlink_oidc(
     Admin(admin): Admin,
     State(s): State<Shared>,
@@ -164,8 +172,8 @@ pub async fn unlink_oidc(
     UrlPath(id): UrlPath<i64>,
 ) -> Result<StatusCode, Response> {
     let user = target(&s, id)?;
-    db::unlink_oidc(&s.db(), id).map_err(server_error)?;
-    log(&s, ip, admin, "oidc_unlinked", &user.username);
+    db::unlink_oidc(&mut s.db(), id).map_err(server_error)?;
+    log(&s, &ip, admin, "oidc_unlinked", &user.username);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -242,7 +250,17 @@ mod tests {
             );
         }
 
-        // A reset signs bob out; the new password works.
+        // A reset signs bob out and revokes his keys; the new password works.
+        let made = json!({ "name": "script", "expiresAt": null });
+        let made = call(&app, "POST", "/api/me/keys", Some(&bob), Some(made)).await;
+        let bob_key = format!("Bearer {}", made.body["key"].as_str().unwrap());
+        let by_key = || {
+            let mut req = crate::auth::tests::request("GET", "/api/library", None, None);
+            req.headers_mut()
+                .insert("authorization", bob_key.parse().unwrap());
+            crate::auth::tests::send(&app, req)
+        };
+        assert_eq!(by_key().await.status, StatusCode::OK);
         let reset = admin(
             "PUT",
             format!("/api/admin/users/{bob_id}/password"),
@@ -252,6 +270,7 @@ mod tests {
         assert_eq!(reset.status, StatusCode::NO_CONTENT);
         let library = call(&app, "GET", "/api/library", Some(&bob), None).await;
         assert_eq!(library.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(by_key().await.code(), "bad_key");
         let bob = sign_in("new password").await.cookie();
 
         // Turned off: signed out, and can't sign in.
@@ -284,10 +303,19 @@ mod tests {
             ("https://auth.example.com", "cy"),
         )
         .unwrap();
+        // Unlinking ends the sessions the provider signed in, not the others.
+        let cy_id: i64 = cy.parse().unwrap();
+        let day = 86_400;
+        for (hash, id_token) in [("by-oidc", Some("id token")), ("by-password", None)] {
+            db::create_session(&s.db(), hash, cy_id, id_token, now(), day).unwrap();
+        }
         let unlinked = admin("DELETE", format!("/api/admin/users/{cy}/oidc"), None).await;
         assert_eq!(unlinked.status, StatusCode::NO_CONTENT);
-        let cy = db::user(&s.db(), cy.parse().unwrap()).unwrap().unwrap();
+        let cy = db::user(&s.db(), cy_id).unwrap().unwrap();
         assert!(!cy.oidc_linked);
+        let session = |hash| db::session_user(&s.db(), hash, now(), day).unwrap();
+        assert!(session("by-oidc").is_none());
+        assert!(session("by-password").is_some());
 
         let deleted = admin("DELETE", format!("/api/admin/users/{bob_id}"), None).await;
         assert_eq!(deleted.status, StatusCode::NO_CONTENT);
@@ -306,7 +334,7 @@ mod tests {
             [
                 "user_created bob",
                 "user_created cy",
-                "password_reset bob",
+                "password_reset bob: 1 API key(s) revoked",
                 "user_disabled bob",
                 "oidc_unlinked cy",
                 "user_deleted bob",
@@ -329,7 +357,9 @@ mod tests {
         };
         let demote = json!({ "role": "user", "disabled": null });
         let disable = json!({ "role": null, "disabled": true });
-        for body in [&demote, &disable] {
+        // All or nothing: turning on goes with the refused demotion.
+        let both = json!({ "role": "user", "disabled": false });
+        for body in [&demote, &disable, &both] {
             let a = change(FIRST_ADMIN, body.clone()).await;
             assert_eq!(
                 (a.status, a.code()),
@@ -337,6 +367,8 @@ mod tests {
                 "{body}"
             );
         }
+        let changed = db::audit_log(&s.db()).unwrap();
+        assert!(changed.iter().all(|e| e.event == "sign_in"), "{changed:?}");
         let cy = db::test_user(&s.db(), "cy");
         let a = call(
             &app,

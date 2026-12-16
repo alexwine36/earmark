@@ -1537,16 +1537,24 @@ pub fn reset_password(
         )
         .optional()?;
     if let Some(id) = id {
-        end_sessions(&tx, id)?;
+        end_access(&tx, id)?;
     }
     tx.commit()?;
     Ok(n == 1)
 }
 
-/// Signs `user` out everywhere: after a password change, or when they are turned off.
+/// Signs `user` out everywhere: when they are turned off (their keys are kept for when
+/// they're turned on again).
 fn end_sessions(conn: &Connection, user: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
     Ok(())
+}
+
+/// After a password reset: signs `user` out everywhere and revokes their API keys, which
+/// whoever had the old password may have made. How many keys went.
+fn end_access(conn: &Connection, user: i64) -> rusqlite::Result<usize> {
+    end_sessions(conn, user)?;
+    conn.execute("DELETE FROM api_keys WHERE user_id = ?1", [user])
 }
 
 /// Every username, in order.
@@ -1582,17 +1590,19 @@ pub fn unlinked(conn: &Connection, by: LinkBy, value: &str) -> rusqlite::Result<
     .collect()
 }
 
-/// Links `user` to an OIDC identity (issuer, `sub`).
+/// Links `user` to an OIDC identity (issuer, `sub`), unless the account is gone or has
+/// one already (it is never replaced); whether it was linked.
 pub fn link_oidc(
     conn: &Connection,
     user: i64,
     (issuer, subject): (&str, &str),
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3 WHERE id = ?1",
+) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3
+         WHERE id = ?1 AND oidc_subject IS NULL",
         params![user, issuer, subject],
     )?;
-    Ok(())
+    Ok(n == 1)
 }
 
 /// An account for an OIDC identity, with no local password, named `name` or, when that is
@@ -1720,43 +1730,67 @@ pub fn create_user(
     Ok((n == 1).then(|| conn.last_insert_rowid()))
 }
 
-/// Whether `user` is an admin, and the last who can sign in.
+/// Whether `user` is an admin, and the last who can sign in (`false` if there's no such
+/// account).
 fn is_last_admin(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
-    let admin: bool = conn.query_row(
-        "SELECT role = 'admin' FROM users WHERE id = ?1",
-        [user],
-        |r| r.get(0),
-    )?;
-    Ok(admin && last_admin(conn, user)?)
+    let admin = conn
+        .query_row(
+            "SELECT role = 'admin' FROM users WHERE id = ?1",
+            [user],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(admin == Some(true) && last_admin(conn, user)?)
 }
 
-/// Turns an account off (its sessions end) or on, unless that would turn off the last
-/// admin who can sign in; whether it was done.
-pub fn set_disabled(conn: &mut Connection, user: i64, disabled: bool) -> rusqlite::Result<bool> {
+/// What an admin changes about an account at once.
+pub enum Changed {
+    Done,
+    /// Nothing: it would take away the last admin who can sign in.
+    LastAdmin,
+    /// Nothing: there's no such account.
+    NoUser,
+}
+
+/// Changes an account's role, or turns it off (its sessions end) or on: all of it or
+/// nothing.
+pub fn change_user(
+    conn: &mut Connection,
+    user: i64,
+    role: Option<Role>,
+    disabled: Option<bool>,
+) -> rusqlite::Result<Changed> {
     let tx = conn.transaction()?;
-    if disabled && is_last_admin(&tx, user)? {
-        return Ok(false);
+    let demoted = role == Some(Role::User) || disabled == Some(true);
+    if demoted && is_last_admin(&tx, user)? {
+        return Ok(Changed::LastAdmin);
     }
-    tx.execute(
-        "UPDATE users SET disabled = ?2 WHERE id = ?1",
-        params![user, disabled],
+    let n = tx.execute(
+        "UPDATE users SET role = coalesce(?2, role), disabled = coalesce(?3, disabled)
+         WHERE id = ?1",
+        params![user, role.map(role_str), disabled],
     )?;
-    if disabled {
+    if n == 0 {
+        return Ok(Changed::NoUser);
+    }
+    if disabled == Some(true) {
         end_sessions(&tx, user)?;
     }
     tx.commit()?;
-    Ok(true)
+    Ok(Changed::Done)
 }
 
-/// Sets an account's local password, and ends its sessions.
-pub fn set_password(conn: &mut Connection, user: i64, hash: &str) -> rusqlite::Result<()> {
+/// Sets an account's local password, ends its sessions and revokes its API keys; how many
+/// keys went.
+pub fn set_password(conn: &mut Connection, user: i64, hash: &str) -> rusqlite::Result<usize> {
     let tx = conn.transaction()?;
     tx.execute(
         "UPDATE users SET password_hash = ?2 WHERE id = ?1",
         params![user, hash],
     )?;
-    end_sessions(&tx, user)?;
-    tx.commit()
+    let keys = end_access(&tx, user)?;
+    tx.commit()?;
+    Ok(keys)
 }
 
 /// Deletes an account with its sessions, keys and positions, unless it is the last admin
@@ -1769,13 +1803,19 @@ pub fn delete_user(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
-/// Forgets the account's OIDC identity: the provider no longer signs in to it.
-pub fn unlink_oidc(conn: &Connection, user: i64) -> rusqlite::Result<()> {
-    conn.execute(
+/// Forgets the account's OIDC identity, and ends the sessions it signed in: the provider
+/// no longer signs in to it.
+pub fn unlink_oidc(conn: &mut Connection, user: i64) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
         "UPDATE users SET oidc_issuer = NULL, oidc_subject = NULL WHERE id = ?1",
         [user],
     )?;
-    Ok(())
+    tx.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND id_token IS NOT NULL",
+        [user],
+    )?;
+    tx.commit()
 }
 
 /// A new API key for `user` (its hash, and its first characters); its id.
@@ -1858,6 +1898,8 @@ const AUDIT_SHOWN: u32 = 500;
 /// Who an audit row is about: a user, by id (their name now is kept), or a name as typed.
 pub enum Who<'a> {
     Id(i64),
+    /// A username as typed: recorded only if it names an account, else `(unknown)` (people
+    /// type passwords there by mistake).
     Name(&'a str),
     Nobody,
 }
@@ -1882,7 +1924,10 @@ pub fn audit(
     };
     conn.execute(
         "INSERT INTO audit (at, ip, username, event, detail)
-         VALUES (?1, ?2, coalesce((SELECT username FROM users WHERE id = ?3), ?4), ?5, ?6)",
+         VALUES (?1, ?2, coalesce(
+           (SELECT username FROM users WHERE id = ?3 OR username = ?4),
+           iif(?4 IS NULL, NULL, '(unknown)')
+         ), ?5, ?6)",
         params![now, ip, id, name, event, detail],
     )?;
     Ok(())

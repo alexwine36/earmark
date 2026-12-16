@@ -19,7 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use ipnet::IpNet;
+use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use rand::Rng as _;
 use sha2::{Digest, Sha256};
 use types::{ApiKey, AuthStatus, CreatedApiKey, NewApiKey, Role, Setup, SignIn, SignedOut};
@@ -80,6 +80,7 @@ impl Config {
             .map(|p| {
                 p.parse()
                     .or_else(|_| p.parse::<IpAddr>().map(IpNet::from))
+                    .map(ipv4_if_mapped)
                     .with_context(|| {
                         format!("TRUSTED_PROXIES: {p:?} isn't an IP address or a CIDR range")
                     })
@@ -108,7 +109,7 @@ impl Config {
         }
     }
 
-    fn max_age(&self) -> u64 {
+    pub fn max_age(&self) -> u64 {
         self.session_days.saturating_mul(86_400)
     }
 }
@@ -281,17 +282,37 @@ impl Limit {
     }
 }
 
-/// The client's IP: the TCP peer, or, when that is one of `TRUSTED_PROXIES`, the nearest
-/// address in `X-Forwarded-For` that isn't (each proxy appends the address it heard from,
-/// so the ones left of the first untrusted hop are the client's to write). `None` only in
-/// tests, which have no peer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClientIp(pub Option<IpAddr>);
+/// An IPv4 range written as IPv6 (`::ffff:10.0.0.0/104`) as the IPv4 range it is: peers
+/// are matched as IPv4.
+fn ipv4_if_mapped(net: IpNet) -> IpNet {
+    match net {
+        IpNet::V6(v6) if v6.prefix_len() >= 96 => v6
+            .addr()
+            .to_ipv4_mapped()
+            .and_then(|v4| Ipv4Net::new(v4, v6.prefix_len() - 96).ok())
+            .map_or(net, IpNet::V4),
+        _ => net,
+    }
+}
+
+/// The client: the TCP peer's address, or, when that is one of `TRUSTED_PROXIES`, the
+/// nearest hop in `X-Forwarded-For` that isn't (each proxy appends the address it heard
+/// from, so the ones left of the first untrusted hop are the client's to write). `None`
+/// only in tests, which have no peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientIp(pub Option<String>);
 
 impl ClientIp {
-    /// For the rate limits' maps: one name per address.
-    pub fn key(self) -> Option<String> {
-        self.0.map(|ip| ip.to_string())
+    /// For the rate limits' maps: an IPv6 address by its /64, which one client holds whole
+    /// (so rotating addresses in it buys no more tries).
+    pub fn key(&self) -> Option<String> {
+        let shown = self.0.as_deref()?;
+        Some(match shown.parse() {
+            Ok(IpAddr::V6(v6)) => {
+                Ipv6Net::new(v6, 64).map_or_else(|_| shown.to_owned(), |n| n.trunc().to_string())
+            }
+            _ => shown.to_owned(),
+        })
     }
 }
 
@@ -299,39 +320,64 @@ impl FromRequestParts<Shared> for ClientIp {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, s: &Shared) -> Result<Self, Self::Rejection> {
-        let peer = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip());
-        Ok(Self(peer.map(|peer| {
-            client_ip(peer, &parts.headers, &s.auth.config.trusted_proxies)
-        })))
+        let Some(peer) = parts.extensions.get::<ConnectInfo<SocketAddr>>() else {
+            return Ok(Self(None));
+        };
+        let trusted = &s.auth.config.trusted_proxies;
+        let peer = peer.0.ip().to_canonical();
+        if parts.headers.contains_key(FORWARDED_FOR) && !trusted.iter().any(|n| n.contains(&peer)) {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| {
+                eprintln!(
+                    "WARNING: a request came through a proxy at {peer} (it sent \
+                     X-Forwarded-For), which isn't in TRUSTED_PROXIES: every client then seems \
+                     to be {peer}, sharing its sign-in limits. Set TRUSTED_PROXIES to the \
+                     proxy's address or network."
+                );
+            });
+        }
+        Ok(Self(Some(client_ip(peer, &parts.headers, trusted))))
     }
 }
 
-fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
+const FORWARDED_FOR: &str = "x-forwarded-for";
+
+fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> String {
     let is_trusted = |ip: &IpAddr| trusted.iter().any(|n| n.contains(ip));
-    let mut ip = peer.to_canonical();
-    if !is_trusted(&ip) {
-        return ip;
+    let peer = peer.to_canonical();
+    if !is_trusted(&peer) {
+        return peer.to_string();
     }
     let hops: Vec<&str> = headers
-        .get_all("x-forwarded-for")
+        .get_all(FORWARDED_FOR)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
         .collect();
-    for hop in hops.iter().rev() {
-        // A hop that isn't an address: the nearest trusted one is all that's known.
-        let Ok(hop) = hop.trim().parse::<IpAddr>() else {
-            break;
+    let mut client = peer.to_string();
+    for hop in hops.into_iter().rev() {
+        let Some(ip) = hop_ip(hop) else {
+            // Not an address: what stands for the client, as far as anyone can tell.
+            return hop.chars().take(64).collect();
         };
-        ip = hop.to_canonical();
+        client = ip.to_string();
         if !is_trusted(&ip) {
             break;
         }
     }
-    ip
+    client
+}
+
+/// A hop's address, with any port or brackets (`1.2.3.4:5678`, `[2001:db8::1]:443`).
+fn hop_ip(hop: &str) -> Option<IpAddr> {
+    let ip = hop
+        .parse()
+        .or_else(|_| hop.parse::<SocketAddr>().map(|a| a.ip()))
+        .ok()
+        .or_else(|| hop.strip_prefix('[')?.strip_suffix(']')?.parse().ok())?;
+    Some(ip.to_canonical())
 }
 
 /// What a sign-in's answer did, for the audit log: who signed in, or why not. Set on the
@@ -354,9 +400,9 @@ pub fn failure(status: StatusCode, code: &'static str, message: &str) -> Respons
 }
 
 /// Records an event in the audit log. A failure to is logged, never the caller's failure.
-pub fn audit(s: &Shared, ip: ClientIp, who: db::Who, event: &str, detail: Option<&str>) {
-    let ip = ip.key();
-    if let Err(e) = db::audit(&s.db(), now(), ip.as_deref(), who, event, detail) {
+pub fn audit(s: &Shared, ip: &ClientIp, who: db::Who, event: &str, detail: Option<&str>) {
+    let ip = ip.0.as_deref();
+    if let Err(e) = db::audit(&s.db(), now(), ip, who, event, detail) {
         eprintln!("audit log: couldn't record {event}: {e}");
     }
 }
@@ -364,7 +410,7 @@ pub fn audit(s: &Shared, ip: ClientIp, who: db::Who, event: &str, detail: Option
 /// Records a sign-in's answer (`how`: password, setup, oidc) in the audit log: who signed
 /// in, or, with the name typed (`typed`), why not. Callers record only tries a rate limit
 /// counts, so no one can write rows without bound.
-pub fn audit_sign_in(s: &Shared, ip: ClientIp, how: &str, typed: Option<&str>, res: &Response) {
+pub fn audit_sign_in(s: &Shared, ip: &ClientIp, how: &str, typed: Option<&str>, res: &Response) {
     match res.extensions().get::<Outcome>() {
         Some(Outcome::SignedIn(id)) => audit(s, ip, db::Who::Id(*id), "sign_in", Some(how)),
         // The tries before it are recorded; the ones it turns away aren't, or a flood of
@@ -444,6 +490,12 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User,
 pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next) -> Response {
     match caller(&s, req.headers()) {
         Ok(Some((user, renewed))) => {
+            if bearer(req.headers()).is_none()
+                && let Some(t) = token(req.headers())
+            {
+                let session = Session(token_hash(t));
+                req.extensions_mut().insert(session);
+            }
             let token = renewed.then(|| token(req.headers()).map(str::to_owned));
             req.extensions_mut().insert(user);
             let mut res = next.run(req).await;
@@ -466,6 +518,26 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
             "Sign in to continue.",
         ),
         Err(e) => server_error(e),
+    }
+}
+
+/// The caller's session (its token's hash), for what an API key mustn't do: make or revoke
+/// keys, or connect a sign-in provider (either would outlive the key). `403 session_required`
+/// for a caller with a key, or with no session (`AUTH_DISABLED`).
+#[derive(Clone, Debug)]
+pub struct Session(pub String);
+
+impl FromRequestParts<Shared> for Session {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &Shared) -> Result<Self, Self::Rejection> {
+        parts.extensions.get::<Self>().cloned().ok_or_else(|| {
+            failure(
+                StatusCode::FORBIDDEN,
+                "session_required",
+                "Sign in to do that: an API key can't.",
+            )
+        })
     }
 }
 
@@ -635,13 +707,13 @@ fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
 
 pub async fn sign_in(State(s): State<Shared>, ip: ClientIp, Json(b): Json<SignIn>) -> Response {
     let typed = b.username.trim().to_owned();
-    let res = password_sign_in(&s, ip, b).await.unwrap_or_else(|e| e);
+    let res = password_sign_in(&s, &ip, b).await.unwrap_or_else(|e| e);
     let typed = (typed.len() <= MAX_USERNAME).then_some(typed.as_str());
-    audit_sign_in(&s, ip, "password", typed, &res);
+    audit_sign_in(&s, &ip, "password", typed, &res);
     res
 }
 
-async fn password_sign_in(s: &Shared, ip: ClientIp, b: SignIn) -> Result<Response, Response> {
+async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<Response, Response> {
     // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
     let name = b.username.trim();
     let key = name.to_lowercase();
@@ -749,7 +821,7 @@ pub async fn setup(State(s): State<Shared>, ip: ClientIp, Json(b): Json<Setup>) 
         res.extensions().get::<Outcome>(),
         Some(Outcome::SignedIn(_) | Outcome::Refused("setup_code"))
     ) {
-        audit_sign_in(&s, ip, "setup", None, &res);
+        audit_sign_in(&s, &ip, "setup", None, &res);
     }
     res
 }
@@ -800,7 +872,7 @@ pub async fn sign_out(
     };
     let (user, id_token) = ended.unzip();
     if let Some(user) = user {
-        audit(&s, ip, db::Who::Id(user), "sign_out", None);
+        audit(&s, &ip, db::Who::Id(user), "sign_out", None);
     }
     let logout_url = id_token
         .flatten()
@@ -871,6 +943,7 @@ const MAX_KEY_NAME: usize = 100;
 
 /// A new API key for the caller, answered this once: only its hash is kept.
 pub async fn create_api_key(
+    _: Session,
     State(s): State<Shared>,
     ip: ClientIp,
     axum::Extension(user): axum::Extension<User>,
@@ -905,7 +978,7 @@ pub async fn create_api_key(
     )
     .map_err(server_error)?;
     drop(conn);
-    audit(&s, ip, db::Who::Id(user.id), "key_created", Some(name));
+    audit(&s, &ip, db::Who::Id(user.id), "key_created", Some(name));
     let info = ApiKey {
         id: id.to_string(),
         name: name.to_owned(),
@@ -919,6 +992,7 @@ pub async fn create_api_key(
 
 /// Revokes one of the caller's API keys.
 pub async fn revoke_api_key(
+    _: Session,
     State(s): State<Shared>,
     ip: ClientIp,
     axum::Extension(user): axum::Extension<User>,
@@ -927,7 +1001,7 @@ pub async fn revoke_api_key(
     let revoked = db::delete_api_key(&s.db(), user.id, id).map_err(internal)?;
     match revoked {
         Some(name) => {
-            audit(&s, ip, db::Who::Id(user.id), "key_revoked", Some(&name));
+            audit(&s, &ip, db::Who::Id(user.id), "key_revoked", Some(&name));
             Ok(StatusCode::NO_CONTENT)
         }
         None => Err((StatusCode::NOT_FOUND, "no such key".into())),
@@ -954,8 +1028,8 @@ pub fn bootstrap(s: &Shared, base: &str) -> Result<()> {
 }
 
 /// `earmark-server reset-password <username> [--admin]`: a new random password for the
-/// account, printed once; it is turned on, made admin with `--admin`, and signed out
-/// everywhere. Runs beside the server, on the same database.
+/// account, printed once; it is turned on, made admin with `--admin`, signed out
+/// everywhere, and its API keys revoked. Runs beside the server, on the same database.
 pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
     let (admin, names): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| *a == "--admin");
     let [name] = names[..] else {
@@ -974,6 +1048,15 @@ pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
             }
         );
     }
+    let who = db::Who::Name(name);
+    db::audit(
+        &conn,
+        now(),
+        None,
+        who,
+        "password_reset",
+        Some("reset-password"),
+    )?;
     println!("new password for \"{name}\": {password}");
     Ok(())
 }
@@ -1087,7 +1170,7 @@ pub(crate) mod tests {
         a.cookie()
     }
 
-    async fn sign_in(app: &Router, username: &str, password: &str) -> Answer {
+    pub(crate) async fn sign_in(app: &Router, username: &str, password: &str) -> Answer {
         let body = json!({ "username": username, "password": password });
         call(app, "POST", "/api/auth/sign-in", None, Some(body)).await
     }
@@ -1527,11 +1610,41 @@ pub(crate) mod tests {
             ip("172.18.0.2", &["6.6.6.6, 203.0.113.9", "172.18.0.3"]),
             "203.0.113.9"
         );
-        // No header, or a hop that isn't an address: the nearest trusted address.
+        // No header: the proxy itself.
         assert_eq!(ip("172.18.0.2", &[]), "172.18.0.2");
-        assert_eq!(ip("172.18.0.2", &["junk, 172.18.0.3"]), "172.18.0.3");
+        // Ports and brackets, as some proxies write them.
+        assert_eq!(ip("172.18.0.2", &["203.0.113.9:5678"]), "203.0.113.9");
+        assert_eq!(ip("172.18.0.2", &["[2001:db8::1]:443"]), "2001:db8::1");
+        assert_eq!(ip("172.18.0.2", &["[2001:db8::1]"]), "2001:db8::1");
+        // A hop that isn't an address stands for the client, not the proxy.
+        assert_eq!(ip("172.18.0.2", &["junk, 172.18.0.3"]), "junk");
         // IPv4 as IPv6 (a dual-stack socket) is matched as IPv4.
         assert_eq!(ip("::ffff:172.18.0.2", &["203.0.113.9"]), "203.0.113.9");
+    }
+
+    /// A range of TRUSTED_PROXIES written as IPv4-mapped IPv6 matches IPv4 peers.
+    #[test]
+    fn mapped_trusted_proxies_match_ipv4_peers() {
+        let net = ipv4_if_mapped("::ffff:172.16.0.0/108".parse().unwrap());
+        assert_eq!(net, "172.16.0.0/12".parse::<IpNet>().unwrap());
+        let h = HeaderMap::from_iter([(
+            header::HeaderName::from_static("x-forwarded-for"),
+            HeaderValue::from_static("203.0.113.9"),
+        )]);
+        assert_eq!(
+            client_ip("172.18.0.2".parse().unwrap(), &h, &[net]),
+            "203.0.113.9"
+        );
+    }
+
+    /// An IPv6 client is limited by its /64: rotating addresses in it buys nothing.
+    #[test]
+    fn ipv6_clients_are_limited_by_their_64() {
+        let key = |ip: &str| ClientIp(Some(ip.into())).key().unwrap();
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+        assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("203.0.113.9"), "203.0.113.9");
     }
 
     /// Failures from one IP are limited across usernames; a household signing in from one
@@ -1584,6 +1697,8 @@ pub(crate) mod tests {
             send(&app, from_ip(req, peer))
         };
         via("172.18.0.2", "203.0.113.9", "ADA", "wrong horse").await;
+        // A password typed as the username isn't recorded.
+        via("172.18.0.2", "203.0.113.9", "correct horse", "x").await;
         via("198.51.100.1", "6.6.6.6", "ada", "correct horse").await;
         call(&app, "POST", "/api/auth/sign-out", Some(&ada), None).await;
         let ada = sign_in(&app, "ada", "correct horse").await.cookie();
@@ -1603,7 +1718,13 @@ pub(crate) mod tests {
                 [s_("sign_in"), s_("Ada"), s_("setup"), None],
                 [
                     s_("sign_in_failed"),
-                    s_("ADA"),
+                    s_("Ada"),
+                    s_("bad_credentials"),
+                    s_("203.0.113.9")
+                ],
+                [
+                    s_("sign_in_failed"),
+                    s_("(unknown)"),
                     s_("bad_credentials"),
                     s_("203.0.113.9")
                 ],

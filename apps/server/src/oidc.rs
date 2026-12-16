@@ -34,7 +34,7 @@ use types::{OidcSignIn, Role};
 
 use crate::{
     Shared,
-    auth::{self, ClientIp, server_error},
+    auth::{self, ClientIp, Session, server_error},
     db::{self, LinkBy},
     now, var,
 };
@@ -182,9 +182,16 @@ struct Pending {
     verifier: PkceCodeVerifier,
     /// Where to go once signed in: a path on this site.
     next: String,
-    /// Connecting the identity to this signed-in user (Settings), not signing in.
-    link: Option<i64>,
+    /// Connecting the identity to a signed-in user (Settings), not signing in.
+    link: Option<Link>,
     at: Instant,
+}
+
+/// Who is connecting an identity: the user, and the session they started it in, which must
+/// still be theirs at the callback (not signed out, nor someone else's since).
+struct Link {
+    user: i64,
+    session: String,
 }
 
 /// A sign-in at the provider longer than this starts again.
@@ -383,33 +390,46 @@ fn unreachable(back: &str, e: impl std::fmt::Display) -> Response {
 
 /// Sends the browser to the provider to sign in.
 pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>) -> Response {
-    begin(&s, ip, safe_next(q.next.as_deref()), None).await
+    begin(&s, &ip, safe_next(q.next.as_deref()), None).await
 }
 
 /// Sends the signed-in user to the provider to connect their identity to their account
-/// (Settings), rather than to sign in: the account is the session's, never the URL's.
+/// (Settings), rather than to sign in: the account is the session's, never the URL's, and
+/// never an API key's. A GET (a link), so only from this site: `check_origin` passes reads.
 pub async fn connect(
     State(s): State<Shared>,
     ip: ClientIp,
+    headers: HeaderMap,
+    Session(session): Session,
     axum::Extension(user): axum::Extension<db::User>,
 ) -> Response {
-    begin(&s, ip, SETTINGS.into(), Some(user.id)).await
+    let site = headers.get("sec-fetch-site").map(|v| v.as_bytes());
+    if site.is_some_and(|site| !matches!(site, b"same-origin" | b"none")) {
+        let why = "connect came from another site";
+        return refuse_to(SETTINGS, "origin", None, why);
+    }
+    let link = Link {
+        user: user.id,
+        session,
+    };
+    begin(&s, &ip, SETTINGS.into(), Some(link)).await
 }
 
 /// Sends the browser to the provider, with a new `state`, `nonce` and PKCE challenge.
-async fn begin(s: &Shared, ip: ClientIp, next: String, link: Option<i64>) -> Response {
+async fn begin(s: &Shared, ip: &ClientIp, next: String, link: Option<Link>) -> Response {
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let back = if link.is_some() { SETTINGS } else { SIGN_IN };
     if let Some(ip) = ip.key()
         && let Err((_, count)) = s.auth.start_limit.attempt(&ip, Instant::now())
     {
         let why = format!("{ip} started {count} sign-ins in 15 minutes");
-        return refuse("rate_limited", None, &why);
+        return refuse_to(back, "rate_limited", None, &why);
     }
     let provider = match oidc.provider(false).await {
         Ok(p) => p,
-        Err(e) => return unreachable(SIGN_IN, e),
+        Err(e) => return unreachable(back, e),
     };
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (url, state, nonce) = provider
@@ -441,7 +461,7 @@ async fn begin(s: &Shared, ip: ClientIp, next: String, link: Option<i64>) -> Res
     );
     if !pended {
         let why = format!("{} sign-ins are already in progress", auth::MAX_TRACKED);
-        return refuse("oidc_busy", None, &why);
+        return refuse_to(back, "oidc_busy", None, &why);
     }
     match cookie {
         Ok(c) => ([(header::SET_COOKIE, c)], Redirect::to(url.as_str())).into_response(),
@@ -472,14 +492,16 @@ pub async fn callback(
     // Only sign-ins this server started (each counted by the /start limit) are recorded:
     // anyone can call the callback with a made-up state.
     let started = pending.is_some();
-    let link = pending.as_ref().and_then(|p| p.link);
+    let link = pending
+        .as_ref()
+        .and_then(|p| p.link.as_ref().map(|l| l.user));
     let back = if link.is_some() { SETTINGS } else { SIGN_IN };
     let mut res = finish(&s, oidc, &headers, q, pending, back)
         .await
         .unwrap_or_else(|e| e);
     match link {
-        Some(user) => connected(&s, ip, user, &res),
-        None if started => auth::audit_sign_in(&s, ip, "oidc", None, &res),
+        Some(user) => connected(&s, &ip, user, &res),
+        None if started => auth::audit_sign_in(&s, &ip, "oidc", None, &res),
         None => {}
     }
     match auth::set_cookie(&s, STATE_COOKIE, STATE_PATH, "", 0) {
@@ -567,16 +589,26 @@ async fn finish(
             &format!("the ID token failed a check: {e}{source}"),
         )
     })?;
-    if let Some(user) = pending.link {
-        return link(s, user, &who);
+    if let Some(l) = pending.link {
+        return link(s, l, &who);
     }
     let user = account(s, config, &who)?;
     signed_in(s, user, &id_token.to_string(), &pending.next)
 }
 
-/// Connects `who` to the signed-in `user`, unless another account has it.
-fn link(s: &Shared, user: i64, who: &Identity) -> Result<Response, Response> {
+/// Connects `who` to the user who started it, if their session is still theirs, unless
+/// another account has it or theirs has one already.
+fn link(s: &Shared, Link { user, session }: Link, who: &Identity) -> Result<Response, Response> {
     let conn = s.db();
+    let max_age = s.auth.config.max_age();
+    let current = db::session_user(&conn, &session, crate::now(), max_age).map_err(server_error)?;
+    if current.is_none_or(|(u, _)| u.id != user) {
+        let why = format!(
+            "account {user} signed out before connecting {}",
+            who.describe()
+        );
+        return Err(refuse_to(SETTINGS, "signed_out", None, &why));
+    }
     match db::oidc_account(&conn, who.ids()).map_err(server_error)? {
         Some(other) if other.user.id != user => {
             let why = format!(
@@ -586,16 +618,23 @@ fn link(s: &Shared, user: i64, who: &Identity) -> Result<Response, Response> {
             );
             Err(refuse_to(SETTINGS, "oidc_already_linked", None, &why))
         }
-        _ => {
-            db::link_oidc(&conn, user, who.ids()).map_err(server_error)?;
+        Some(_) => Ok(Redirect::to(SETTINGS).into_response()),
+        None if db::link_oidc(&conn, user, who.ids()).map_err(server_error)? => {
             eprintln!("connected OIDC {} to account {user}", who.describe());
             Ok(Redirect::to(SETTINGS).into_response())
+        }
+        None => {
+            let why = format!(
+                "account {user} is connected already; not to {}",
+                who.describe()
+            );
+            Err(refuse_to(SETTINGS, "oidc_has_link", None, &why))
         }
     }
 }
 
 /// A connection's answer, in the audit log: connected (back to Settings), or why not.
-fn connected(s: &Shared, ip: ClientIp, user: i64, res: &Response) {
+fn connected(s: &Shared, ip: &ClientIp, user: i64, res: &Response) {
     match res.extensions().get::<auth::Outcome>() {
         Some(auth::Outcome::Refused(code)) => {
             auth::audit(s, ip, db::Who::Id(user), "oidc_link_failed", Some(code));
@@ -788,10 +827,14 @@ fn link_or_register(
                  (an admin links them by hand)"
             )),
             [user] => {
-                db::link_oidc(conn, user.id, who.ids()).map_err(server_error)?;
                 let id = user.id;
-                eprintln!("linked OIDC {} to account {id} by {by:?}", who.describe());
-                return Ok(());
+                if db::link_oidc(conn, id, who.ids()).map_err(server_error)? {
+                    eprintln!("linked OIDC {} to account {id} by {by:?}", who.describe());
+                    return Ok(());
+                }
+                Some(format!(
+                    "account {id} was linked to another identity meanwhile"
+                ))
             }
             _ => Some(format!("several accounts share the {by:?} {value:?}")),
         };
@@ -836,6 +879,7 @@ mod tests {
 
     use super::*;
     use crate::auth::tests::{Answer, call, on, send, server, set_up};
+    use axum::http::HeaderValue;
 
     const CLIENT: &str = "earmark";
     const SECRET: &str = "client-secret-7f3a91";
@@ -1428,6 +1472,80 @@ mod tests {
         // Signed out, there's no one to connect to.
         let out = call(&t.app, "GET", "/api/me/oidc/connect", None, None).await;
         assert_eq!(out.status, StatusCode::UNAUTHORIZED);
+    }
+
+    /// Only the user's own session, on this site, connects an identity: not an API key
+    /// (it would become a sign-in that outlives the key), not another site, not a session
+    /// signed out before the provider answered; and a connected account keeps its identity.
+    #[tokio::test]
+    async fn connecting_needs_the_users_own_session() {
+        let t = test(|c| c.admin_group = None).await;
+        let ada = set_up(&t.s, &t.app).await;
+        let new_key = json!({ "name": "script", "expiresAt": null });
+        let key_made = call(
+            &t.app,
+            "POST",
+            "/api/me/keys",
+            Some(&ada),
+            Some(new_key.clone()),
+        )
+        .await;
+        let api_key = format!("Bearer {}", key_made.body["key"].as_str().unwrap());
+        let with = |method: &str, uri: &str, name: &'static str, value: &str| {
+            let mut req = auth::tests::request(method, uri, None, Some(new_key.to_string()));
+            req.headers_mut()
+                .insert(name, HeaderValue::from_str(value).unwrap());
+            send(&t.app, req)
+        };
+        for (method, uri) in [
+            ("GET", "/api/me/oidc/connect"),
+            ("POST", "/api/me/keys"),
+            ("DELETE", "/api/me/keys/1"),
+        ] {
+            let by_key = with(method, uri, "authorization", &api_key).await;
+            assert_eq!(by_key.status, StatusCode::FORBIDDEN, "{method} {uri}");
+            assert_eq!(by_key.code(), "session_required");
+        }
+        // The key still reads as its user.
+        let me = with("GET", "/api/auth", "authorization", &api_key).await;
+        assert_eq!(me.body["user"]["username"], "Ada");
+
+        let mut req = auth::tests::request("GET", "/api/me/oidc/connect", Some(&ada), None);
+        req.headers_mut()
+            .insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        assert_eq!(location(&send(&t.app, req).await), "/settings?error=origin");
+
+        let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(&ada)).await;
+        call(&t.app, "POST", "/api/auth/sign-out", Some(&ada), None).await;
+        let late = t.answer(&to, &cookie, &key(1, "k1"), |_| {}).await;
+        assert_eq!(location(&late), "/settings?error=signed_out");
+        assert!(
+            db::oidc_account(&t.s.db(), (&t.m.issuer, "ada-sub"))
+                .unwrap()
+                .is_none()
+        );
+
+        let ada = auth::tests::sign_in(&t.app, "ada", "correct horse")
+            .await
+            .cookie();
+        let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(&ada)).await;
+        let done = t.answer(&to, &cookie, &key(1, "k1"), |_| {}).await;
+        assert_eq!(location(&done), "/settings");
+        let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(&ada)).await;
+        let again = t
+            .answer(&to, &cookie, &key(1, "k1"), |c| c["sub"] = json!("eve-sub"))
+            .await;
+        assert_eq!(location(&again), "/settings?error=oidc_has_link");
+        assert!(
+            db::oidc_account(&t.s.db(), (&t.m.issuer, "ada-sub"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            db::oidc_account(&t.s.db(), (&t.m.issuer, "eve-sub"))
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// Each start holds a pending sign-in: past 20 in 15 minutes from one IP, one per 30

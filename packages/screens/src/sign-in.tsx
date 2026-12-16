@@ -45,6 +45,10 @@ export function signInError(code: string, detail = "") {
       return "This account is turned off. Ask an admin.";
     case "oidc_already_linked":
       return "That sign-in is already connected to another account.";
+    case "oidc_has_link":
+      return "This account is already connected to a sign-in provider.";
+    case "signed_out":
+      return "You were signed out before the provider answered. Sign in and connect again.";
     case "rate_limited":
       return "Too many tries. Wait 30 seconds and try again.";
     default:
