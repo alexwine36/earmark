@@ -104,3 +104,37 @@ title = "chore(release): prepare release"
 required = true
 skip_labels = ["no-changeset-required"]
 ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/**", ".agents/**"]
+
+# CI runs only the jobs a change can affect (the `gate` job in .github/workflows/ci.yml). A job
+# runs when a change reaches one of its packages, through the dependency graph, or its paths.
+# `earmark` (path ".") owns every file, so monochange counts none as unowned. What no other
+# package owns runs everything instead, listed by name since `*` also matches across folders;
+# scripts/check-ci-paths.ts (in the gate) fails on a file nothing here covers.
+# run_everything wins over [ci.ignore].
+# To add a job: a [ci.jobs.<id>] table here, then in ci.yml `needs: gate` and the `if:` the
+# other jobs use, ending in `['<id>']`. `monochange ci check` (in the gate) catches a mismatch.
+[ci]
+default = "run" # a job runs when the gate fails
+model = "off"
+
+[ci.run_everything]
+events = ["push", "schedule", "workflow_dispatch"] # CI's only push is to main
+paths = [
+  ".dockerignore", ".env.example", ".gitignore", "Cargo.lock", "Cargo.toml", "Dockerfile", "biome.json",
+  "bun.lock", "compose.yaml", "lefthook.yml", "monochange.toml", "package.json", "rust-toolchain.toml",
+  "skills-lock.json", "turbo.json",
+  ".cargo/**", ".claude/**", ".github/**", ".monochange/**", "scripts/**",
+]
+
+[ci.ignore]
+paths = ["**/*.md", "docs/**", "LICENSE", ".agents/**"] # .agents: vendored skills
+
+[ci.jobs.js]
+packages = ["web", "@repo/screens", "@repo/ui", "@repo/bindings", "types"]
+paths = ["apps/storybook/**", "packages/typescript-config/**"]
+
+[ci.jobs.rust]
+packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
+
+[ci.jobs.bindings-drift]
+packages = ["types", "@repo/bindings"]

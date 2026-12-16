@@ -11,4 +11,5 @@ storybook-static/
 .DS_Store
 .env
 .monochange/local/
+.monochange/ci-memory.json
 .build/
