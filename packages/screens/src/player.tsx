@@ -109,7 +109,7 @@ export function PlayerView(p: PlayerViewProps) {
 
   return (
     <div
-      className="tint relative flex h-dvh flex-col bg-tint text-tint-foreground"
+      className="tint fullscreen-safe flex flex-col bg-tint text-tint-foreground"
       style={useTint(p.tint)}
     >
       <header className="flex h-14 shrink-0 items-center justify-between px-2">

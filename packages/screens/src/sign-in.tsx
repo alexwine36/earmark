@@ -243,7 +243,7 @@ function AccountForm({
     }
   };
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-5">
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">{title}</h1>
         {intro && <p className="text-muted-foreground">{intro}</p>}
