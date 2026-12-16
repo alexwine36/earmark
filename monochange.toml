@@ -123,11 +123,11 @@ paths = [
   ".dockerignore", ".env.example", ".gitignore", "Cargo.lock", "Cargo.toml", "Dockerfile", "biome.json",
   "bun.lock", "compose.yaml", "lefthook.yml", "monochange.toml", "package.json", "rust-toolchain.toml",
   "skills-lock.json", "turbo.json",
-  ".agents/**", ".cargo/**", ".claude/**", ".github/**", ".monochange/**", "scripts/**",
+  ".cargo/**", ".claude/**", ".github/**", ".monochange/**", "scripts/**",
 ]
 
 [ci.ignore]
-paths = ["**/*.md", "docs/**", "LICENSE"]
+paths = ["**/*.md", "docs/**", "LICENSE", ".agents/**"] # .agents: vendored skills
 
 [ci.jobs.js]
 packages = ["web", "@repo/screens", "@repo/ui", "@repo/bindings", "types"]
