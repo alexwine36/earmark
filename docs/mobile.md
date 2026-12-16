@@ -2,7 +2,7 @@
 
 The spike for #93: can the shared screens run as an iOS app, keep an audiobook playing in the background with lock-screen controls, and stream and download audio without a token in a URL? Each question below has what was run, on what, and what happened.
 
-**Setup used:** Xcode 27.3, Tauri 2.12 (CLI 2.13), Rust 1.100.1, iPhone 18 Pro simulator on iOS 27.2, and an iPhone 17 Pro (device section below). The server was a local `earmark-server` on this Mac (`PORT=8093`) with public-domain books in a scratch folder: *The Gift of the Magi* (Project Gutenberg EPUB 7256 and the LibriVox recording `giftofmagi`, one 13-minute MP3), and the same recording cut into two files with ffmpeg ("A Christmas Two-Parter", audiobook only, part 1 = 60 s) to test the move from one file to the next.
+**Setup used:** Xcode 27.3, Tauri 2.12 (CLI 2.13), Rust 1.100.1, an iPhone 18 Pro simulator on iOS 27.2, and an iPhone 17 Pro over USB, signed with a free personal team ("On the iPhone" below). The server was a local `earmark-server` on this Mac (`PORT=8093`) with public-domain books in a scratch folder: *The Gift of the Magi* (Project Gutenberg EPUB 7256 and the LibriVox recording `giftofmagi`, one 13-minute MP3), and the same recording cut into two files with ffmpeg ("A Christmas Two-Parter", audiobook only, part 1 = 60 s) to test the move from one file to the next.
 
 ## How the app is built
 
@@ -25,11 +25,11 @@ The server has no CORS. A page served from `tauri://localhost` calling `http://s
 
 **Simulator: yes.** The app installed and launched on the iPhone 18 Pro simulator and showed the first-run screen ("Connect to the server": server address, API key). Entering `http://localhost:8093` and a key made with `POST /api/me/keys` loaded the library. From there the book page, the reader and the player all worked: Listen started playback, and the position moved 0:05 → 0:10 in 5 s. Every API call, cover and audio range went through the proxy (each one logged: `/api/auth`, `/api/library`, covers, `/content`, `/map`, `/position`, `/audio/0` ranges, `PUT /position` → 204).
 
-A refused key (the server's `signed_out`, or `/api/auth` without a user) disconnects again and shows why, so a bad key never stays saved. A key revoked later sends the app back to the first run.
+A refused key (`/api/auth` without a user, or an error) disconnects again and shows why, so a bad key never stays saved. A key revoked or expired later (the server's `401 bad_key`) sends the app back to the first run, as `signed_out` does on the web.
 
 How it was driven: Simulator.app isn't installed with this Xcode (only the runtimes), so the simulator ran headless (`xcrun simctl`) and the app was driven through a debug-only test harness (`tauri-plugin-pilot`, added for the run and not committed). Screenshots came from `xcrun simctl io … screenshot`.
 
-**Device:** see "On the iPhone" below.
+**Device: yes.** See "On the iPhone" below.
 
 ## 2. Background audio and lock-screen controls
 
@@ -43,7 +43,7 @@ What the simulator showed (from the unified log, `xcrun simctl spawn … log sho
 - **Background.** The app was sent to the background (another app opened) while playing. After 20 s the position had moved 22 s (0:04 → 0:26).
 - **Across files in the background.** With the two-file book, the app went to the background at 0:34 of part 1. After 41 s it was at 0:16 of part 2, and the proxy log showed part 2's ranges being fetched. The JS path (`ended` → next `src` → `play()`) runs in the background.
 
-**What the simulator can't prove.** It didn't suspend the app in the background: runningboard kept it `running-active-NotVisible`. So "keeps playing with the phone locked" has to be seen on a phone. The simulator also can't lock or press lock-screen buttons without Simulator.app.
+**What the simulator couldn't prove** (it never suspended the app, and it can't lock or press lock-screen buttons without Simulator.app), the iPhone did. See below.
 
 ## 3. Media from another origin, and offline
 
@@ -56,7 +56,31 @@ What the simulator showed (from the unified log, `xcrun simctl spawn … log sho
 
 ## On the iPhone
 
-_Pending: filled in from the device run._
+**Setup.**
+- iPhone 17 Pro over USB, volume at 0. Signed with the personal team already on this Mac (`APPLE_DEVELOPMENT_TEAM`), installed with `xcrun devicectl device install app`.
+- The server address and key went in with `xcrun devicectl device copy to … --domain-type appDataContainer`. That's the same `server.json` the first-run screen writes, so nobody typed a key on the phone; the first-run screen itself was tested in the simulator.
+- The server was this Mac at its LAN address.
+- The user did the physical steps. I read the phone's log (`idevicesyslog`, filtered to the app, WebKit media and MediaRemote) and the server's saved position.
+
+The book was "A Christmas Two-Parter" (part 1 = 60 s, part 2 = 12:22).
+
+| Check | Result | Evidence |
+|---|---|---|
+| Opens against the server, library and book page | yes | the user saw the library and played the book |
+| Plays with the phone locked, about 2 min, across the file boundary | yes | the lock screen showed the title with the time moving. WebKit's Now Playing updates went on while locked (`now = 116.9` at 15:06:33 → `164.8` at 15:07:21 → `209.4` at 15:08:06). The server's saved position was in part 2 (`ms: 271911`, chapter "02 - Part 2") |
+| Not suspended while playing | yes | runningboard only ever reported `running-active-NotVisible` for the app while locked, never suspended. WebKit's GPU process holds a `MediaPlayback` assertion for the app (`isPlayingProcessAssertionMediaPlaybackForHostProcess`) |
+| Audio session | as in the simulator | `setting category = MediaPlayback, mode = Default, policy = LongFormAudio` |
+| Lock-screen pause, play, skip back, skip forward, scrub | all responded | the user's report. The log shows the position jumping with each (`209.4` → `141.1` → `65.9` → `73.1` …) and `isPlaying = false` on each pause |
+| Previous/next chapter buttons | registered | `setActionHandler … adding previoustrack / nexttrack` (two chapters), with `play`, `pause`, `seekbackward`, `seekforward`, `seekto` |
+| Now Playing duration | the whole book | `duration = 802.341` (both files): `webPlayer`'s position state is book-wide, not per file |
+| Control Center shows the same player; pausing there shows paused in the app at the same spot | yes | the user's report |
+| Siri pauses, then playback resumes after dismissing it | yes | the user's report |
+| Disconnecting headphones pauses | yes | the user's report |
+| Position saved to the server during and after the locked session | yes | `PUT /position` about every 10 s while playing, locked or not: `ms` 271911 → 281950 → 301767 → 352965 |
+
+**Not shown:** whether the final pause (step 7, just before the app was swiped away) reached the server as `pausedAt`. The log capture had stopped by then, and the last save (`ms: 352965`) has `pausedAt: null`, which a save while playing also has. The resume rewind still works without it: it counts from `updatedAt` when `pausedAt` is missing (`useResumeRewind`). Worth one more look when Downloads and offline saves come.
+
+**Needed on the phone:** a free personal team is enough to sideload (the app runs for 7 days, then needs a reinstall). The phone needs Developer Mode on and must be unlocked for the install. On first launch iOS may ask to trust the developer profile (Settings › General › VPN & Device Management) and to allow local-network access.
 
 ## Real sign-in (#92) and the seam
 
@@ -80,4 +104,4 @@ xcrun devicectl device install app --device <udid> src-tauri/gen/apple/build/arm
 
 The team ID comes only from `APPLE_DEVELOPMENT_TEAM`. A device build writes it into `gen/apple/…/project.pbxproj`; drop those `DEVELOPMENT_TEAM` lines before committing. The server listens on every interface, so the phone reaches it at the Mac's LAN address. The phone asks once for local-network access.
 
-CI: the gated `mobile` job runs biome, `tsc` and `cargo fmt --check` for the app. Neither an iOS build nor the Rust tests run there (Tauri needs the iOS SDK or a desktop web view to compile). Run `cargo test` in `apps/mobile/src-tauri` locally.
+CI: the gated `mobile` job (changes under `apps/mobile`) runs biome, `tsc` and `bun run fmt:rust`, which now also checks the app's Rust, locally too. A change to a package the app uses runs the `js` job, whose biome and typecheck cover the app. Neither an iOS build nor the app's Rust tests run in CI (Tauri needs the iOS SDK or a desktop web view to compile); run `cargo test` in `apps/mobile/src-tauri` locally.
