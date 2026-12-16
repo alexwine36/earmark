@@ -9,8 +9,6 @@ types:
   type: feat
 text:
   type: feat
-index:
-  type: feat
 "@repo/bindings":
   type: feat
 "@repo/screens":

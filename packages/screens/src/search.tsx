@@ -12,6 +12,9 @@ import { type TocEntry, tocAt } from "./book-state";
 
 /** How long typing pauses before the search runs. */
 const DEBOUNCE_MS = 250;
+/** The server's caps (apps/server/src/reader.rs): hits sent, and chars in a search. */
+const MAX_HITS = 100;
+const MAX_QUERY = 200;
 
 /** Hits with their block's index and chapter; a hit on a block the reader lacks is dropped. */
 export function placeHits(
@@ -27,11 +30,15 @@ export function placeHits(
 }
 
 /** What the list says, and what a screen reader hears. */
-function searchWords(state: "searching" | "failed" | number | undefined) {
+function searchWords(
+  state: "searching" | "failed" | number | undefined,
+  more = false,
+) {
   if (state === undefined) return "";
   if (state === "searching") return "Searching…";
   if (state === "failed") return "Couldn't search the book. Try again.";
   if (state === 0) return "Nothing found";
+  if (more) return `${state}+ matches`;
   return state === 1 ? "1 match" : `${state} matches`;
 }
 
@@ -77,7 +84,9 @@ export function SearchSheet({
     () => placeHits(blocks, list, Array.isArray(found) ? found : []),
     [blocks, list, found],
   );
-  const words = searchWords(Array.isArray(found) ? placed.length : found);
+  const words = Array.isArray(found)
+    ? searchWords(placed.length, found.length >= MAX_HITS)
+    : searchWords(found);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
@@ -90,6 +99,7 @@ export function SearchSheet({
             type="search"
             aria-label="Search the book"
             placeholder="A word or a phrase"
+            maxLength={MAX_QUERY}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />

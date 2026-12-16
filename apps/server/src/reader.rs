@@ -208,7 +208,8 @@ pub async fn asset(
     )
 }
 
-/// Hits past this many aren't sent: a longer search narrows them down.
+/// Hits past this many aren't sent: a longer search narrows them down. The reader says
+/// "100+" at this many (`MAX_HITS` in screens/search.tsx).
 const MAX_HITS: usize = 100;
 /// Chars of text kept before a match; twice as many after it.
 const CONTEXT: usize = 40;
@@ -226,7 +227,8 @@ pub async fn search(
     UrlPath(id): UrlPath<db::BookId>,
     Query(Search { q }): Query<Search>,
 ) -> Result<Json<Vec<SearchHit>>, ApiError> {
-    // The reader's search box holds as many (`MAX_QUERY` in screens/search.tsx).
+    // The reader's search box holds as many (`MAX_QUERY` in screens/search.tsx); chars, as a
+    // cap in bytes would refuse a shorter search in another script.
     if q.chars().count() > 200 {
         return Err((StatusCode::BAD_REQUEST, "the search is too long".into()));
     }

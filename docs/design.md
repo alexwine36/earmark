@@ -65,6 +65,7 @@ All crates live in `crates/` in one Cargo workspace.
 - Reads EPUB 2 and EPUB 3 straight from the original file, with no rewrite. Later formats (AZW3, MOBI) would go through a conversion step that writes to app storage.
 - Splits each spine item into **blocks**, roughly one block-level HTML element (a paragraph or heading). Each block has a stable id: spine index, element path and character range. That id doesn't change with zoom, font or page layout. Pages are a rendering concern only: a page shows some blocks.
 - Normalizes text for matching (lowercase, no accents, no punctuation, numbers spelled out) and keeps a map back to the original.
+  Dropping accents also folds letters some languages count as their own (が → か, й → и): a search for either finds both, and alignment matches them as one. That's the trade for a reader typing without accents. Letters without marks, like a Korean syllable, stay whole.
 - Reads the book's language from `dc:language`.
 
 ### `index`
