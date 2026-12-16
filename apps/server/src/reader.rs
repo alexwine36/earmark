@@ -28,7 +28,7 @@ use crate::{ApiError, Shared, db, hash_hex, internal, not_found, tagged};
 pub struct Content {
     epub: String,
     modified: Option<SystemTime>,
-    /// Changes with the EPUB file.
+    /// Changes with `json`, what is sent.
     etag: String,
     /// `Vec<ContentBlock>` as JSON.
     json: Bytes,
@@ -160,7 +160,8 @@ pub async fn asset(
     if !c.images.contains(&href) {
         return Err((StatusCode::NOT_FOUND, "no such image in this book".into()));
     }
-    let etag = etag_of((&c.etag, &href));
+    // The file's, not the text's: an image can change while the text doesn't.
+    let etag = etag_of((&c.epub, c.modified, &href));
     let mime = mime_guess::from_path(&href).first_or_octet_stream();
     let bytes = {
         let c = c.clone();
