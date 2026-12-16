@@ -1,4 +1,5 @@
 import type {
+  Action,
   AdminUser,
   ApiKey,
   AuditEntry,
@@ -19,6 +20,7 @@ import type {
   OidcSignIn,
   Position,
   Review,
+  ReviewAction,
   SearchHit,
   SignedOut,
   UserChange,
@@ -27,6 +29,7 @@ import type {
 import { formats } from "./library-state";
 
 export type {
+  Action,
   AdminUser,
   ApiKey,
   AuditEntry,
@@ -43,6 +46,7 @@ export type {
   OidcSignIn,
   Position,
   Review,
+  ReviewAction,
   SignedOut,
   Users,
 };
@@ -113,18 +117,15 @@ export interface DataClient {
    * Admins only: the user's actions on the library (a join, "Not this book"…), newest
    * first, each as the decisions it made.
    */
-  decisions(): Promise<Decision[][]>;
+  decisions(): Promise<Action[]>;
   /** Undoes an action, as listed; the library scan decides about those copies again. */
-  undo(action: Decision[]): Promise<void>;
+  undo(action: Action): Promise<void>;
   /** Processes the book again from scratch, keeping its sync until the new run is ready. */
   process(id: string): Promise<void>;
   assetUrl(id: string, href: string): string;
   /** The book's cover at `size`; `cover` is its `LibraryBook.cover`. */
   coverUrl(id: string, cover: string, size: CoverSize): string;
 }
-
-/** The review actions: `POST /api/books/{id}/<action>`. */
-export type ReviewAction = "confirm" | "split" | "choose" | "pair" | "join";
 
 /** A book with what its screens show: its text, map, position and bookmarks. */
 export type LoadedBook = {

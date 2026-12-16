@@ -16,7 +16,7 @@ use axum::{
     http::StatusCode,
 };
 use library::{Decision, File, Item, Meta};
-use types::{Format, Match, Review};
+use types::{Action, Format, Match, Review, ReviewAction};
 
 use crate::{ApiError, Shared, covers, db, internal, not_found, now};
 
@@ -263,11 +263,11 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
         let mut guard = state.items();
         // Under the lock, like a review's read-change-write of decisions.
         let mut actions = db::decisions(&state.db())?;
-        let folded = actions
-            .iter_mut()
-            .fold(false, |f, a| library::fold_decisions(a, &items) | f);
+        let folded = actions.iter_mut().fold(false, |f, a| {
+            library::fold_decisions(&mut a.decisions, &items) | f
+        });
         if folded {
-            actions.retain(|a| !a.is_empty());
+            actions.retain(|a| !a.decisions.is_empty());
             db::save_decisions(&mut state.db(), &actions)?;
         }
         *guard = Some(items);
@@ -290,7 +290,10 @@ fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
     };
     let (decisions, in_use) = {
         let db = state.db();
-        (db::decisions(&db)?.concat(), db::files_in_use(&db)?)
+        (
+            Action::decisions(&db::decisions(&db)?),
+            db::files_in_use(&db)?,
+        )
     };
     let books = library::match_books(items, &decisions, &in_use);
     let ids = db::replace_library(&mut state.db(), &books)?;
@@ -370,6 +373,7 @@ async fn review(
     s: Shared,
     id: db::BookId,
     r: Review,
+    kind: ReviewAction,
     decide: impl FnOnce(&Shared, &Match, &Review, &[Decision]) -> Result<Vec<Decision>, ApiError>
     + Send
     + 'static,
@@ -383,7 +387,7 @@ async fn review(
             ));
         }
         let mut actions = db::decisions(&s.db()).map_err(internal)?;
-        let new = decide(&s, &m, &r, &actions.concat())?;
+        let new = decide(&s, &m, &r, &Action::decisions(&actions))?;
         // The copy that stays with this book: what's kept, else the copy in use (for a
         // pairing, this book's only one).
         let stays = match new.first() {
@@ -392,7 +396,13 @@ async fn review(
             _ => m.sources.iter().find(|x| x.in_use).map(|x| &x.key),
         }
         .cloned();
-        Decision::record(&mut actions, new);
+        Action::record(
+            &mut actions,
+            Action {
+                kind,
+                decisions: new,
+            },
+        );
         save(&s, items.as_deref(), &actions)?;
         // Under the lock, so no scan rematches in between.
         let now = match stays {
@@ -407,7 +417,7 @@ async fn review(
 
 /// Stores the actions' decisions and matches the library again; the caller holds the
 /// `items` lock.
-fn save(s: &Shared, items: Option<&[Item]>, actions: &[Vec<Decision>]) -> Result<(), ApiError> {
+fn save(s: &Shared, items: Option<&[Item]>, actions: &[Action]) -> Result<(), ApiError> {
     db::save_decisions(&mut s.db(), actions).map_err(internal)?;
     rematch(s, items).map_err(internal)?;
     // A pairing or split can change where a book's cover comes from. In the background:
@@ -416,22 +426,22 @@ fn save(s: &Shared, items: Option<&[Item]>, actions: &[Vec<Decision>]) -> Result
     Ok(())
 }
 
-/// The user's decisions per action, newest action first.
+/// The user's actions, newest first.
 pub async fn decisions(
     _: crate::auth::Admin,
     State(s): State<Shared>,
-) -> Result<Json<Vec<Vec<Decision>>>, ApiError> {
+) -> Result<Json<Vec<Action>>, ApiError> {
     let mut d = db::decisions(&s.db()).map_err(internal)?;
     d.reverse();
     Ok(Json(d))
 }
 
-/// Undoes an action, given as its decisions are listed: the matcher decides about those
-/// copies again.
+/// Undoes an action, given as listed: the matcher decides about those copies again. 409
+/// if it's no longer listed so (undone elsewhere, or changed by a newer action or a scan).
 pub async fn undo(
     _: crate::auth::Admin,
     State(s): State<Shared>,
-    Json(action): Json<Vec<Decision>>,
+    Json(action): Json<Action>,
 ) -> Result<StatusCode, ApiError> {
     tokio::task::spawn_blocking(move || {
         let items = s.items();
@@ -439,7 +449,7 @@ pub async fn undo(
         let n = actions
             .iter()
             .position(|x| *x == action)
-            .ok_or_else(not_found)?;
+            .ok_or_else(|| conflict("Your decisions changed. Load them again."))?;
         actions.remove(n);
         save(&s, items.as_deref(), &actions)?;
         Ok(StatusCode::NO_CONTENT)
@@ -461,7 +471,10 @@ pub async fn confirm(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |_, m, _, _| Ok(Decision::confirm(m))).await
+    review(s, id, r, ReviewAction::Confirm, |_, m, _, _| {
+        Ok(Decision::confirm(m))
+    })
+    .await
 }
 
 /// Takes copy `key` out of the book.
@@ -471,7 +484,7 @@ pub async fn split(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |_, m, r, decided| {
+    review(s, id, r, ReviewAction::Split, |_, m, r, decided| {
         let d = Decision::split(m, key(r)?, decided);
         if d.is_empty() {
             return Err(conflict(
@@ -490,7 +503,7 @@ pub async fn choose(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |_, m, r, _| {
+    review(s, id, r, ReviewAction::Choose, |_, m, r, _| {
         let d = Decision::choose(m, key(r)?)
             .ok_or_else(|| conflict("that copy isn't one of several of this book"))?;
         Ok(vec![d])
@@ -505,7 +518,7 @@ pub async fn pair(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, move |s, m, r, _| {
+    review(s, id, r, ReviewAction::Pair, move |s, m, r, _| {
         let d = Decision::pair(m, &with(s, id, r)?)
             .ok_or_else(|| conflict("pairing needs an ebook-only and an audiobook-only book"))?;
         Ok(vec![d])
@@ -520,7 +533,7 @@ pub async fn join(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, move |s, m, r, _| {
+    review(s, id, r, ReviewAction::Join, move |s, m, r, _| {
         Ok(Decision::join(m, &with(s, id, r)?))
     })
     .await

@@ -113,9 +113,8 @@ pub struct Review {
     pub with_seen: Vec<String>,
 }
 
-/// Something the user decided about the library; the matcher never overrides it. One action
-/// (a join, "Not this book"…) makes several: `GET /api/library/decisions` lists them per
-/// action, and `POST /api/library/decisions/undo` undoes an action's.
+/// Something the user decided about the library; the matcher never overrides it. One
+/// `Action` (a join, "Not this book"…) makes several.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Decision {
@@ -298,15 +297,44 @@ impl Decision {
         }
         out
     }
+}
 
-    /// Adds `new`, one action's decisions, to the user's actions (oldest first), dropping
-    /// the older decisions it replaces, and any action left with none.
-    pub fn record(actions: &mut Vec<Vec<Self>>, new: Vec<Self>) {
+/// A review action, `POST /api/books/{id}/<action>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewAction {
+    Confirm,
+    Split,
+    Choose,
+    Pair,
+    Join,
+}
+
+/// What the user did (`kind`) and the decisions it made, which newer actions may replace.
+/// Listed by `GET /api/library/decisions`, newest first, and undone as listed by `POST
+/// /api/library/decisions/undo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Action {
+    pub kind: ReviewAction,
+    pub decisions: Vec<Decision>,
+}
+
+impl Action {
+    /// Adds `new` to the user's actions (oldest first), dropping the older decisions it
+    /// replaces, and any action left with none.
+    pub fn record(actions: &mut Vec<Self>, new: Self) {
         for a in actions.iter_mut() {
-            a.retain(|old| !new.iter().any(|n| n.replaces(old)));
+            a.decisions
+                .retain(|old| !new.decisions.iter().any(|n| n.replaces(old)));
         }
-        actions.retain(|a| !a.is_empty());
+        actions.retain(|a| !a.decisions.is_empty());
         actions.push(new);
+    }
+
+    /// Every action's decisions, oldest first, as the matcher takes them.
+    #[must_use]
+    pub fn decisions(actions: &[Self]) -> Vec<Decision> {
+        actions.iter().flat_map(|a| a.decisions.clone()).collect()
     }
 }
 
@@ -836,6 +864,7 @@ mod tests {
             .register::<BookmarkNote>()
             .register::<Review>()
             .register::<Decision>()
+            .register::<Action>()
             .register::<Health>()
             .register::<AuthStatus>()
             .register::<SignIn>()

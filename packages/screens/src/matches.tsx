@@ -1,6 +1,6 @@
 // How books are put together from their files, and the user's say in it: the book page's
 // review panel and Settings › Server › Library (docs/ux.md).
-import type { Decision, PairedBy } from "@repo/bindings";
+import type { Action, Decision, PairedBy } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
@@ -141,12 +141,13 @@ export function PickBook({
   );
 }
 
-/** What an action did, in words, by its first decision. */
-const DECIDED: Record<Decision["kind"], string> = {
+/** What the user did, in words: the button they used. */
+const DECIDED: Record<ReviewAction, string> = {
+  confirm: "Looks right",
+  split: "Not this book",
+  choose: "Use this copy",
   pair: "Paired",
-  split: "Kept apart",
   join: "Joined",
-  keep: "Chose a copy",
 };
 const keysOf = (d: Decision) =>
   d.kind === "pair"
@@ -168,7 +169,7 @@ export function LibraryMatches({
   review?: boolean;
 }) {
   const [books, setBooks] = useState<LibraryBook[]>();
-  const [decisions, setDecisions] = useState<Decision[][]>([]);
+  const [decisions, setDecisions] = useState<Action[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string>();
@@ -225,7 +226,7 @@ export function LibraryMatches({
       <p className="text-muted-foreground">Loading…</p>
     );
   // Every decision's paths from the folder they all share.
-  const keys = decisions.flat().flatMap(keysOf);
+  const keys = decisions.flatMap((a) => a.decisions.flatMap(keysOf));
   const short = new Map(shortPaths(keys).map((p, n) => [keys[n], p]));
 
   return (
@@ -371,8 +372,8 @@ export function LibraryMatches({
           <ul className="divide-y rounded-lg border">
             {decisions.map((action) => {
               // One row per action: what it did, and every copy it was about.
-              const what = DECIDED[(action[0] as Decision).kind];
-              const paths = [...new Set(action.flatMap(keysOf))].map(
+              const what = DECIDED[action.kind];
+              const paths = [...new Set(action.decisions.flatMap(keysOf))].map(
                 (k) => short.get(k) ?? k,
               );
               return (

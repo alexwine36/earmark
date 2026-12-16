@@ -53,7 +53,7 @@ export const Admin: Story = {
     const decisions = within(
       canvas.getByRole("region", { name: "Your decisions" }),
     );
-    await expect(decisions.getByText("Kept apart")).toBeInTheDocument();
+    await expect(decisions.getByText("Not this book")).toBeInTheDocument();
     await expect(
       decisions.getAllByRole("button", { name: /^Undo/ }),
     ).toHaveLength(mockDecisions.length);

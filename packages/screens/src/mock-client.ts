@@ -1,4 +1,4 @@
-import type { Decision, Match, ScanStatus, State } from "@repo/bindings";
+import type { Action, Match, ScanStatus, State } from "@repo/bindings";
 import type {
   AdminUser,
   ApiKey,
@@ -324,26 +324,32 @@ export const mockAudit: AuditEntry[] = [
 ];
 
 /** The user's actions, newest first: a split, and a join with its choice of copy. */
-export const mockDecisions: Decision[][] = [
-  [
-    {
-      kind: "split",
-      a: "/books/ebooks/Mary Shelley/Frankenstein.epub",
-      b: "/books/audiobooks/Mary Shelley/Frankenstein (radio play).m4b",
-    },
-  ],
-  [
-    {
-      kind: "join",
-      a: "/books/ebooks/Jane Austen/Emma.epub",
-      b: "/books/ebooks/Jane Austen/Emma (1).epub",
-    },
-    {
-      kind: "keep",
-      keep: "/books/ebooks/Jane Austen/Emma.epub",
-      over: ["/books/ebooks/Jane Austen/Emma (1).epub"],
-    },
-  ],
+export const mockDecisions: Action[] = [
+  {
+    kind: "split",
+    decisions: [
+      {
+        kind: "split",
+        a: "/books/ebooks/Mary Shelley/Frankenstein.epub",
+        b: "/books/audiobooks/Mary Shelley/Frankenstein (radio play).m4b",
+      },
+    ],
+  },
+  {
+    kind: "join",
+    decisions: [
+      {
+        kind: "join",
+        a: "/books/ebooks/Jane Austen/Emma.epub",
+        b: "/books/ebooks/Jane Austen/Emma (1).epub",
+      },
+      {
+        kind: "keep",
+        keep: "/books/ebooks/Jane Austen/Emma.epub",
+        over: ["/books/ebooks/Jane Austen/Emma (1).epub"],
+      },
+    ],
+  },
 ];
 
 export const MOCK_PASSWORD = "correct horse";

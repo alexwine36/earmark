@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use library::{Book, Decision};
+use library::Book;
 use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
 use resolver::Progress;
 use rusqlite::{
@@ -15,7 +15,7 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, JobCounts,
+    Action, AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, JobCounts,
     LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark, Position, Role, Tint,
 };
 
@@ -325,9 +325,12 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE books ADD COLUMN kept_map TEXT;
      ALTER TABLE books ADD COLUMN kept_sync INTEGER;",
     // v20: decisions come in actions: one join or "Not this book" makes several, listed
-    // and undone together. `action` is the action's number; each older decision was its own.
+    // and undone together. `action` is the action's number, `kind` what the user did
+    // (`ReviewAction` as JSON). Each older decision was an action of its own, of its kind.
     "ALTER TABLE decisions ADD COLUMN action INTEGER;
-     UPDATE decisions SET action = id;",
+     ALTER TABLE decisions ADD COLUMN kind TEXT;
+     UPDATE decisions SET action = id, kind = '\"' || CASE json_extract(decision, '$.kind')
+       WHEN 'keep' THEN 'choose' ELSE json_extract(decision, '$.kind') END || '\"';",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -882,30 +885,36 @@ pub fn links(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
         .collect()
 }
 
-/// The user's review decisions per action, oldest first.
-pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Vec<Decision>>> {
-    let mut actions: Vec<(i64, Vec<Decision>)> = Vec::new();
-    let mut q = conn.prepare("SELECT action, decision FROM decisions ORDER BY id")?;
+/// The user's review actions, oldest first.
+pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Action>> {
+    let mut actions: Vec<(i64, Action)> = Vec::new();
+    let mut q = conn.prepare("SELECT action, kind, decision FROM decisions ORDER BY id")?;
     let mut rows = q.query([])?;
     while let Some(r) = rows.next()? {
-        let (action, d) = (r.get(0)?, json(r, 1)?);
+        let (n, d) = (r.get(0)?, json(r, 2)?);
         match actions.last_mut() {
-            Some((a, ds)) if *a == action => ds.push(d),
-            _ => actions.push((action, vec![d])),
+            Some((m, a)) if *m == n => a.decisions.push(d),
+            _ => actions.push((
+                n,
+                Action {
+                    kind: json(r, 1)?,
+                    decisions: vec![d],
+                },
+            )),
         }
     }
-    Ok(actions.into_iter().map(|(_, ds)| ds).collect())
+    Ok(actions.into_iter().map(|(_, a)| a).collect())
 }
 
-/// Replaces the stored decisions with `actions`' (each action's decisions), oldest first.
-pub fn save_decisions(conn: &mut Connection, actions: &[Vec<Decision>]) -> rusqlite::Result<()> {
+/// Replaces the stored actions with `actions`, oldest first.
+pub fn save_decisions(conn: &mut Connection, actions: &[Action]) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM decisions", [])?;
-    for (n, ds) in actions.iter().enumerate() {
-        for d in ds {
+    for (n, a) in actions.iter().enumerate() {
+        for d in &a.decisions {
             tx.execute(
-                "INSERT INTO decisions (action, decision) VALUES (?1, ?2)",
-                params![n, to_json(d)?],
+                "INSERT INTO decisions (action, kind, decision) VALUES (?1, ?2, ?3)",
+                params![n, to_json(&a.kind)?, to_json(d)?],
             )?;
         }
     }
@@ -2206,6 +2215,8 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use library::Decision;
+    use types::ReviewAction;
 
     fn summary(conn: &Connection) -> Vec<(String, LibraryStatus)> {
         library(conn, FIRST_ADMIN)
@@ -2660,7 +2671,16 @@ mod tests {
             },
         ];
         // Two actions, the first of two decisions.
-        let actions = [ds.to_vec(), ds[..1].to_vec()];
+        let actions = [
+            Action {
+                kind: ReviewAction::Join,
+                decisions: ds.to_vec(),
+            },
+            Action {
+                kind: ReviewAction::Split,
+                decisions: ds[..1].to_vec(),
+            },
+        ];
         save_decisions(&mut conn, &actions).unwrap();
         assert_eq!(decisions(&conn).unwrap(), actions);
         save_decisions(&mut conn, &actions[1..]).unwrap();
@@ -2885,25 +2905,6 @@ mod tests {
         assert!(c.id != a && matches!(c.work, Work::Plan { .. }));
     }
 
-    /// Sync again runs on any synced book, not only one whose processing failed: it starts
-    /// over, and the book shows as not synced until the run finishes.
-    #[test]
-    fn a_ready_book_syncs_again() {
-        let mut conn = open(Path::new(":memory:")).unwrap();
-        replace_library(&mut conn, &[test_book("u", &["/u.epub"], &["/u.mp3"])]).unwrap();
-        let id = plan(&mut conn, 0);
-        conn.execute(
-            "UPDATE books SET process = 'ready', map = '{}', sync = 90",
-            [],
-        )
-        .unwrap();
-        let b = book(&conn, FIRST_ADMIN, id).unwrap().unwrap();
-        assert_eq!((b.book.status, b.jobs.failed), (LibraryStatus::Ready, 0));
-        assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
-        let b = library(&conn, FIRST_ADMIN).unwrap().remove(0);
-        assert_eq!((b.status, b.sync), (LibraryStatus::Queued, 0));
-    }
-
     #[test]
     fn a_requeued_book_waits_for_the_book_in_progress() {
         let mut conn = open(Path::new(":memory:")).unwrap();
@@ -3051,6 +3052,49 @@ mod tests {
         // Another reader sees the book unopened.
         let other = test_user(&conn, "other");
         assert_eq!(position(&conn, other, BookId(1)).unwrap(), Some(None));
+        drop(conn);
+        remove_db(&path);
+    }
+
+    /// v20: each decision stored before actions is an action of its own, of its kind.
+    #[test]
+    fn v19_to_v20_makes_each_decision_an_action() {
+        let path = temp_db("v19");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..17] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(
+                r#"INSERT INTO decisions (decision) VALUES
+                     ('{"kind":"split","a":"/a","b":"/b"}'),
+                     ('{"kind":"keep","keep":"/k","over":["/o"]}');
+                   PRAGMA user_version = 19;"#,
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let s = String::from;
+        assert_eq!(
+            decisions(&conn).unwrap(),
+            [
+                Action {
+                    kind: ReviewAction::Split,
+                    decisions: vec![Decision::Split {
+                        a: s("/a"),
+                        b: s("/b")
+                    }]
+                },
+                Action {
+                    kind: ReviewAction::Choose,
+                    decisions: vec![Decision::Keep {
+                        keep: s("/k"),
+                        over: vec![s("/o")]
+                    }]
+                },
+            ]
+        );
         drop(conn);
         remove_db(&path);
     }

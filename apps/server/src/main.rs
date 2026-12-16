@@ -1127,7 +1127,11 @@ mod tests {
             ebook: s(&ebook),
             audiobook: s(&used),
         };
-        db::save_decisions(&mut state.db(), &[vec![paired]]).unwrap();
+        let paired = types::Action {
+            kind: types::ReviewAction::Pair,
+            decisions: vec![paired],
+        };
+        db::save_decisions(&mut state.db(), &[paired]).unwrap();
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
         let id = db::library(&state.db(), db::FIRST_ADMIN).unwrap()[0]
@@ -1303,7 +1307,8 @@ mod tests {
             serde_json::json!({ "kind": "keep", "keep": s(&what_if), "over": [s(&what_if_2)] });
         let split =
             serde_json::json!({ "kind": "split", "a": s(&franklin_a), "b": s(&franklin_e) });
-        let (joining, splitting) = (serde_json::json!([join, keep]), serde_json::json!([split]));
+        let joining = serde_json::json!({ "kind": "join", "decisions": [join, keep] });
+        let splitting = serde_json::json!({ "kind": "split", "decisions": [split] });
         assert_eq!(listed.body, serde_json::json!([joining, splitting]));
 
         // Undone, the matcher decides again: one Undo puts What If 2 back on its own, then
@@ -1333,8 +1338,8 @@ mod tests {
                 .body,
             serde_json::json!([])
         );
-        // Undoing what isn't there is a 404.
-        assert_eq!(undo(&joining).await.status, StatusCode::NOT_FOUND);
+        // Undoing what isn't listed any more (another tab undid it) is a 409: load again.
+        assert_eq!(undo(&joining).await.status, StatusCode::CONFLICT);
         std::fs::remove_dir_all(&root).ok();
     }
 

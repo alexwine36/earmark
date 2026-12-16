@@ -1,4 +1,5 @@
 use super::*;
+use types::{Action, ReviewAction};
 
 /// (path, size) of the files on disk.
 type Files<'a> = &'a [(&'a str, u64)];
@@ -1004,11 +1005,35 @@ fn a_joined_copy_split_off_leaves_alone() {
     );
 }
 
-/// `Decision::record` on a flat list: one action.
+/// `Action::record` on a flat list of decisions.
 fn record(decisions: &mut Vec<Decision>, new: Vec<Decision>) {
-    let mut actions = vec![std::mem::take(decisions)];
-    Decision::record(&mut actions, new);
-    *decisions = actions.concat();
+    let action = |decisions| Action {
+        kind: ReviewAction::Join,
+        decisions,
+    };
+    let mut actions = vec![action(std::mem::take(decisions))];
+    Action::record(&mut actions, action(new));
+    *decisions = Action::decisions(&actions);
+}
+
+/// A join, then "Not this book" on the joined copy, then that undone: the split replaced
+/// the join, so the two copies are two books again, not joined.
+#[test]
+fn undoing_a_split_doesnt_bring_back_the_join_it_replaced() {
+    let [a, b, ..] = FOUR.map(|(k, ..)| k);
+    let found = scan(&[(a, 1), (b, 1)], &FOUR[..2]);
+    let mut actions = Vec::new();
+    let act = |actions: &mut Vec<Action>, kind, decisions| {
+        Action::record(actions, Action { kind, decisions });
+    };
+    let flat = Action::decisions;
+    let join = Decision::join(&match_of(&found, &[], a), &match_of(&found, &[], b));
+    act(&mut actions, ReviewAction::Join, join);
+    assert_eq!(books_of(&found, &flat(&actions)).len(), 1);
+    let split = Decision::split(&match_of(&found, &flat(&actions), b), b, &flat(&actions));
+    act(&mut actions, ReviewAction::Split, split);
+    actions.pop();
+    assert_eq!(books_of(&found, &flat(&actions)).len(), 2);
 }
 
 /// The copy in use taken out of a book with another copy of its format: that copy takes
