@@ -1,0 +1,1017 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-16T23:21:05Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.7.0",
+    "@repo/screens": "0.7.0",
+    "@repo/ui": "0.2.1",
+    "cli": "0.1.8",
+    "earmark": "0.7.0",
+    "library": "0.3.1",
+    "pipeline": "0.3.1",
+    "resolver": "0.1.8",
+    "server": "0.8.0",
+    "types": "0.8.0",
+    "web": "0.7.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.7.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.7.0",
+      "rendered_title": "@repo/bindings v0.7.0 (2026-12-16)",
+      "rendered_changelog_title": "@repo/bindings [0.7.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.7.0) (2026-12-16)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.7.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.7.0",
+      "rendered_title": "@repo/screens v0.7.0 (2026-12-16)",
+      "rendered_changelog_title": "@repo/screens [0.7.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.7.0) (2026-12-16)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "@repo/ui",
+      "kind": "package",
+      "version": "0.2.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/ui/v0.2.1",
+      "rendered_title": "@repo/ui v0.2.1 (2026-12-16)",
+      "rendered_changelog_title": "@repo/ui [0.2.1](https://github.com/alexwine36/earmark/releases/tag/@repo/ui/v0.2.1) (2026-12-16)",
+      "members": [
+        "@repo/ui"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.8",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.8",
+      "rendered_title": "cli v0.1.8 (2026-12-16)",
+      "rendered_changelog_title": "cli [0.1.8](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.8) (2026-12-16)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.7.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.7.0",
+      "rendered_title": "v0.7.0 (2026-12-16)",
+      "rendered_changelog_title": "[0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.3.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.3.1",
+      "rendered_title": "library v0.3.1 (2026-12-16)",
+      "rendered_changelog_title": "library [0.3.1](https://github.com/alexwine36/earmark/releases/tag/library/v0.3.1) (2026-12-16)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.3.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.3.1",
+      "rendered_title": "pipeline v0.3.1 (2026-12-16)",
+      "rendered_changelog_title": "pipeline [0.3.1](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.3.1) (2026-12-16)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.8",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.8",
+      "rendered_title": "resolver v0.1.8 (2026-12-16)",
+      "rendered_changelog_title": "resolver [0.1.8](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.8) (2026-12-16)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.8.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.8.0",
+      "rendered_title": "server v0.8.0 (2026-12-16)",
+      "rendered_changelog_title": "server [0.8.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.8.0) (2026-12-16)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.8.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.8.0",
+      "rendered_title": "types v0.8.0 (2026-12-16)",
+      "rendered_changelog_title": "types [0.8.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.8.0) (2026-12-16)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.7.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.7.0",
+      "rendered_title": "web v0.7.0 (2026-12-16)",
+      "rendered_changelog_title": "web [0.7.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.0) (2026-12-16)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "@repo/ui",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/site/src/content/releases/0.7.0.json",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json",
+    "packages/ui/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.8",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.8",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.8.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.8.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/site/src/content/releases/0.7.0.json",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797540000-ios-app-spike.md",
+    ".changeset/1797540000-mock-narrator.md",
+    ".changeset/1797540001-iphone-safe-area.md",
+    ".changeset/1797550000-mobile-sign-in.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797540000-ios-app-spike.md",
+      "summary": "The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key). Nothing changes in the web app.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "short_sha": "d7a404a",
+            "url": "https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "authored_at": "2026-12-16T15:59:49-07:00",
+            "committed_at": "2026-12-16T15:59:49-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#96",
+            "title": "feat(mobile): iOS app spike with Tauri 2, part of #93",
+            "url": "https://github.com/alexwine36/earmark/pull/96",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "short_sha": "d7a404a",
+            "url": "https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "authored_at": "2026-12-16T15:59:49-07:00",
+            "committed_at": "2026-12-16T15:59:49-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#96",
+            "title": "feat(mobile): iOS app spike with Tauri 2, part of #93",
+            "url": "https://github.com/alexwine36/earmark/pull/96",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#92",
+            "title": "Mobile sign-in: one-time code to the app, access and refresh tokens, devices",
+            "url": "https://github.com/alexwine36/earmark/issues/92",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#93",
+            "title": "iOS app (Tauri 2): spike, shared screens and background audio",
+            "url": "https://github.com/alexwine36/earmark/issues/93",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797540000-mock-narrator.md",
+      "summary": "The demo library's narrator is a LibriVox reader, for the website's screenshots.",
+      "details": null,
+      "targets": [
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        },
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5bb33556b802b4e7035adfdf7d96adab3797512f",
+            "short_sha": "5bb3355",
+            "url": "https://github.com/alexwine36/earmark/commit/5bb33556b802b4e7035adfdf7d96adab3797512f",
+            "authored_at": "2026-12-16T15:44:27-07:00",
+            "committed_at": "2026-12-16T15:44:27-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#97",
+            "title": "feat(site): Earmark website and docs on GitHub Pages, closes #91",
+            "url": "https://github.com/alexwine36/earmark/pull/97",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5bb33556b802b4e7035adfdf7d96adab3797512f",
+            "short_sha": "5bb3355",
+            "url": "https://github.com/alexwine36/earmark/commit/5bb33556b802b4e7035adfdf7d96adab3797512f",
+            "authored_at": "2026-12-16T15:44:27-07:00",
+            "committed_at": "2026-12-16T15:44:27-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#97",
+            "title": "feat(site): Earmark website and docs on GitHub Pages, closes #91",
+            "url": "https://github.com/alexwine36/earmark/pull/97",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#91",
+            "title": "Website and docs on GitHub Pages, kept in sync with the code",
+            "url": "https://github.com/alexwine36/earmark/issues/91",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797540001-iphone-safe-area.md",
+      "summary": "On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen. Nothing changes on a computer.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "short_sha": "d7a404a",
+            "url": "https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "authored_at": "2026-12-16T15:59:49-07:00",
+            "committed_at": "2026-12-16T15:59:49-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#96",
+            "title": "feat(mobile): iOS app spike with Tauri 2, part of #93",
+            "url": "https://github.com/alexwine36/earmark/pull/96",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "short_sha": "d7a404a",
+            "url": "https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3",
+            "authored_at": "2026-12-16T15:59:49-07:00",
+            "committed_at": "2026-12-16T15:59:49-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#96",
+            "title": "feat(mobile): iOS app spike with Tauri 2, part of #93",
+            "url": "https://github.com/alexwine36/earmark/pull/96",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#92",
+            "title": "Mobile sign-in: one-time code to the app, access and refresh tokens, devices",
+            "url": "https://github.com/alexwine36/earmark/issues/92",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#93",
+            "title": "iOS app (Tauri 2): spike, shared screens and background audio",
+            "url": "https://github.com/alexwine36/earmark/issues/93",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797550000-mobile-sign-in.md",
+      "summary": "Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens. The browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "332fdc7f490fbe4f43708ab52e833fefaf14a929",
+            "short_sha": "332fdc7",
+            "url": "https://github.com/alexwine36/earmark/commit/332fdc7f490fbe4f43708ab52e833fefaf14a929",
+            "authored_at": "2026-12-16T16:08:43-07:00",
+            "committed_at": "2026-12-16T16:08:43-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#98",
+            "title": "feat(server): mobile sign-in with one-time codes, tokens and devices, closes #92",
+            "url": "https://github.com/alexwine36/earmark/pull/98",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "332fdc7f490fbe4f43708ab52e833fefaf14a929",
+            "short_sha": "332fdc7",
+            "url": "https://github.com/alexwine36/earmark/commit/332fdc7f490fbe4f43708ab52e833fefaf14a929",
+            "authored_at": "2026-12-16T16:08:43-07:00",
+            "committed_at": "2026-12-16T16:08:43-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#98",
+            "title": "feat(server): mobile sign-in with one-time codes, tokens and devices, closes #92",
+            "url": "https://github.com/alexwine36/earmark/pull/98",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#92",
+            "title": "Mobile sign-in: one-time code to the app, access and refresh tokens, devices",
+            "url": "https://github.com/alexwine36/earmark/issues/92",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#93",
+            "title": "iOS app (Tauri 2): spike, shared screens and background audio",
+            "url": "https://github.com/alexwine36/earmark/issues/93",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen.** Nothing changes on a computer.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          },
+          {
+            "title": "Other",
+            "collapsed": false,
+            "entries": [
+              "- **The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key).** Nothing changes in the web app.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)",
+              "- **The demo library's narrator is a LibriVox reader, for the website's screenshots.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #97](https://github.com/alexwine36/earmark/pull/97) · _Closed issues:_ [#91](https://github.com/alexwine36/earmark/issues/91)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)\n\n### Features\n\n#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)\n\n### Fixes\n\n- **On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen.** Nothing changes on a computer.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)\n\n### Other\n\n- **The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key).** Nothing changes in the web app.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)\n- **The demo library's narrator is a LibriVox reader, for the website's screenshots.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #97](https://github.com/alexwine36/earmark/pull/97) · _Closed issues:_ [#91](https://github.com/alexwine36/earmark/issues/91)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.8.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.8.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.8.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.8.0) (2026-12-16)\n\n### Features\n\n#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.7.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen.** Nothing changes on a computer.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          },
+          {
+            "title": "Other",
+            "collapsed": false,
+            "entries": [
+              "- **The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key).** Nothing changes in the web app.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)",
+              "- **The demo library's narrator is a LibriVox reader, for the website's screenshots.**\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #97](https://github.com/alexwine36/earmark/pull/97) · _Closed issues:_ [#91](https://github.com/alexwine36/earmark/issues/91)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Features\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens. The browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797550000-mobile-sign-in.md\",\n            \"changeset_path\": \".changeset/1797550000-mobile-sign-in.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #98\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/98\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"332fdc7\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/332fdc7f490fbe4f43708ab52e833fefaf14a929\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#93\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/93\"\n              }\n            ],\n            \"closed_issues\": [\n              {\n                \"label\": \"#92\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/92\"\n              }\n            ]\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Fixes\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen. Nothing changes on a computer.\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797540001-iphone-safe-area.md\",\n            \"changeset_path\": \".changeset/1797540001-iphone-safe-area.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #96\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/96\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"d7a404a\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#92\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/92\"\n              },\n              {\n                \"label\": \"#93\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/93\"\n              }\n            ]\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Other\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key). Nothing changes in the web app.\",\n          \"change_type\": \"none\",\n          \"bump\": \"none\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797540000-ios-app-spike.md\",\n            \"changeset_path\": \".changeset/1797540000-ios-app-spike.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #96\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/96\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"d7a404a\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#92\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/92\"\n              },\n              {\n                \"label\": \"#93\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/93\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"The demo library's narrator is a LibriVox reader, for the website's screenshots.\",\n          \"change_type\": \"none\",\n          \"bump\": \"none\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797540000-mock-narrator.md\",\n            \"changeset_path\": \".changeset/1797540000-mock-narrator.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #97\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/97\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"5bb3355\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/5bb33556b802b4e7035adfdf7d96adab3797512f\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#91\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/91\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.7.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen.** Nothing changes on a computer.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          },
+          {
+            "title": "Other",
+            "collapsed": false,
+            "entries": [
+              "- **The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key).** Nothing changes in the web app.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.7.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.0) (2026-12-16)\n\n### Features\n\n#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.\n\nThe browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)\n\n### Fixes\n\n- **On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen.** Nothing changes on a computer.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)\n\n### Other\n\n- **The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key).** Nothing changes in the web app.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #96](https://github.com/alexwine36/earmark/pull/96) · _Related issues:_ [#92](https://github.com/alexwine36/earmark/issues/92), [#93](https://github.com/alexwine36/earmark/issues/93)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}

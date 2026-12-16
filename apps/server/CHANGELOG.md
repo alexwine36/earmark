@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## server [0.8.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.8.0) (2026-12-16)
+
+### Features
+
+#### Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens.
+
+The browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #98](https://github.com/alexwine36/earmark/pull/98) · _Closed issues:_ [#92](https://github.com/alexwine36/earmark/issues/92) · _Related issues:_ [#93](https://github.com/alexwine36/earmark/issues/93)
+
 ## server [0.7.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.7.0) (2026-12-16)
 
 ### Features

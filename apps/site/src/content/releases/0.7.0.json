@@ -1,0 +1,154 @@
+{
+  "title": "[0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Mobile sign-in: the app signs in through the browser, which first asks whether to sign in the app on the device it names, then takes your password or the sign-in provider, and gets its own access and refresh tokens. The browser itself stays signed out. Settings › Account lists the devices the app is signed in on, with when and where from each last signed in or refreshed, and Revoke signs one out at once. An admin can sign out all of a user's devices from Users. The allowed app addresses and the token lifetimes are set with `MOBILE_REDIRECT_URIS`, `MOBILE_ACCESS_MINUTES` and `MOBILE_REFRESH_DAYS`.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797550000-mobile-sign-in.md",
+            "changeset_path": ".changeset/1797550000-mobile-sign-in.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #98",
+              "url": "https://github.com/alexwine36/earmark/pull/98"
+            },
+            "introduced_commit": {
+              "label": "332fdc7",
+              "url": "https://github.com/alexwine36/earmark/commit/332fdc7f490fbe4f43708ab52e833fefaf14a929"
+            },
+            "related_issues": [
+              {
+                "label": "#93",
+                "url": "https://github.com/alexwine36/earmark/issues/93"
+              }
+            ],
+            "closed_issues": [
+              {
+                "label": "#92",
+                "url": "https://github.com/alexwine36/earmark/issues/92"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "On an iPhone, Earmark now uses the whole screen, behind the notch and the home indicator, with its buttons kept clear of them; the reader and the player fill the screen. Nothing changes on a computer.",
+          "change_type": "fix",
+          "bump": "patch",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797540001-iphone-safe-area.md",
+            "changeset_path": ".changeset/1797540001-iphone-safe-area.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #96",
+              "url": "https://github.com/alexwine36/earmark/pull/96"
+            },
+            "introduced_commit": {
+              "label": "d7a404a",
+              "url": "https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3"
+            },
+            "related_issues": [
+              {
+                "label": "#92",
+                "url": "https://github.com/alexwine36/earmark/issues/92"
+              },
+              {
+                "label": "#93",
+                "url": "https://github.com/alexwine36/earmark/issues/93"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Other",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "The iOS app's spike (not released yet): the web app and the coming iOS app now share one HTTP client, and the screens gain the app's first-run screen (the server's address and an API key). Nothing changes in the web app.",
+          "change_type": "none",
+          "bump": "none",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797540000-ios-app-spike.md",
+            "changeset_path": ".changeset/1797540000-ios-app-spike.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #96",
+              "url": "https://github.com/alexwine36/earmark/pull/96"
+            },
+            "introduced_commit": {
+              "label": "d7a404a",
+              "url": "https://github.com/alexwine36/earmark/commit/d7a404ada62326d6e2d09ecb245feb83b5040df3"
+            },
+            "related_issues": [
+              {
+                "label": "#92",
+                "url": "https://github.com/alexwine36/earmark/issues/92"
+              },
+              {
+                "label": "#93",
+                "url": "https://github.com/alexwine36/earmark/issues/93"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "The demo library's narrator is a LibriVox reader, for the website's screenshots.",
+          "change_type": "none",
+          "bump": "none",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797540000-mock-narrator.md",
+            "changeset_path": ".changeset/1797540000-mock-narrator.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #97",
+              "url": "https://github.com/alexwine36/earmark/pull/97"
+            },
+            "introduced_commit": {
+              "label": "5bb3355",
+              "url": "https://github.com/alexwine36/earmark/commit/5bb33556b802b4e7035adfdf7d96adab3797512f"
+            },
+            "closed_issues": [
+              {
+                "label": "#91",
+                "url": "https://github.com/alexwine36/earmark/issues/91"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
