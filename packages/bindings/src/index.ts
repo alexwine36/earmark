@@ -221,6 +221,8 @@ export type Match = {
 	reasons: string[],
 	/**  The book's copies: the ebook and audiobook in use, then unused duplicates. */
 	sources: Source[],
+	/**  Why its ebook and audiobook are one book; `None` for a single format. */
+	by?: PairedBy | null,
 };
 
 /**  Whether the library scan is sure a book's files belong together. */
@@ -280,6 +282,13 @@ export type OidcSignIn = {
 	/**  Go to the provider without showing the page, unless the URL has `?local`. */
 	autoLaunch: boolean,
 };
+
+/**  Why a book's ebook and audiobook were taken for one book. */
+export type PairedBy = 
+/**  They share an ISBN or ASIN. */
+"identifier" | "titleAndAuthor" | 
+/**  The user paired them, or confirmed the pairing. */
+"manual";
 
 /**
  *  Where a position is in its book, worked out by the client when it saves the position

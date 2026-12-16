@@ -62,6 +62,20 @@ pub struct Match {
     pub reasons: Vec<String>,
     /// The book's copies: the ebook and audiobook in use, then unused duplicates.
     pub sources: Vec<Source>,
+    /// Why its ebook and audiobook are one book; `None` for a single format.
+    #[serde(default)]
+    pub by: Option<PairedBy>,
+}
+
+/// Why a book's ebook and audiobook were taken for one book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PairedBy {
+    /// They share an ISBN or ASIN.
+    Identifier,
+    TitleAndAuthor,
+    /// The user paired them, or confirmed the pairing.
+    Manual,
 }
 
 /// One copy of a book on disk, with what its metadata says.
@@ -560,6 +574,7 @@ mod tests {
                     author: "A".into(),
                     in_use: true,
                 }],
+                by: None,
             },
             cover: Some("v1".into()),
             tint: Some(Tint {
@@ -572,7 +587,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}]},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null}"#
+            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null}"#
         );
     }
 }
