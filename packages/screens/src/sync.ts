@@ -178,3 +178,4 @@ export function resumeAt(map: BlockMap | null, ms: number, pausedMs: number) {
   // A block about to start (within the lead-in) is already `blockAt`'s: don't go forward.
   return Math.min(ms, Math.max(ms - back, floor));
 }
+// probe
