@@ -73,6 +73,14 @@ impl Content {
     }
 }
 
+impl Content {
+    /// An image's tag: the file's, not the text's, since an image can change while the text
+    /// doesn't.
+    fn asset_etag(&self, href: &str) -> String {
+        etag_of((&self.epub, self.modified, href))
+    }
+}
+
 fn etag_of(v: impl Hash) -> String {
     format!("\"{}\"", hash_hex(v))
 }
@@ -160,8 +168,7 @@ pub async fn asset(
     if !c.images.contains(&href) {
         return Err((StatusCode::NOT_FOUND, "no such image in this book".into()));
     }
-    // The file's, not the text's: an image can change while the text doesn't.
-    let etag = etag_of((&c.epub, c.modified, &href));
+    let etag = c.asset_etag(&href);
     let mime = mime_guess::from_path(&href).first_or_octet_stream();
     let bytes = {
         let c = c.clone();
@@ -332,6 +339,27 @@ pub async fn save_position(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_text_tag_follows_the_text_and_an_image_tag_the_file() {
+        let dir = std::env::temp_dir().join(format!("earmark-etag-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.epub");
+        let read = |words: &str, png: &[u8], at: u64| {
+            crate::tests::tiny_epub(&path, words, png);
+            let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(at);
+            Content::read(path.to_str().unwrap().into(), Some(at)).unwrap()
+        };
+        let img = "OEBPS/img/a.png";
+        let a = read("First words.", b"PNG1", 1);
+        // Other text under the same file stamp, as a server that reads the EPUB anew sees it.
+        assert_ne!(read("Other words.", b"PNG1", 1).etag, a.etag);
+        // A newer file with the same text and another image.
+        let c = read("First words.", b"PNG2", 2);
+        assert_eq!(c.etag, a.etag, "the same text, so the same tag");
+        assert_ne!(c.asset_etag(img), a.asset_etag(img));
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[test]
     fn audio_chapters_come_from_the_files_or_are_the_files() {

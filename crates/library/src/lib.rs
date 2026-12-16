@@ -70,7 +70,7 @@ impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
     /// titles are chapters) the title; the album artist, else the artist, which may list
     /// several names split by `;`, `&`, `/`, `,` or ` and ` (not "Tetlock, Philip E."); the
-    /// ISBN and ASIN; the description, else the comment, as written.
+    /// ISBN and ASIN; the synopsis, else the description, else the comment, as written.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
         let get = |k: &str| tags.get(k).filter(|v| !v.is_empty());
@@ -106,7 +106,8 @@ impl Meta {
                 .iter()
                 .filter_map(|k| get(k).cloned())
                 .collect(),
-            description: tag(&["description", "comment"]).cloned(),
+            // `synopsis` is iTunes' long description; `description` may be its first 255 characters.
+            description: tag(&["synopsis", "description", "comment"]).cloned(),
             ..Self::default()
         }
     }

@@ -174,27 +174,61 @@ fn metadata_of(doc: &roxmltree::Document) -> Metadata {
 }
 
 /// A description (an OPF's `dc:description`, an audio tag) as plain text, a blank line
-/// between paragraphs: HTML's paragraphs, or else the text's own blank lines. `None` when
-/// there's no text.
+/// between paragraphs. HTML: its blocks and `<br><br>` split paragraphs, a single `<br>`
+/// is a line break, scripts and styles are dropped. Plain text (no tags): its blank lines
+/// split paragraphs. `None` when there's no text.
 #[must_use]
 pub fn plain_text(s: &str) -> Option<String> {
-    let blocks = blocks_from_xhtml(0, s);
-    let paras: Vec<String> = if blocks.is_empty() {
-        let text: String = Html::parse_fragment(s).root_element().text().collect();
-        text.lines()
-            .collect::<Vec<_>>()
-            .split(|l| l.trim().is_empty())
-            .map(|p| collapse(&p.join(" ")))
-            .filter(|p| !p.is_empty())
-            .collect()
+    let (text, line) = if looks_like_html(s) {
+        let mut out = String::new();
+        let doc = Html::parse_fragment(s);
+        html_text(*doc.root_element(), &mut out);
+        (out, "\n")
     } else {
-        blocks
-            .into_iter()
-            .filter(|b| !matches!(b.kind, Kind::Image { .. }))
-            .map(|b| b.text)
-            .collect()
+        (s.to_owned(), " ")
     };
+    let lines: Vec<&str> = text.lines().collect();
+    let paras: Vec<String> = lines
+        .split(|l| l.trim().is_empty())
+        .map(|p| p.iter().map(|l| collapse(l)).collect::<Vec<_>>().join(line))
+        .filter(|p| !p.is_empty())
+        .collect();
     Some(paras.join("\n\n")).filter(|t| !t.is_empty())
+}
+
+/// Whether `s` has a tag: `<` then a letter, `/` or `!`, closed by `>` before another `<`.
+/// "Rated <18" and "x<y" aren't, so they aren't parsed (and cut) as HTML.
+fn looks_like_html(s: &str) -> bool {
+    s.match_indices('<').any(|(i, _)| {
+        let rest = &s[i + 1..];
+        rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
+            && rest.find('>').is_some_and(|end| !rest[..end].contains('<'))
+    })
+}
+
+/// The text under `node`: its own line breaks as spaces, `<br>` as a line break, and a
+/// blank line around each block.
+fn html_text(node: NodeRef, out: &mut String) {
+    for c in node.children() {
+        match c.value() {
+            Node::Text(t) => out.push_str(&t.replace(char::is_whitespace, " ")),
+            Node::Element(e) => match e.name() {
+                "script" | "style" => {}
+                "br" => out.push('\n'),
+                name => {
+                    let block = BLOCK_TAGS.contains(&name);
+                    if block {
+                        out.push_str("\n\n");
+                    }
+                    html_text(c, out);
+                    if block {
+                        out.push_str("\n\n");
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
 }
 
 /// The bytes of the EPUB's declared cover image: the manifest item EPUB 3 marks
@@ -274,6 +308,7 @@ pub fn read_epub(path: &Path) -> Result<Book> {
 fn link_target(spine: &[String], blocks: &[Block], b: &Block) -> Option<String> {
     let href = b.link.as_deref().filter(|h| !h.contains(':'))?;
     let (file, fragment) = href.split_once('#').unwrap_or((href, ""));
+    let fragment = percent_decode(fragment);
     let here = spine.get(b.id.spine as usize)?;
     let file = if file.is_empty() {
         here.clone()
@@ -283,7 +318,7 @@ fn link_target(spine: &[String], blocks: &[Block], b: &Block) -> Option<String> 
     let to = u32::try_from(spine.iter().position(|p| *p == file)?).ok()?;
     let mut there = blocks.iter().filter(|t| t.id.spine == to);
     let first = there.clone().next()?;
-    let held = there.find(|t| !fragment.is_empty() && t.ids.iter().any(|i| i == fragment));
+    let held = there.find(|t| !fragment.is_empty() && t.ids.iter().any(|i| *i == fragment));
     Some(held.unwrap_or(first).id.to_string())
 }
 
@@ -419,11 +454,27 @@ pub fn blocks_from_xhtml(spine: u32, html: &str) -> Vec<Block> {
     let doc = Html::parse_document(html);
     let mut out = Vec::new();
     let mut pos = 0u32;
-    walk(doc.tree.root(), "", spine, &mut pos, &mut out);
+    walk(
+        doc.tree.root(),
+        "",
+        spine,
+        &mut pos,
+        &mut out,
+        &mut Vec::new(),
+    );
     out
 }
 
-fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Block>) {
+/// `pending`: element ids not yet on a block (a wrapper `<div id>`, an empty `<a id>`), given
+/// to the next block, which is where a link to them lands.
+fn walk(
+    node: NodeRef,
+    path: &str,
+    spine: u32,
+    pos: &mut u32,
+    out: &mut Vec<Block>,
+    pending: &mut Vec<String>,
+) {
     let mut seen: Vec<(&str, u32)> = Vec::new();
     for child in node.children() {
         match child.value() {
@@ -448,7 +499,8 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                             .is_some_and(|e| BLOCK_TAGS.contains(&e.name()))
                     });
                 if is_img(name) {
-                    out.push(image_block(child, child_path, spine, *pos));
+                    pending.extend(e.id().map(String::from));
+                    push(out, pending, image_block(child, child_path, spine, *pos));
                 } else if is_leaf_block {
                     let start = *pos;
                     *pos += child
@@ -460,15 +512,17 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                     spoken_text(child, &mut raw);
                     let text = collapse(&raw);
                     let (norm, norm_map) = normalize(&text);
-                    // shortcut: only a link that is the whole block (contents pages); links
-                    // inside prose stay text until a book needs them.
+                    let heading = matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
+                    // shortcut: only a paragraph that is one link (contents pages); links inside
+                    // prose stay text until a book needs them. Not a heading, whose link is
+                    // usually back to the contents.
                     let mut links = child.descendants().filter(|d| {
                         d.value()
                             .as_element()
                             .is_some_and(|e| e.name() == "a" && e.attr("href").is_some())
                     });
                     let link = match (links.next(), links.next()) {
-                        (Some(a), None) => {
+                        (Some(a), None) if !heading => {
                             let mut said = String::new();
                             spoken_text(a, &mut said);
                             (collapse(&said) == text).then(|| {
@@ -478,30 +532,28 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                         }
                         _ => None,
                     };
-                    let ids = child
-                        .descendants()
-                        .filter_map(|d| d.value().as_element()?.id())
-                        .map(String::from)
-                        .collect();
+                    pending.extend(
+                        child
+                            .descendants()
+                            .filter_map(|d| d.value().as_element()?.id())
+                            .map(String::from),
+                    );
                     if !norm.trim().is_empty() {
-                        out.push(Block {
+                        let block = Block {
                             id: BlockId {
                                 spine,
                                 path: child_path.clone(),
                                 start,
                                 end: *pos,
                             },
-                            kind: if matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
-                                Kind::Heading
-                            } else {
-                                Kind::Text
-                            },
+                            kind: if heading { Kind::Heading } else { Kind::Text },
                             text,
                             norm,
                             norm_map,
                             link,
-                            ids,
-                        });
+                            ids: Vec::new(),
+                        };
+                        push(out, pending, block);
                     }
                     // Images inside a text block (often the only content of a <p>).
                     for (k, img) in child
@@ -509,15 +561,12 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                         .filter(|d| d.value().as_element().is_some_and(|e| is_img(e.name())))
                         .enumerate()
                     {
-                        out.push(image_block(
-                            img,
-                            format!("{child_path}//img[{}]", k + 1),
-                            spine,
-                            *pos,
-                        ));
+                        let path = format!("{child_path}//img[{}]", k + 1);
+                        push(out, pending, image_block(img, path, spine, *pos));
                     }
                 } else {
-                    walk(child, &child_path, spine, pos, out);
+                    pending.extend(e.id().map(String::from));
+                    walk(child, &child_path, spine, pos, out, pending);
                 }
             }
             _ => {}
@@ -551,6 +600,12 @@ fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
         link: None,
         ids: Vec::new(),
     }
+}
+
+/// Adds `block`, with the ids waiting for one.
+fn push(out: &mut Vec<Block>, pending: &mut Vec<String>, mut block: Block) {
+    block.ids.append(pending);
+    out.push(block);
 }
 
 /// Whitespace collapsed to single spaces, trimmed.
@@ -812,6 +867,29 @@ mod tests {
             Some("First line goes on.\n\nSecond & last.")
         );
         assert_eq!(plain_text(" <p> </p> "), None);
+        let cases = [
+            ("Line one.<br>Line two.", "Line one.\nLine two."),
+            (
+                "<b>Bold</b> intro<br/><br/>Next para",
+                "Bold intro\n\nNext para",
+            ),
+            ("<p>A<br/><br/>B</p>", "A\n\nB"),
+            // Loose text keeps its place among the blocks.
+            (
+                "Intro loose text.<p>Para one.</p>",
+                "Intro loose text.\n\nPara one.",
+            ),
+            (
+                "<div><h3>Title</h3>Some loose text</div>",
+                "Title\n\nSome loose text",
+            ),
+            ("<script>alert(1)</script><style>p{}</style>Hello", "Hello"),
+            // Not HTML: a stray "<" doesn't cut the text.
+            ("Rated <18 and x<y", "Rated <18 and x<y"),
+        ];
+        for (from, to) in cases {
+            assert_eq!(plain_text(from).as_deref(), Some(to), "{from}");
+        }
     }
 
     #[test]
@@ -821,7 +899,7 @@ mod tests {
         let path = dir.join("links.epub");
         // Shaped like a real contents page: each entry a paragraph that is one link, a
         // chapter number and title split by a <br/>.
-        let contents = r#"<html><body><h1 id="t">CONTENTS</h1><p class="ct"><a href="ch%201.xhtml"><span class="CN">CHAPTER ONE</span><br/>Openings</a></p><p><a href="ch%201.xhtml#s2">A Second Part</a></p><p><a href="ch%201.xhtml#nowhere">Lost</a></p><p><a href="https://example.com/">Elsewhere</a></p><p>Read <a href="ch%201.xhtml">this</a> first.</p></body></html>"#;
+        let contents = r#"<html><body><h1 id="t">CONTENTS</h1><p><a href="ch%201.xhtml#w%20rap">Wrapped</a></p><p><a href="ch%201.xhtml#anchor">Anchored</a></p><p class="ct"><a href="ch%201.xhtml"><span class="CN">CHAPTER ONE</span><br/>Openings</a></p><p><a href="ch%201.xhtml#s2">A Second Part</a></p><p><a href="ch%201.xhtml#nowhere">Lost</a></p><p><a href="https://example.com/">Elsewhere</a></p><p>Read <a href="ch%201.xhtml">this</a> first.</p></body></html>"#;
         let files = [
             ("mimetype", "application/epub+zip"),
             (
@@ -835,7 +913,7 @@ mod tests {
             ("OEBPS/xhtml/toc.xhtml", contents),
             (
                 "OEBPS/xhtml/ch 1.xhtml",
-                r#"<html><body><h2>Openings</h2><p>One.</p><div><p id="s2">Two.</p></div></body></html>"#,
+                r##"<html><body><h2><a href="toc.xhtml#t">Openings</a></h2><p>One.</p><div><p id="s2">Two.</p></div><div id="w rap"><h3>Three</h3></div><p><a id="anchor"></a></p><p>Four.</p></body></html>"##,
             ),
         ];
         write_zip(&path, files.map(|(n, b)| (n, b.as_bytes())));
@@ -864,6 +942,21 @@ mod tests {
             "an unknown fragment: the file's start"
         );
         assert_eq!(link("Elsewhere"), None, "out of the book");
+        assert_eq!(
+            link("Wrapped"),
+            id("Three"),
+            "an id on a wrapper (and percent-encoded)"
+        );
+        assert_eq!(
+            link("Anchored"),
+            id("Four."),
+            "an empty anchor: the next block"
+        );
+        assert_eq!(
+            link("Openings"),
+            None,
+            "a heading's back-link stays a heading"
+        );
         assert_eq!(link("Read this first."), None, "a link inside prose");
         std::fs::remove_dir_all(dir).ok();
     }

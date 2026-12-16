@@ -705,6 +705,12 @@ fn reads_tags() {
         Meta::from_tags(&about, false).description.as_deref(),
         Some("A story.")
     );
+    // iTunes: the description cut at 255 characters, the whole of it as the synopsis.
+    let itunes = tags(&[("description", "A sto"), ("synopsis", "A story, whole.")]);
+    assert_eq!(
+        Meta::from_tags(&itunes, false).description.as_deref(),
+        Some("A story, whole.")
+    );
     let comment = tags(&[("comment", "Read by the author."), ("description", "")]);
     assert_eq!(
         Meta::from_tags(&comment, false).description.as_deref(),
