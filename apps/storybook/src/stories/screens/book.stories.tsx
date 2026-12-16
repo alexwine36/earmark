@@ -40,7 +40,8 @@ function book(position: Partial<Position> & { index: number }): MockBook {
       blockId: mockBook.content[position.index]?.id ?? "",
       ms: position.ms ?? start(position.index),
       mode: position.mode ?? "read",
-      updatedAt: 0,
+      updatedAt: position.updatedAt ?? 0,
+      rate: position.rate,
     },
   };
 }
@@ -1356,6 +1357,49 @@ export const AcrossFiles: Story = {
     await expectPlayhead(from + 60_000);
     await waitFor(() => expect(audio().paused).toBe(false));
     await expect(canvas.getByRole("button", { name: "Pause" })).toBeVisible();
+  },
+};
+
+/** The book opens at the speed it was last listened at, and a new speed is saved with it. */
+export const SpeedPerBook: Story = {
+  args: (() => {
+    const savePosition = fn(async () => {});
+    const b = book({ index: 3, mode: "listen", rate: 1.5 });
+    return { mode: "listen" as const, client: { ...client(b), savePosition } };
+  })(),
+  play: async ({ args, canvasElement }) => {
+    const speed = await within(canvasElement).findByRole("button", {
+      name: "Speed 1.5×, change to 2×",
+    });
+    await expect(audio().playbackRate).toBe(1.5);
+    await userEvent.click(speed);
+    const save = args.client.savePosition as ReturnType<typeof fn>;
+    await waitFor(
+      () => expect(save.mock.lastCall?.[1]).toMatchObject({ rate: 2 }),
+      { timeout: 4000 },
+    );
+  },
+};
+
+/** Back after hours: it resumes a little earlier, but not before the paragraph's start. */
+export const ResumeAfterAPause: Story = {
+  args: {
+    mode: "listen",
+    client: client(
+      book({
+        index: 3,
+        ms: start(3) + 8000,
+        mode: "listen",
+        updatedAt: Date.now() - 2 * 3_600_000,
+      }),
+    ),
+  },
+  play: async () => {
+    // 15 s back would be in block 2: the paragraph's start (with its lead-in) instead.
+    await waitFor(() => {
+      expect(playhead()).toBeLessThan(start(3));
+      expect(playhead()).toBeGreaterThan(start(3) - 3000);
+    });
   },
 };
 

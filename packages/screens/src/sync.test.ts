@@ -7,6 +7,7 @@ import {
   listenStart,
   locate,
   readLanding,
+  resumeAt,
   timedStep,
   timeOf,
 } from "./sync";
@@ -112,4 +113,22 @@ test("block times step over untimed blocks", () => {
   expect(timedStep(map, 4, 1)).toBe(4);
   expect(timedStep(map, 6, -1)).toBe(4);
   expect(timedStep(map, 1, -1)).toBe(1);
+});
+
+test("resuming goes back more the longer the pause, never before the block's start", () => {
+  const min = 60_000;
+  // Mid-block 4 (starts at 100 s, lead-in from 98.5 s).
+  expect(resumeAt(map, 130_000, 9_000)).toBe(130_000);
+  expect(resumeAt(map, 130_000, 10_000)).toBe(128_000);
+  expect(resumeAt(map, 130_000, 5 * min)).toBe(125_000);
+  expect(resumeAt(map, 130_000, 60 * min)).toBe(115_000);
+  // Early in the block: back to its start (with the lead-in), not into the last one.
+  expect(resumeAt(map, 104_000, 60 * min)).toBe(98_500);
+  // Just before block 4's lead-in ends: block 4 is already playing, so no forward jump.
+  expect(resumeAt(map, 99_000, 60 * min)).toBe(98_500);
+  // Before that, still block 3 (from 70 s): the full step back.
+  expect(resumeAt(map, 98_000, 60 * min)).toBe(83_000);
+  // No map (an audiobook alone): only the start of the book stops it.
+  expect(resumeAt(null, 104_000, 60 * min)).toBe(89_000);
+  expect(resumeAt(null, 3_000, 60 * min)).toBe(0);
 });

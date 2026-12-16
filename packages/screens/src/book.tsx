@@ -31,9 +31,22 @@ import {
   unavailable,
 } from "./book-state";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
-import { cover, type DataClient, type LoadedBook, loadBook } from "./client";
+import {
+  cover,
+  coverSizes,
+  type DataClient,
+  type LoadedBook,
+  loadBook,
+} from "./client";
 import { formats } from "./library-state";
-import { leftMs, MiniPlayer, minutes, PlayerView, useSleep } from "./player";
+import {
+  leftMs,
+  MiniPlayer,
+  minutes,
+  PlayerView,
+  useResumeRewind,
+  useSleep,
+} from "./player";
 import { Reader, type Wash } from "./reader";
 import {
   blockAt,
@@ -214,6 +227,8 @@ function Book({
   useEffect(() => {
     if (block !== undefined || ms !== undefined) onOpened?.();
     if (book.audioMs.length === 0) return;
+    // The speed this reader last listened to this book at.
+    if (position?.rate) player.setRate(position.rate);
     const start = map && listenStart(map, first);
     // A chapter opened in Read: the audio goes there too, if the map says where.
     const chapterMs =
@@ -257,9 +272,10 @@ function Book({
         mode,
         updatedAt: Date.now(),
         place: placeOf(blocks, map, chapters, at, ms, totalMs),
+        rate,
       };
     },
-    `${mode}:${at}:${tick}`,
+    `${mode}:${at}:${tick}:${rate}`,
     mode,
   );
 
@@ -322,6 +338,18 @@ function Book({
   // The narrator's chapter: the player's, the mini player's and the sleep timer's.
   const span = spanOf(nowIndex);
   const sleep = useSleep(player, map || chapters.length ? span[1] : undefined);
+  useResumeRewind(player, map, position);
+  // Each chapter's start, rising, timed as `spanOf` times them: previous and next chapter.
+  const chapterStarts = useMemo(
+    () =>
+      map
+        ? // A chapter with no time yet starts at 0, like its span.
+          [...new Set(keys)]
+            .map((k) => chapterSpan(keys, map, k, totalMs)[0])
+            .sort((x, y) => x - y)
+        : chapters.map((c) => c.startMs),
+    [map, keys, chapters, totalMs],
+  );
   // Past the last synced block, where the narrator is isn't known: no sentence then.
   const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
   // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
@@ -354,6 +382,17 @@ function Book({
     tint: book.tint,
     chapter: hasText ? tocAt(list, nowIndex)?.title : chapters[audioAt]?.title,
   };
+  // On the lock screen: changes with the chapter, not on every tick.
+  useEffect(() => {
+    if (!book.audioMs.length) return;
+    player.nowPlaying({
+      title: book.title,
+      author: book.author,
+      chapter: coverArt.chapter,
+      artwork: coverSizes(client, book),
+      chapters: chapterStarts,
+    });
+  }, [player, client, book, coverArt.chapter, chapterStarts]);
 
   const settingsSheet = (
     <ReaderSettings

@@ -1,5 +1,5 @@
 import { globalMs, locate } from "./sync";
-import type { Player } from "./use-player";
+import { BACK_MS, FORWARD_MS, type Player, skip } from "./use-player";
 
 export type WebPlayer = Player & {
   /** For tests: the element and the file it has loaded. */
@@ -7,7 +7,13 @@ export type WebPlayer = Player & {
   readonly file: number;
 };
 
-/** A `Player` over one `<audio>` element that loads file `n` from `src(n)`. */
+/** Previous chapter within this long of a chapter's start goes to the one before. */
+const RESTART_MS = 3000;
+
+/**
+ * A `Player` over one `<audio>` element that loads file `n` from `src(n)`, shown on the
+ * system's controls through the Media Session once `nowPlaying` says what's playing.
+ */
 export function webPlayer(
   audioMs: number[],
   src: (n: number) => string,
@@ -22,6 +28,27 @@ export function webPlayer(
   const listeners = new Set<() => void>();
   const emit = () => {
     for (const l of listeners) l();
+  };
+  const session = globalThis.navigator?.mediaSession;
+  const totalMs = audioMs.reduce((x, y) => x + y, 0);
+  let chapters: number[] = [];
+  // Set while shown: the system extrapolates the position from these, so no update per tick.
+  const showPosition = () => {
+    if (!session?.metadata || !totalMs) return;
+    session.setPositionState({
+      duration: totalMs / 1000,
+      position: Math.min(ms, totalMs) / 1000,
+      playbackRate: a.playbackRate,
+    });
+  };
+  const setHandlers = (on: boolean) => {
+    for (const [action, handler] of Object.entries(handlers))
+      try {
+        session?.setActionHandler(
+          action as MediaSessionAction,
+          on ? handler : null,
+        );
+      } catch {} // An action this browser doesn't know.
   };
   const tryPlay = () =>
     a.play().catch((e: unknown) => {
@@ -56,6 +83,8 @@ export function webPlayer(
     if (p.play) tryPlay();
   });
   a.addEventListener("ratechange", emit);
+  for (const e of ["play", "pause", "ratechange", "seeked"])
+    a.addEventListener(e, showPosition);
   a.addEventListener("timeupdate", () => {
     if (pending) return;
     ms = globalMs(audioMs, file, a.currentTime * 1000);
@@ -74,7 +103,7 @@ export function webPlayer(
     emit();
   });
 
-  return {
+  const player: WebPlayer = {
     get ms() {
       return ms;
     },
@@ -110,7 +139,28 @@ export function webPlayer(
       a.defaultPlaybackRate = r;
       a.playbackRate = r;
     },
+    nowPlaying(info) {
+      if (!session) return;
+      chapters = info.chapters;
+      // The chapter on the artist line: Android shows title and artist only, iOS adds album.
+      session.metadata = new MediaMetadata({
+        title: info.title,
+        artist: info.chapter ?? info.author,
+        album: info.chapter ? info.author : "",
+        // Sizes only rank the images: a cover's height isn't known here.
+        artwork: info.artwork.map((i) => ({
+          src: i.src,
+          sizes: `${i.width}x${i.width}`,
+        })),
+      });
+      setHandlers(true);
+      showPosition();
+    },
     release() {
+      if (session) {
+        session.metadata = null;
+        setHandlers(false);
+      }
       pending = null;
       a.pause();
       a.removeAttribute("src");
@@ -122,4 +172,21 @@ export function webPlayer(
       return () => listeners.delete(l);
     },
   };
+  const handlers: Partial<
+    Record<MediaSessionAction, MediaSessionActionHandler>
+  > = {
+    play: () => player.play(),
+    pause: () => player.pause(),
+    seekbackward: (d) => skip(player, -(d.seekOffset ?? BACK_MS / 1000) * 1000),
+    seekforward: (d) =>
+      skip(player, (d.seekOffset ?? FORWARD_MS / 1000) * 1000),
+    seekto: (d) => d.seekTime != null && seek(d.seekTime * 1000),
+    previoustrack: () =>
+      seek(chapters.filter((c) => c <= ms - RESTART_MS).at(-1) ?? 0),
+    nexttrack: () => {
+      const next = chapters.find((c) => c > ms);
+      if (next !== undefined) seek(next);
+    },
+  };
+  return player;
 }
