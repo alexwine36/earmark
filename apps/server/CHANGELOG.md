@@ -4,6 +4,34 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## server [0.6.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.6.0) (2026-12-16)
+
+### Features
+
+#### Bookmarks work in reading and listening.
+
+The bookmark button in the reader's controls and the player marks the place you're at, and a second tap removes it. In the player, a bookmark keeps the playhead too. The book page lists your bookmarks in book order, with the chapter, the paragraph and an optional note. Tapping one opens the book there: Read at the paragraph, Listen at the moment it was set. Pairing an ebook with an audiobook keeps the bookmarks from both.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #66](https://github.com/alexwine36/earmark/pull/66) · _Closed issues:_ [#55](https://github.com/alexwine36/earmark/issues/55) · _Related issues:_ [#54](https://github.com/alexwine36/earmark/issues/54)
+
+#### Settings is now a short list: Appearance, Account (sign out, the sign-in provider and your API keys) and, for admins, Server (Users and Activity).
+
+Each opens its own page at its own address, so it can be linked and Back works; old links to a section of Settings open its page. Connecting a sign-in provider comes back to Settings › Account.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #67](https://github.com/alexwine36/earmark/pull/67) · _Closed issues:_ [#65](https://github.com/alexwine36/earmark/issues/65)
+
+#### The library has a search box: type any words from a book's title or author to narrow the list, together with the filter and the sort.
+
+A new **Added** sort puts the books the server found last first. Books already in the library count as added at the upgrade.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #76](https://github.com/alexwine36/earmark/pull/76) · _Closed issues:_ [#70](https://github.com/alexwine36/earmark/issues/70), [#73](https://github.com/alexwine36/earmark/issues/73) · _Related issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74)
+
+#### Search in the book: the magnifier in the reader's controls finds a word or a phrase, case and accents aside, and lists each match with the words around it and its chapter; with no exact match, close spellings show instead.
+
+Tapping one opens the reader there and highlights the paragraph.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #81](https://github.com/alexwine36/earmark/pull/81) · _Closed issues:_ [#54](https://github.com/alexwine36/earmark/issues/54)
+
 ## server [0.5.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.5.0) (2026-12-16)
 
 ### Features
