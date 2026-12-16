@@ -122,7 +122,7 @@ export function SearchSheet({
               >
                 <span className="font-reading text-base leading-snug">
                   {hit.before}
-                  <mark className="rounded-sm bg-primary/20 px-0.5 font-semibold text-foreground">
+                  <mark className="rounded-sm bg-primary/20 font-semibold text-foreground">
                     {hit.hit}
                   </mark>
                   {hit.after}
