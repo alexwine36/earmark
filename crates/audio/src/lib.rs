@@ -78,11 +78,33 @@ pub fn sort_numeric<P: AsRef<Path>>(paths: &mut [P]) {
 
 /// The file's container-level tags (`album`, `artist`, ...), keys lowercased.
 pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
-    Ok(ffprobe(path, "format_tags", "default=noprint_wrappers=1")?
-        .lines()
-        .filter_map(|l| l.strip_prefix("TAG:")?.split_once('='))
-        .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
-        .collect())
+    Ok(tags_of(&ffprobe(
+        path,
+        "format_tags",
+        "default=noprint_wrappers=1",
+    )?))
+}
+
+/// ffprobe's `TAG:key=value` lines; a line without `TAG:` goes on the last value (a
+/// description's later lines).
+fn tags_of(out: &str) -> HashMap<String, String> {
+    let mut tags: Vec<(String, String)> = Vec::new();
+    for l in out.lines() {
+        match (
+            l.strip_prefix("TAG:").and_then(|t| t.split_once('=')),
+            tags.last_mut(),
+        ) {
+            (Some((k, v)), _) => tags.push((k.to_lowercase(), v.to_string())),
+            (None, Some((_, v))) => {
+                v.push('\n');
+                v.push_str(l);
+            }
+            (None, None) => {}
+        }
+    }
+    tags.into_iter()
+        .map(|(k, v)| (k, v.trim().to_string()))
+        .collect()
 }
 
 /// `probe` on each file, up to eight files at a time; the results in the files' order.
@@ -444,6 +466,7 @@ mod tests {
             ])
             .args(["-t", "0.2", "-metadata", "album=Unruly", "-metadata"])
             .arg("album_artist=David Mitchell")
+            .args(["-metadata", "description=One.\n\nTwo."])
             .arg(&path)
             .status()
             .unwrap()
@@ -454,6 +477,10 @@ mod tests {
         assert_eq!(
             tags.get("album_artist").map(String::as_str),
             Some("David Mitchell")
+        );
+        assert_eq!(
+            tags.get("description").map(String::as_str),
+            Some("One.\n\nTwo.")
         );
         std::fs::remove_file(path).ok();
     }

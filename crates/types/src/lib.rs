@@ -241,6 +241,9 @@ pub struct BookDetail {
     /// The audiobook's chapters in play order; empty without audio, or with a single file
     /// that has none.
     pub audio_chapters: Vec<AudioChapter>,
+    /// What the book is about, from its own metadata, as plain text: paragraphs split by a
+    /// blank line. `null` when its files don't say.
+    pub description: Option<String>,
 }
 
 /// One block of the book's text, in reading order, as the reader renders it.

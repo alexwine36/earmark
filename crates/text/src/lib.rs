@@ -102,7 +102,8 @@ pub fn read_language(path: &Path) -> Result<String> {
 }
 
 /// What the OPF says about the book, for the library: the first `dc:title`, every
-/// `dc:creator` and every `dc:identifier`, trimmed, empty ones left out.
+/// `dc:creator` and every `dc:identifier`, trimmed, empty ones left out, and the first
+/// `dc:description` as written (often HTML: see [`plain_text`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub title: Option<String>,
@@ -111,6 +112,7 @@ pub struct Metadata {
     /// The first author as the book sorts them ("Le Guin, Ursula K."): its `opf:file-as`
     /// (EPUB 2) or `file-as` refinement (EPUB 3).
     pub author_sort: Option<String>,
+    pub description: Option<String>,
 }
 
 /// The book's [`Metadata`] without reading its text.
@@ -161,7 +163,32 @@ fn metadata_of(doc: &roxmltree::Document) -> Metadata {
         authors: all("creator"),
         identifiers: all("identifier"),
         author_sort,
+        description: all("description").into_iter().next(),
     }
+}
+
+/// A description (an OPF's `dc:description`, an audio tag) as plain text, a blank line
+/// between paragraphs: HTML's paragraphs, or else the text's own blank lines. `None` when
+/// there's no text.
+#[must_use]
+pub fn plain_text(s: &str) -> Option<String> {
+    let blocks = blocks_from_xhtml(0, s);
+    let paras: Vec<String> = if blocks.is_empty() {
+        let text: String = Html::parse_fragment(s).root_element().text().collect();
+        text.lines()
+            .collect::<Vec<_>>()
+            .split(|l| l.trim().is_empty())
+            .map(|p| p.join(" ").split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|p| !p.is_empty())
+            .collect()
+    } else {
+        blocks
+            .into_iter()
+            .filter(|b| !matches!(b.kind, Kind::Image { .. }))
+            .map(|b| b.text)
+            .collect()
+    };
+    Some(paras.join("\n\n")).filter(|t| !t.is_empty())
 }
 
 /// The bytes of the EPUB's declared cover image: the manifest item EPUB 3 marks
@@ -710,6 +737,21 @@ mod tests {
     }
 
     #[test]
+    fn descriptions_become_plain_paragraphs() {
+        let html = "<div><p>One &amp; <b>two</b>.</p>\n<p>  Three\n four. </p><p><img alt=\"x\" src=\"a.jpg\"/></p></div>";
+        assert_eq!(
+            plain_text(html).as_deref(),
+            Some("One & two.\n\nThree four.")
+        );
+        let plain = "First line\r\ngoes on.\r\n\r\nSecond & last.";
+        assert_eq!(
+            plain_text(plain).as_deref(),
+            Some("First line goes on.\n\nSecond & last.")
+        );
+        assert_eq!(plain_text(" <p> </p> "), None);
+    }
+
+    #[test]
     fn reads_tiny_epub() {
         let dir = std::env::temp_dir().join(format!("earmark-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -722,7 +764,7 @@ mod tests {
             ),
             (
                 "OEBPS/content.opf",
-                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-GB</dc:language><dc:title> Unruly </dc:title><dc:creator>David Mitchell</dc:creator><dc:identifier>9781405953207</dc:identifier><dc:identifier/></metadata><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-GB</dc:language><dc:title> Unruly </dc:title><dc:creator>David Mitchell</dc:creator><dc:identifier>9781405953207</dc:identifier><dc:identifier/><dc:description>&lt;p&gt;Hi.&lt;/p&gt;</dc:description></metadata><manifest><item id="c1" href="text/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c2"/><itemref idref="c1"/></spine></package>"#,
             ),
             (
                 "OEBPS/text/ch 1.xhtml",
@@ -754,6 +796,7 @@ mod tests {
                 authors: vec!["David Mitchell".into()],
                 identifiers: vec!["9781405953207".into()],
                 author_sort: None,
+                description: Some("<p>Hi.</p>".into()),
             }
         );
         assert_eq!(

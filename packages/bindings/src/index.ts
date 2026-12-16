@@ -97,6 +97,11 @@ export type BookDetail = {
 	 *  that has none.
 	 */
 	audioChapters: AudioChapter[],
+	/**
+	 *  What the book is about, from its own metadata, as plain text: paragraphs split by a
+	 *  blank line. `null` when its files don't say.
+	 */
+	description?: string | null,
 } & LibraryBook;
 
 /**  One block of the book's text, in reading order, as the reader renders it. */

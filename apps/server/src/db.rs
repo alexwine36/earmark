@@ -285,6 +285,9 @@ const MIGRATIONS: &[&str] = &[
        detail TEXT
      );
      CREATE INDEX audit_by_time ON audit (at);",
+    // v14: what the book is about, as plain text (`library::Book::description`); NULL when
+    // its files don't say, until the next scan reads them.
+    "ALTER TABLE books ADD COLUMN description TEXT;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -430,7 +433,7 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 tx.prepare_cached(
                     "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5,
-                       author_sort = ?6
+                       author_sort = ?6, description = ?7
                      WHERE id = ?1",
                 )?
                 .execute(params![
@@ -439,21 +442,23 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     b.author,
                     sig,
                     matched,
-                    b.author_sort
+                    b.author_sort,
+                    b.description
                 ])?;
                 (id, process, old_sig != sig)
             }
             None => {
                 tx.prepare_cached(
-                    "INSERT INTO books (title, author, files_sig, matched, author_sort)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    "INSERT INTO books (title, author, files_sig, matched, author_sort, description)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )?
                 .execute(params![
                     b.title,
                     b.author,
                     sig,
                     matched,
-                    b.author_sort
+                    b.author_sort,
+                    b.description
                 ])?;
                 (BookId(tx.last_insert_rowid()), None, true)
             }
@@ -544,7 +549,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
-  author_sort
+  author_sort, description
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
 
 /// Nullable stored JSON.
@@ -662,13 +667,14 @@ pub fn library(conn: &Connection, user: i64) -> rusqlite::Result<Vec<LibraryBook
 }
 
 pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
-    let Some((book, error, audio, audio_chapters)) = conn
+    let Some((book, error, audio, audio_chapters, description)) = conn
         .query_row(&format!("{BOOKS} WHERE id = ?2"), params![user, id], |r| {
             Ok((
                 library_book(r)?,
                 r.get(7)?,
                 json_opt::<Vec<AudioFile>>(r, 8)?,
                 json_opt(r, 17)?,
+                r.get(19)?,
             ))
         })
         .optional()?
@@ -705,6 +711,7 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
         jobs,
         audio_ms,
         audio_chapters: audio_chapters.unwrap_or_default(),
+        description,
     }))
 }
 
@@ -1981,6 +1988,7 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
         title: title.to_uppercase(),
         author: "Author".into(),
         author_sort: None,
+        description: None,
         links: Vec::new(),
         ebook: files(ebook),
         audiobook: files(audiobook),
@@ -2057,8 +2065,10 @@ mod tests {
         let mut a = test_book("a", &["/a.epub"], &[]);
         a.title = "A renamed".into();
         a.author_sort = Some("Le Guin, Ursula K.".into());
+        a.description = Some("About A.".into());
         let mut c = test_book("c", &[], &["/c.m4b"]);
         c.author_sort = Some("Folger Shakespeare Library".into());
+        c.description = Some("About C.".into());
         replace_library(&mut conn, &[a, c]).unwrap();
         assert_eq!(
             summary(&conn),
@@ -2079,6 +2089,15 @@ mod tests {
                 Some("Folger Shakespeare Library".into())
             ]
         );
+        let about = |key| {
+            book(&conn, FIRST_ADMIN, id_of(&conn, key))
+                .unwrap()
+                .unwrap()
+                .description
+        };
+        // An update (a was stored before) and an insert.
+        assert_eq!(about("/a.epub").as_deref(), Some("About A."));
+        assert_eq!(about("/c.m4b").as_deref(), Some("About C."));
         let files: i64 = conn
             .query_row("SELECT count(*) FROM files", [], |r| r.get(0))
             .unwrap();
