@@ -309,6 +309,15 @@ const MIGRATIONS: &[&str] = &[
     // Books already stored count as added now.
     "ALTER TABLE books ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0;
      UPDATE books SET added_at = CAST(unixepoch('subsec') * 1000 AS INTEGER);",
+    // v18: `text::normalize` folds accents now, so the chunk results of a book still being
+    // processed hold offsets into the old normalized text: it's processed again from scratch
+    // (as v5, keeping the probed audio). Ready and failed books keep their maps, which are
+    // by block id.
+    "DELETE FROM jobs WHERE book_id IN (
+       SELECT id FROM books WHERE process IN ('queued', 'processing'));
+     UPDATE books SET process = 'queued', lease_until = NULL, spec = NULL, sync = 0,
+       error = NULL, map = NULL, stalled = 0
+     WHERE process IN ('queued', 'processing');",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -2886,24 +2895,42 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_migration_keeps_positions_and_bookmarks_and_dates_stored_books() {
+    fn the_latest_migrations_keep_positions_and_bookmarks_date_books_and_restart_processing() {
         let path = temp_db("latest");
         {
             let old = Connection::open(&path).unwrap();
             old.execute_batch(SCHEMA_V2).unwrap();
-            for step in &MIGRATIONS[..MIGRATIONS.len() - 1] {
+            for step in &MIGRATIONS[..MIGRATIONS.len() - 2] {
                 old.execute_batch(step).unwrap();
             }
             old.execute_batch(&format!(
                 "INSERT INTO books (id, title, author, files_sig) VALUES (1, 'T', 'A', '');
                  INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at)
                    VALUES (1, 1, 'b', 5, 'listen', 7);
+                 INSERT INTO books (id, title, author, files_sig, process, spec, sync, map)
+                   VALUES (2, 'P', 'A', '', 'processing', '{{}}', 40, '{{}}'),
+                          (3, 'R', 'A', '', 'ready', '{{}}', 100, '{{}}');
+                 INSERT INTO jobs (book_id, round, at_ms, len_ms, state, result)
+                   VALUES (2, 1, 0, 1, 'done', '{{}}'), (3, 1, 0, 1, 'done', '{{}}');
                  PRAGMA user_version = {};",
-                VERSION - 1
+                VERSION - 2
             ))
             .unwrap();
         }
         let conn = open(&path).unwrap();
+        // Processing: its chunk results are gone and it starts over. Ready: as it was.
+        let book = |id: i64| -> (String, i64, bool, i64) {
+            conn.query_row(
+                "SELECT process, sync, map IS NULL,
+                   (SELECT count(*) FROM jobs WHERE book_id = ?1)
+                 FROM books WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(book(2), ("queued".into(), 0, true, 0));
+        assert_eq!(book(3), ("ready".into(), 100, false, 1));
         let p = position(&conn, FIRST_ADMIN, BookId(1))
             .unwrap()
             .unwrap()
