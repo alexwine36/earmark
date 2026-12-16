@@ -2,6 +2,7 @@ import type { Mode, ScanStatus } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { BookRow } from "@repo/ui/components/book-row";
 import { Button } from "@repo/ui/components/button";
+import { Input } from "@repo/ui/components/input";
 import { StatusLine } from "@repo/ui/components/status-line";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { cn } from "@repo/ui/lib/utils";
@@ -36,6 +37,7 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
   const [error, setError] = useState<string>();
   const [filter, setFilter] = useState<Filter | "">("");
   const [sort, setSort] = useState<Sort>("recent");
+  const [search, setSearch] = useState("");
   const [{ librarySize: size }] = useAppearance();
 
   useEffect(() => {
@@ -82,10 +84,21 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
       ),
     );
 
-  const shown = shelf(books, filter, sort);
+  const shown = shelf(books, filter, sort, search);
+  const empty = search.trim()
+    ? `No books match “${search.trim()}”.`
+    : filter && FILTERS[filter].empty;
   return frame(
     <>
       {scan?.lastError && <div className="pb-5">{notice}</div>}
+      <Input
+        type="search"
+        aria-label="Search the library"
+        placeholder="Search title or author"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="mb-4"
+      />
       <ToggleGroup
         type="single"
         aria-label="Filter"
@@ -123,8 +136,8 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
           </select>
         </label>
       </div>
-      {filter && shown.length === 0 ? (
-        <p className="mt-6 text-muted-foreground">{FILTERS[filter].empty}</p>
+      {empty && shown.length === 0 ? (
+        <p className="mt-6 text-muted-foreground">{empty}</p>
       ) : size === "list" ? (
         <ul aria-label="Library" className="-mx-5 mt-2">
           {shown.map((book) => (

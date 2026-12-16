@@ -16,6 +16,7 @@ const book = (id: string, b: Partial<LibraryBook> = {}): LibraryBook => ({
   sync: 0,
   chapters: [],
   match: { state: "confident", reasons: [], sources: [] },
+  addedAt: 0,
   ...b,
 });
 
@@ -58,6 +59,49 @@ test("filters by format, reading and review; Recent puts opened books first", ()
     "b-audio",
     "d-review",
   ]);
+});
+
+test("Added puts the newest books first", () => {
+  const books = [
+    book("old", { addedAt: 1 }),
+    book("b-new", { addedAt: 3 }),
+    book("a-new", { addedAt: 3 }),
+    book("mid", { addedAt: 2 }),
+  ];
+  expect(shelf(books, "", "added").map((b) => b.id)).toEqual([
+    "a-new",
+    "b-new",
+    "mid",
+    "old",
+  ]);
+});
+
+test("search finds every word in the title or author, with the filter and sort", () => {
+  const books = [
+    book("The Etymologicon", {
+      author: "Mark Forsyth",
+      status: "ebookOnly",
+      addedAt: 1,
+    }),
+    book("The Elements of Eloquence", {
+      author: "Mark Forsyth",
+      status: "ebookOnly",
+      addedAt: 2,
+    }),
+    book("Émile", { author: "Rousseau", status: "audiobookOnly" }),
+    book("Mythos", { author: "Stephen Fry" }),
+  ];
+  const ids = (search: string, filter: Parameters<typeof shelf>[1] = "") =>
+    shelf(books, filter, "added", search).map((b) => b.id);
+  expect(ids("forsyth")).toEqual([
+    "The Elements of Eloquence",
+    "The Etymologicon",
+  ]);
+  expect(ids("  ETYM  forsyth ")).toEqual(["The Etymologicon"]);
+  expect(ids("emile")).toEqual(["Émile"]);
+  expect(ids("forsyth", "audiobook")).toEqual([]);
+  expect(ids("fry mark")).toEqual([]);
+  expect(ids("")).toHaveLength(4);
 });
 
 test("Author sorts by surname, then by title", () => {

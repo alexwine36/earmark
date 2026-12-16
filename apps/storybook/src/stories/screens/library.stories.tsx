@@ -98,6 +98,60 @@ export const ContinueOneFormat: Story = {
   },
 };
 
+/** Search narrows the list, with the chip and the sort; Continue stays as it is. */
+export const Search: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const search = await canvas.findByRole("searchbox", {
+      name: "Search the library",
+    });
+    await userEvent.type(search, "austen");
+    await expect(canvas.getByText("1 book")).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: /^Persuasion/ }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("region", { name: "Continue" }),
+    ).toHaveTextContent("The Wind in the Willows");
+    await userEvent.click(canvas.getByRole("radio", { name: "Ebook" }));
+    await expect(
+      canvas.getByText("No books match “austen”."),
+    ).toBeInTheDocument();
+  },
+};
+
+/** A search that finds nothing says so. */
+export const SearchNoMatch: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      await canvas.findByRole("searchbox", { name: "Search the library" }),
+      "tolstoy",
+    );
+    await expect(canvas.getByText("0 books")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("No books match “tolstoy”."),
+    ).toBeInTheDocument();
+  },
+};
+
+/** Added: the books the scan found last come first. */
+export const AddedSort: Story = {
+  beforeEach: sized("list"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.selectOptions(
+      await canvas.findByRole("combobox", { name: "Sort" }),
+      "added",
+    );
+    const titles = within(canvas.getByRole("list", { name: "Library" }))
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    await expect(titles[0]).toMatch(/^Persuasion/);
+    await expect(titles[1]).toMatch(/^Frankenstein/);
+  },
+};
+
 export const Dark: Story = { globals: { theme: "dark" } };
 
 /** Nothing opened yet: no Continue, and the header stays moss. */

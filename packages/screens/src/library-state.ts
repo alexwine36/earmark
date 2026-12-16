@@ -89,6 +89,11 @@ export const SORTS = {
       (b.openedAt ?? -1) - (a.openedAt ?? -1) || byTitle(a, b),
   },
   title: { label: "Title", compare: byTitle },
+  added: {
+    label: "Added",
+    compare: (a: LibraryBook, b: LibraryBook) =>
+      (b.addedAt ?? 0) - (a.addedAt ?? 0) || byTitle(a, b),
+  },
   author: {
     label: "Author",
     compare: (a: LibraryBook, b: LibraryBook) =>
@@ -97,8 +102,30 @@ export const SORTS = {
 };
 export type Sort = keyof typeof SORTS;
 
-/** The books to show, filtered and sorted. */
-export function shelf(books: LibraryBook[], filter: Filter | "", sort: Sort) {
+/** Case and accents aside: "emile" finds "Émile". */
+const fold = (s: string) =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** What a search looks in. */
+const searched = (b: LibraryBook) => [b.title, b.author];
+
+/** Whether every word of the search is in the book's title or author, in any order. */
+function matches(b: LibraryBook, search: string) {
+  const text = fold(searched(b).join(" "));
+  return fold(search)
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+
+/** The books to show: searched, filtered and sorted. */
+export function shelf(
+  books: LibraryBook[],
+  filter: Filter | "",
+  sort: Sort,
+  search = "",
+) {
   const keep = filter ? FILTERS[filter].keep : () => true;
-  return books.filter(keep).sort(SORTS[sort].compare);
+  return books
+    .filter((b) => keep(b) && matches(b, search))
+    .sort(SORTS[sort].compare);
 }
