@@ -87,6 +87,8 @@ export function httpClient(base: string, onSignedOut: () => void) {
     revokeDevice: async (id) => {
       await send("DELETE", `/api/me/devices/${encodeURIComponent(id)}`, null);
     },
+    pairingCode: async () =>
+      (await send("POST", "/api/me/devices/pair", null)).json(),
     users: () => get("/api/admin/users"),
     createUser: async (u) => (await send("POST", "/api/admin/users", u)).json(),
     changeUser: async (id, change) =>

@@ -15,7 +15,8 @@
     "./appearance": "./src/appearance.ts",
     "./settings": "./src/settings.tsx",
     "./sign-in": "./src/sign-in.tsx",
-    "./account": "./src/account.ts"
+    "./account": "./src/account.ts",
+    "./pairing": "./src/pairing.ts"
   },
   "scripts": {
     "check-types": "tsc",
@@ -24,7 +25,8 @@
   "dependencies": {
     "@repo/bindings": "workspace:*",
     "@repo/ui": "workspace:*",
-    "lucide-react": "^1.89.0"
+    "lucide-react": "^1.89.0",
+    "qrcode.react": "^4.2.0"
   },
   "peerDependencies": {
     "react": "^19"

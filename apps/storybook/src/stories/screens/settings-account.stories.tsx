@@ -97,6 +97,54 @@ export const Devices: Story = {
 };
 
 /**
+ * Connect a phone: the QR code stays hidden until Show code, then shows with how long it
+ * works and the server it names; New code replaces it.
+ */
+export const ConnectPhone: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const qr = { name: "QR code to connect a phone" };
+    const show = await canvas.findByRole("button", { name: "Show code" });
+    await expect(canvas.queryByRole("img", qr)).toBeNull();
+    await userEvent.click(show);
+    await expect(await canvas.findByRole("img", qr)).toBeInTheDocument();
+    await expect(canvas.getByRole("timer")).toHaveTextContent(/Works for 3:00/);
+    await expect(
+      canvas.getByText("Server: https://earmark.example.com"),
+    ).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "New code" }));
+    await expect(canvas.getByRole("img", qr)).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Done" }));
+    await expect(canvas.queryByRole("img", qr)).toBeNull();
+  },
+};
+
+/** Without PUBLIC_URL the code names the page's own server; it is put away when it expires. */
+export const ConnectPhoneExpired: Story = {
+  args: {
+    client: {
+      ...mockClient(),
+      pairingCode: async () => ({ code: "x", server: null, expiresIn: 1 }),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Show code" }),
+    );
+    await expect(
+      canvas.getByText(`Server: ${location.origin}`),
+    ).toBeInTheDocument();
+    await expect(
+      await canvas.findByText("The code expired.", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("img", { name: "QR code to connect a phone" }),
+    ).toBeNull();
+  },
+};
+
+/**
  * With a provider, an account without an identity offers to connect one; why connecting
  * failed comes back as `error`.
  */
