@@ -104,7 +104,8 @@ export function redirect(
   const page = auth.user ? undefined : auth.setup ? "/setup" : "/sign-in";
   const onAccountPage = pathname === "/setup" || pathname === "/sign-in";
   if (!page) {
-    if (pathname === "/settings/server" && !isAdmin(auth)) return "/settings";
+    if (/^\/settings\/server\/?$/.test(pathname) && !isAdmin(auth))
+      return "/settings";
     return onAccountPage ? "/" : undefined;
   }
   if (pathname === page) return undefined;

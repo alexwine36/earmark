@@ -65,6 +65,7 @@ test("the root route sends the signed-out to sign in, and back after", () => {
   expect(redirect(signedIn, server, server)).toBeUndefined();
   const reader = { ...signedIn, user: { ...me("2"), role: "user" as const } };
   expect(redirect(reader, server, server)).toBe("/settings");
+  expect(redirect(reader, `${server}/`, `${server}/`)).toBe("/settings");
   expect(redirect({ ...signedIn, disabled: true }, server, server)).toBe(
     "/settings",
   );

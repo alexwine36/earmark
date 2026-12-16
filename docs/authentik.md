@@ -128,7 +128,7 @@ If Authentik's certificate is from a private CA, mount the CA's certificate into
 ## 5. Check it
 
 1. `docker compose logs earmark` shows `OIDC: register the redirect URI https://earmark.example.com/api/auth/oidc/callback …`, and no warning that the provider can't be reached.
-2. The sign-in page shows **Sign in with Authentik**. Sign in as a member of `earmark-admins`: you are an admin (Settings shows **Users**).
+2. The sign-in page shows **Sign in with Authentik**. Sign in as a member of `earmark-admins`: you are an admin (Settings shows **Server**, with Users).
 3. Settings › Server › Activity shows the sign-in with your own address, not Traefik's. If it shows Traefik's, `TRUSTED_PROXIES` doesn't cover it.
 4. Sign out: you come back to Earmark's sign-in page, signed out of Authentik's session for Earmark too.
 
