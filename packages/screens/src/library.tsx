@@ -86,9 +86,12 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
 
   const shown = shelf(books, filter, sort, search);
   const query = search.trim();
-  const empty = query
-    ? `No books match “${query}”.`
-    : filter && FILTERS[filter].empty;
+  // With a chip on, say so: it may be the chip that hides the book.
+  const empty = !query
+    ? filter && FILTERS[filter].empty
+    : filter
+      ? `Nothing in ${FILTERS[filter].label} matches “${query}”.`
+      : `No books match “${query}”.`;
   return frame(
     <>
       {scan?.lastError && <div className="pb-5">{notice}</div>}
@@ -96,6 +99,7 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
         type="search"
         aria-label="Search the library"
         placeholder="Search title or author"
+        enterKeyHint="search"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         className="mb-4"
@@ -119,7 +123,7 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
         ))}
       </ToggleGroup>
       <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
-        <span>
+        <span aria-live="polite">
           {shown.length} {shown.length === 1 ? "book" : "books"}
         </span>
         <label className="flex items-center gap-1.5">

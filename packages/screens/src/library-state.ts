@@ -102,9 +102,27 @@ export const SORTS = {
 };
 export type Sort = keyof typeof SORTS;
 
-/** Case and accents aside: "emile" finds "Émile". */
+/** Letters that don't decompose into a base letter and an accent, and curly apostrophes. */
+const PLAIN: Record<string, string> = {
+  ł: "l",
+  ø: "o",
+  æ: "ae",
+  œ: "oe",
+  ß: "ss",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ı: "i",
+  "’": "'",
+  "‘": "'",
+};
+/** Case and accents aside: "emile" finds "Émile", "lodz" "Łódź", "ender's" "Ender’s". */
 const fold = (s: string) =>
-  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[łøæœßđðþı’‘]/g, (c) => PLAIN[c] ?? c);
 
 /** What a search looks in. */
 const searched = (b: LibraryBook) => [b.title, b.author];

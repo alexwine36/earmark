@@ -113,9 +113,10 @@ export const Search: Story = {
     await expect(
       canvas.getByRole("region", { name: "Continue" }),
     ).toHaveTextContent("The Wind in the Willows");
+    // Persuasion is an audiobook: the chip hides it, and the message says so.
     await userEvent.click(canvas.getByRole("radio", { name: "Ebook" }));
     await expect(
-      canvas.getByText("No books match “austen”."),
+      canvas.getByText("Nothing in Ebook matches “austen”."),
     ).toBeInTheDocument();
   },
 };

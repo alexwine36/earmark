@@ -90,6 +90,8 @@ test("search finds every word in the title or author, with the filter and sort",
     }),
     book("Émile", { author: "Rousseau", status: "audiobookOnly" }),
     book("Mythos", { author: "Stephen Fry" }),
+    book("Łódź Diaries", { author: "A" }),
+    book("Ender’s Game", { author: "Orson Scott Card" }),
   ];
   const ids = (search: string, filter: Parameters<typeof shelf>[1] = "") =>
     shelf(books, filter, "added", search).map((b) => b.id);
@@ -99,9 +101,11 @@ test("search finds every word in the title or author, with the filter and sort",
   ]);
   expect(ids("  ETYM  forsyth ")).toEqual(["The Etymologicon"]);
   expect(ids("emile")).toEqual(["Émile"]);
+  expect(ids("lodz")).toEqual(["Łódź Diaries"]);
+  expect(ids("ender's")).toEqual(["Ender’s Game"]);
   expect(ids("forsyth", "audiobook")).toEqual([]);
   expect(ids("fry mark")).toEqual([]);
-  expect(ids("")).toHaveLength(4);
+  expect(ids("")).toHaveLength(6);
 });
 
 test("Author sorts by surname, then by title", () => {

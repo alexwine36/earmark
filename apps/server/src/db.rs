@@ -308,7 +308,7 @@ const MIGRATIONS: &[&str] = &[
     // v17: when the scan first saw the book (unix ms), for the library's Added sort.
     // Books already stored count as added now.
     "ALTER TABLE books ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0;
-     UPDATE books SET added_at = unixepoch() * 1000;",
+     UPDATE books SET added_at = CAST(unixepoch('subsec') * 1000 AS INTEGER);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -402,15 +402,19 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     let tx = conn.transaction()?;
     let mut claimed = HashSet::new();
     let mut ids: Vec<Option<BookId>> = Vec::with_capacity(books.len());
+    // The first stored book each book's keys named, taken or not: a book split off it in
+    // review keeps when it was added.
+    let mut was: Vec<Option<BookId>> = Vec::with_capacity(books.len());
     // (a stored book, the book it merges into): two books that became one, as by pairing.
     let mut merged: Vec<(BookId, BookId)> = Vec::new();
     for b in books {
         let mut find = tx.prepare_cached("SELECT book_id FROM book_keys WHERE key = ?1")?;
-        let mut found: Vec<BookId> = Vec::new();
+        let mut named: Vec<BookId> = Vec::new();
         for k in &b.keys {
-            let f = find.query_row([k], |r| r.get(0)).optional()?;
-            found.extend(f.filter(|f| !claimed.contains(f)));
+            named.extend(find.query_row([k], |r| r.get::<_, BookId>(0)).optional()?);
         }
+        was.push(named.iter().min().copied());
+        let found: Vec<BookId> = named.into_iter().filter(|f| !claimed.contains(f)).collect();
         let id = found.iter().min().copied();
         if let Some(id) = id {
             merged.extend(found.iter().filter(|&&f| f != id).map(|&f| (f, id)));
@@ -463,7 +467,7 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
     // Keys and files come from the scan, so they're simply rewritten.
     tx.execute_batch("DELETE FROM book_keys; DELETE FROM files;")?;
     let mut out = Vec::with_capacity(books.len());
-    for (b, id) in books.iter().zip(ids) {
+    for ((b, id), was) in books.iter().zip(ids).zip(was) {
         let sig = files_sig(b);
         let matched = to_json(&b.matched)?;
         let (id, process, changed) = match id {
@@ -491,7 +495,9 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                 tx.prepare_cached(
                     "INSERT INTO books
                        (title, author, files_sig, matched, author_sort, description, added_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch() * 1000)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce(
+                       (SELECT added_at FROM books WHERE id = ?7),
+                       CAST(unixepoch('subsec') * 1000 AS INTEGER)))",
                 )?
                 .execute(params![
                     b.title,
@@ -499,7 +505,8 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     sig,
                     matched,
                     b.author_sort,
-                    b.description
+                    b.description,
+                    was
                 ])?;
                 (BookId(tx.last_insert_rowid()), None, true)
             }
@@ -2307,9 +2314,17 @@ mod tests {
             test_book("u", &["/u.epub"], &[]),
             test_book("v", &[], &["/u.mp3"]),
         );
+        conn.execute("UPDATE books SET added_at = 100", []).unwrap();
         replace_library(&mut conn, &[e, a]).unwrap();
         assert_eq!(id_of(&conn, "/u.epub"), id);
         assert_ne!(id_of(&conn, "/u.mp3"), id);
+        // Both halves were added when the book was, not at the split.
+        let added: Vec<_> = library(&conn, FIRST_ADMIN)
+            .unwrap()
+            .iter()
+            .map(|b| b.added_at)
+            .collect();
+        assert_eq!(added, [100, 100]);
     }
 
     #[test]
@@ -2855,10 +2870,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((p.block_id.as_str(), p.ms, p.updated_at), ("b", 5, 7));
-        let b = library(&conn, FIRST_ADMIN).unwrap().remove(0);
-        assert_eq!(b.progress, 40);
-        // Stored before books knew when they were added: added at the upgrade.
-        assert!(b.added_at > 0);
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 40);
         // The placeholder admin, still without a name: the server is in setup.
         let admin: (Option<String>, String) = conn
             .query_row("SELECT username, role FROM users", [], |r| {
@@ -2874,7 +2886,7 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_migration_keeps_positions_and_starts_without_bookmarks() {
+    fn the_latest_migration_keeps_positions_and_bookmarks_and_dates_stored_books() {
         let path = temp_db("latest");
         {
             let old = Connection::open(&path).unwrap();
@@ -2897,6 +2909,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((p.block_id.as_str(), p.ms), ("b", 5));
+        // Stored before books knew when they were added: added at the upgrade.
+        assert!(library(&conn, FIRST_ADMIN).unwrap()[0].added_at > 0);
         assert_eq!(marks(&conn, FIRST_ADMIN, BookId(1)), []);
         mark(&conn, FIRST_ADMIN, BookId(1), "b", Some(5));
         assert_eq!(bookmarks(&conn, FIRST_ADMIN, BookId(9)).unwrap(), None);
