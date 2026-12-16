@@ -11,7 +11,7 @@ use index::{Hit, Index};
 use resolver::{Params, Policy, Progress, Resolution, Sample};
 use serde::{Deserialize, Serialize};
 use text::Book;
-use types::{BlockKind, BlockMap, ContentBlock};
+use types::{BlockKind, BlockMap, ContentBlock, NavEntry};
 
 /// An audio file and its duration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,9 +88,17 @@ pub fn probe_audio(paths: &[String]) -> Result<Vec<AudioFile>> {
 /// The book's blocks as the reader renders them; ids and order match its `BlockMap`.
 #[must_use]
 pub fn content_blocks(book: &Book) -> Vec<ContentBlock> {
+    let mut nav = vec![None; book.blocks.len()];
+    for e in &book.toc {
+        nav[e.block].get_or_insert_with(|| NavEntry {
+            title: e.title.clone(),
+            depth: e.depth,
+        });
+    }
     book.blocks
         .iter()
-        .map(|b| ContentBlock {
+        .zip(nav)
+        .map(|(b, nav)| ContentBlock {
             id: b.id.to_string(),
             spine: b.id.spine,
             kind: match &b.kind {
@@ -100,6 +108,7 @@ pub fn content_blocks(book: &Book) -> Vec<ContentBlock> {
             },
             text: b.text.clone(),
             link: b.link.clone(),
+            nav,
         })
         .collect()
 }

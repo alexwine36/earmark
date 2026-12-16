@@ -149,6 +149,12 @@ export type ContentBlock = {
 	 *  that isn't one link into the book.
 	 */
 	link?: string | null,
+	/**
+	 *  The entry of the book's own table of contents (`nav.xhtml`, else `toc.ncx`) that
+	 *  starts here, the first when several do (entries in a row are one already, their titles
+	 *  joined: "Part One: Chapter 1"); `null` elsewhere, and in a book without one.
+	 */
+	nav?: NavEntry | null,
 } & BlockKind;
 
 /**  The sizes a cover is served in. */
@@ -317,6 +323,13 @@ export type Me = {
 
 /**  Which view the reader was in. */
 export type Mode = "read" | "listen";
+
+/**  An entry of the book's own table of contents. */
+export type NavEntry = {
+	title: string,
+	/**  0 for a top-level entry, 1 for one inside it, and so on. */
+	depth: number,
+};
 
 /**  `POST /api/me/keys`. */
 export type NewApiKey = {

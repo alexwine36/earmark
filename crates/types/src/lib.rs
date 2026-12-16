@@ -538,6 +538,19 @@ pub struct ContentBlock {
     /// A contents entry's target: the id of the block a tap opens at. `null` for a block
     /// that isn't one link into the book.
     pub link: Option<String>,
+    /// The entry of the book's own table of contents (`nav.xhtml`, else `toc.ncx`) that
+    /// starts here, the first when several do (entries in a row are one already, their titles
+    /// joined: "Part One: Chapter 1"); `null` elsewhere, and in a book without one.
+    pub nav: Option<NavEntry>,
+}
+
+/// An entry of the book's own table of contents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NavEntry {
+    pub title: String,
+    /// 0 for a top-level entry, 1 for one inside it, and so on.
+    pub depth: u32,
 }
 
 /// A place in the book's text that matches a search, as `/api/books/{id}/search` gives it:

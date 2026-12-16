@@ -250,6 +250,18 @@ test("a contents page under another name is front matter", () => {
   expect(syncOf(list, 0).line).toBe("Fully synced");
   // Unlinked, it stays a chapter.
   expect(toc(book("Questions", "Disclaimer"))[0]?.title).toBe("Questions");
+  // The same with the book's own table of contents, nested or flat: its Questions entry is
+  // front matter, so the chapters inside it are listed, not nested.
+  for (const depth of [0, 1]) {
+    const own = withNav(
+      b.map((x) => ({ ...x })),
+      [0, "Questions"],
+      [4, "Disclaimer", depth],
+      [6, "Global Windstorm", depth],
+    );
+    const ownList = chapters(own, mapOf(own, [0, 1, 2, 3]));
+    expect(ownList).toEqual(list);
+  }
   // So does a part's opener listing its chapters.
   const part = book("Part One", "Chapter 1", "Chapter 2");
   part.splice(2, 0, ...b.slice(2, 4));
@@ -305,7 +317,13 @@ test("the notes' sections are nested in Notes, up to the next back matter", () =
   ]);
   const nested = (...titles: string[]) =>
     toc(book(...titles)).map((c) => c.nested ?? false);
-  for (const notes of ["Endnotes", "Notes and Sources", "Reference Notes"])
+  for (const notes of [
+    "Endnotes",
+    "Notes and Sources",
+    "Reference Notes",
+    "Source Notes",
+    "A Note on Sources",
+  ])
     expect(nested("One", notes, "Chapter 1")).toEqual([false, false, true]);
   // Back matter before the notes doesn't stop them.
   expect(nested("One", "Acknowledgments", "Notes", "Part 1")).toEqual([
@@ -320,6 +338,135 @@ test("the notes' sections are nested in Notes, up to the next back matter", () =
     false,
     false,
   ]);
+});
+
+/** Gives `blocks` the book's own table of contents: [block index, title, depth]. */
+function withNav(
+  blocks: ContentBlock[],
+  ...entries: [number, string, number?][]
+) {
+  for (const [i, title, depth = 0] of entries)
+    (blocks[i] as ContentBlock).nav = { title, depth };
+  return blocks;
+}
+
+test("a table of contents, flat, nested or none, leaves the notes out of the sync", () => {
+  const notes = () =>
+    book("One", "Two", "Notes", "Chapter 1", "Chapter 2", "Index");
+  for (const b of [
+    notes(),
+    withNav(
+      notes(),
+      [0, "One"],
+      [2, "Two"],
+      [4, "Notes"],
+      [6, "Chapter 1"],
+      [8, "Chapter 2"],
+      [10, "Index"],
+    ),
+    withNav(
+      notes(),
+      [0, "One"],
+      [2, "Two"],
+      [4, "Notes"],
+      [6, "Chapter 1", 1],
+      [8, "Chapter 2", 1],
+      [10, "Index"],
+    ),
+    // Only the chapters listed: the notes after them are still the notes.
+    withNav(notes(), [0, "One"], [2, "Two"]),
+  ]) {
+    expect(toc(b).map((c) => [c.title, c.nested ?? false])).toEqual([
+      ["One", false],
+      ["Two", false],
+      ["Notes", false],
+      ["Chapter 1", true],
+      ["Chapter 2", true],
+      ["Index", false],
+    ]);
+    expect(
+      syncOf(chapters(b, mapOf(b, [4, 5, 6, 7, 8, 9, 10, 11])), HOUR).line,
+    ).toBe("Fully synced (1 h)");
+  }
+});
+
+test("a table of contents names chapters, and starts one partway through a file", () => {
+  const untitled = withNav(book(null, null), [0, "Begin"], [1, "Two"]);
+  expect(toc(untitled).map((c) => c.title)).toEqual(["Begin", "Two"]);
+  // Prologue's file runs on into the next, untitled; the contents starts a chapter there.
+  const b = withNav(book("Prologue", null), [0, "Prologue"], [2, "The Shire"]);
+  expect(toc(b).map((c) => [c.title, c.first, c.last])).toEqual([
+    ["Prologue", 0, 1],
+    ["The Shire", 2, 2],
+  ]);
+  // One partway through the notes is the notes too.
+  const notes = withNav(
+    book("One", "Two", "Notes"),
+    [0, "One"],
+    [4, "Notes"],
+    [5, "More notes"],
+  );
+  expect(toc(notes).map((c) => [c.title, !!c.unnarrated])).toEqual([
+    ["One", false],
+    ["Two", false],
+    ["Notes", true],
+    ["More notes", true],
+  ]);
+  // A part's chapters nest in it, and count.
+  const part = withNav(
+    book("Part One", "One", "Two"),
+    [0, "Part One"],
+    [2, "One", 1],
+    [4, "Two", 1],
+  );
+  expect(toc(part).map((c) => c.nested ?? false)).toEqual([false, true, true]);
+  expect(syncOf(chapters(part, mapOf(part, [4, 5])), 0).line).toBe(
+    "About 67% synced",
+  );
+});
+
+test("a chapter the contents splits keeps the sync of the whole", () => {
+  // One chapter of ten blocks; the contents starts a "Coda" at its eighth.
+  const long = () => {
+    const b = book("One");
+    for (let n = 0; n < 8; n++)
+      b.push({ id: `0:p${n}`, spine: 0, kind: "paragraph", text: "Text." });
+    return b;
+  };
+  for (const unsynced of [
+    [7, 8, 9],
+    [0, 1, 2, 3, 4, 5, 6],
+  ]) {
+    const plain = long();
+    const split = withNav(long(), [0, "One"], [7, "Coda"]);
+    expect(toc(split).map((c) => c.title)).toEqual(["One", "Coda"]);
+    expect(syncOf(chapters(split, mapOf(split, unsynced)), HOUR)).toEqual(
+      syncOf(chapters(plain, mapOf(plain, unsynced)), HOUR),
+    );
+  }
+});
+
+test("an entry is nested only inside a listed one", () => {
+  // "Also by Me" is back matter, left out: what's inside it isn't inside Chapter 10.
+  const b = withNav(
+    book("Chapter 10", "Also by Me", "Book A"),
+    [0, "Chapter 10"],
+    [2, "Also by Me"],
+    [4, "Book A", 1],
+  );
+  expect(toc(b).map((c) => [c.title, c.nested ?? false])).toEqual([
+    ["Chapter 10", false],
+    ["Book A", false],
+  ]);
+});
+
+test("renamed by the contents, the notes still say they aren't counted", () => {
+  const b = withNav(book("One", "Notes"), [2, "Endnotes and Further Reading"]);
+  expect(toc(b).at(-1)?.title).toBe("Endnotes and Further Reading");
+  expect(syncOf(chapters(b, mapOf(b)), HOUR).note).toBeDefined();
+  // A name for where to start reading doesn't rename a chapter.
+  const start = withNav(book("One", "Two"), [0, "Begin Reading"]);
+  expect(toc(start).map((c) => c.title)).toEqual(["One", "Two"]);
 });
 
 test("a Notes heading mid-book, or a chapter named Notes, nests nothing", () => {

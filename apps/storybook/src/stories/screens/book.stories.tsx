@@ -578,6 +578,32 @@ export const Contents: Story = {
 };
 
 /**
+ * The book's own table of contents starts a "Coda" partway through chapter III's file:
+ * opened past it, the top bar and Contents name it, by the reading line.
+ */
+export const ChapterPartwayThroughAFile: Story = {
+  args: {
+    client: client({
+      ...book({ index: 21 }),
+      content: mockBook.content.map((b, i) =>
+        i === 20 ? { ...b, nav: { title: "Coda", depth: 0 } } : b,
+      ),
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    await expect(
+      canvas.getByRole("heading", { name: "Coda", level: 1 }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Contents" }));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("button", { name: "Coda" }),
+    ).toHaveAttribute("aria-current", "true");
+  },
+};
+
+/**
  * The fixture with the book's own contents page first: one link per entry, to a chapter's
  * start and to a paragraph inside chapter III (an `#id` link); `more` entries after them
  * make the contents run over several pages.
