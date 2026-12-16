@@ -1,6 +1,6 @@
 // Signing in and the settings that follow the user (docs/auth.md, "The web app").
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { APPEARANCE_KEY } from "./appearance";
 import { OLD_SETTINGS_KEY, SETTINGS_KEY } from "./book-hooks";
 import type { AuthStatus, DataClient, Me } from "./client";
@@ -31,21 +31,57 @@ export function safeNext(next: unknown) {
   return url.origin === here && !/^\/[/\\]/.test(path) ? path : "/";
 }
 
-/** Who is signed in, once the server says; undefined until then, or if it can't. */
-export function useAuth(client: DataClient) {
-  const [auth, setAuth] = useState<AuthStatus>();
+/**
+ * What `load` (a stable function: `useCallback`) answers, once it does; undefined until
+ * then, or if it can't. `reload` asks again, after a change.
+ */
+export function useLoaded<T>(load: () => Promise<T>) {
+  const [value, setValue] = useState<T>();
+  const [asked, setAsked] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` is how reload asks again.
   useEffect(() => {
     let live = true;
-    client.auth().then(
-      (a) => live && setAuth(a),
-      () => {},
+    load().then(
+      (v) => live && setValue(v),
+      (e) => console.warn("loading failed:", e),
     );
     return () => {
       live = false;
     };
-  }, [client]);
-  return auth;
+  }, [load, asked]);
+  const reload = useCallback(() => setAsked((n) => n + 1), []);
+  return [value, reload] as const;
 }
+
+/** Who is signed in, once the server says; undefined until then, or if it can't. */
+export function useAuth(client: DataClient): AuthStatus | undefined {
+  return useLoaded(useCallback(() => client.auth(), [client]))[0];
+}
+
+/**
+ * Runs a change (`act`) and then `reload`s; `error`: the server's message when it was
+ * refused, shown until the next change.
+ */
+export function useAct(reload: () => void) {
+  const [error, setError] = useState<string>();
+  const act = useCallback(
+    async (change: () => Promise<unknown>) => {
+      setError(undefined);
+      try {
+        await change();
+        reload();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [reload],
+  );
+  return [act, error] as const;
+}
+
+/** Unix seconds as the date and time, in the reader's own words; "—" for none. */
+export const dateTime = (s: number | null | undefined) =>
+  s ? new Date(s * 1000).toLocaleString() : "—";
 
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the

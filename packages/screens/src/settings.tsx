@@ -2,20 +2,29 @@ import { Button } from "@repo/ui/components/button";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { forgetPreferences, useAuth } from "./account";
+import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
+import { signInError } from "./sign-in";
+import { Activity, Users } from "./users";
 
 export function SettingsScreen({
   client,
   onBack,
   onSignedOut,
+  onConnect,
+  error,
 }: {
   client: DataClient;
   onBack: () => void;
   /** `logoutUrl`: where to end the provider's session too. */
   onSignedOut: (logoutUrl?: string | null) => void;
+  /** Goes to the provider to connect it to this account. */
+  onConnect: () => void;
+  /** Why connecting the provider failed: the server's `?error=` and `?detail=`. */
+  error?: { code: string; detail?: string };
 }) {
   const [appearance, update] = useAppearance();
   const auth = useAuth(client);
@@ -99,10 +108,7 @@ export function SettingsScreen({
         </fieldset>
       </section>
       {auth && (
-        <section aria-labelledby="account" className="space-y-3">
-          <h2 id="account" className="text-lg font-semibold">
-            Account
-          </h2>
+        <Section id="account" title="Account">
           {auth.disabled ? (
             <p className="text-muted-foreground">
               Sign-in is off: anyone who can reach the server can use it.
@@ -127,11 +133,61 @@ export function SettingsScreen({
               </Button>
             </div>
           )}
-        </section>
+          {auth.oidc &&
+            !auth.disabled &&
+            (auth.user?.oidcLinked ? (
+              <p className="text-sm text-muted-foreground">
+                The sign-in provider is connected to this account.
+              </p>
+            ) : (
+              <Button variant="outline" onClick={onConnect}>
+                Connect {auth.oidc.buttonText}
+              </Button>
+            ))}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {signInError(error.code, error.detail)}
+            </p>
+          )}
+        </Section>
+      )}
+      {auth?.user && !auth.disabled && (
+        <Section id="api-keys" title="API keys">
+          <ApiKeys client={client} />
+        </Section>
+      )}
+      {auth?.user?.role === "admin" && !auth.disabled && (
+        <>
+          <Section id="users" title="Users">
+            <Users client={client} />
+          </Section>
+          <Section id="activity" title="Activity">
+            <Activity client={client} />
+          </Section>
+        </>
       )}
       {version && (
         <p className="text-sm text-muted-foreground">Earmark {version}</p>
       )}
     </main>
+  );
+}
+
+function Section({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="space-y-3">
+      <h2 id={id} className="text-lg font-semibold">
+        {title}
+      </h2>
+      {children}
+    </section>
   );
 }

@@ -38,6 +38,7 @@ async function send(
 }
 
 const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
+const user = (id: string) => `/api/admin/users/${encodeURIComponent(id)}`;
 
 /** The server's API, same origin (in dev, vite proxies `/api` to the server). */
 export const httpClient: DataClient = {
@@ -52,6 +53,26 @@ export const httpClient: DataClient = {
   savePreference: async (key, value) => {
     await send("PUT", `/api/me/preferences/${encodeURIComponent(key)}`, value);
   },
+  apiKeys: () => get("/api/me/keys"),
+  createApiKey: async (name, expiresAt) =>
+    (await send("POST", "/api/me/keys", { name, expiresAt })).json(),
+  revokeApiKey: async (id) => {
+    await send("DELETE", `/api/me/keys/${encodeURIComponent(id)}`, null);
+  },
+  users: () => get("/api/admin/users"),
+  createUser: async (u) => (await send("POST", "/api/admin/users", u)).json(),
+  changeUser: async (id, change) =>
+    (await send("PATCH", user(id), change)).json(),
+  deleteUser: async (id) => {
+    await send("DELETE", user(id), null);
+  },
+  setPassword: async (id, password) => {
+    await send("PUT", `${user(id)}/password`, { password });
+  },
+  unlinkOidc: async (id) => {
+    await send("DELETE", `${user(id)}/oidc`, null);
+  },
+  auditLog: () => get("/api/admin/audit"),
   listBooks: () => get("/api/library"),
   health: () => get("/api/health"),
   getBook: (id) => get(book(id)),
@@ -79,20 +100,21 @@ const audioUrl = (id: string, n: number) => `${book(id)}/audio/${n}`;
 export const createPlayer = (id: string, audioMs: number[]) =>
   webPlayer(audioMs, (n) => audioUrl(id, n));
 
+type Failed = { error?: string; detail?: string };
+
 /** The account pages' search: why the provider's sign-in failed, if it did. */
-export const failedSearch = (s: Record<string, unknown>) => ({
+export const failedSearch = (s: Record<string, unknown>): Failed => ({
   error: typeof s.error === "string" ? s.error : undefined,
   detail: typeof s.detail === "string" ? s.detail : undefined,
 });
 
+/** That failure as the screens take it. */
+export const failure = (search: Failed) =>
+  search.error ? { code: search.error, detail: search.detail } : undefined;
+
 /** The account screens' provider props, from the page's search; `next`: where to end up. */
-export const providerProps = (
-  search: ReturnType<typeof failedSearch>,
-  next = "/",
-) => ({
+export const providerProps = (search: Failed, next = "/") => ({
   onProvider: () =>
     location.assign(`/api/auth/oidc/start?next=${encodeURIComponent(next)}`),
-  error: search.error
-    ? { code: search.error, detail: search.detail }
-    : undefined,
+  error: failure(search),
 });
