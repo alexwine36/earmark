@@ -914,9 +914,10 @@ fn review_actions_become_decisions() {
         by: None,
     };
     assert_eq!(Decision::confirm(&m), [pair(e, a), keep(a, &[dup])]);
-    assert_eq!(Decision::split(&m, a, &[]), [split(e, a)]);
+    // A copy with others of its format leaves them, and the book stays paired.
+    assert_eq!(Decision::split(&m, a, &[]), [split(dup, a), pair(e, dup)]);
     assert_eq!(Decision::split(&m, e, &[]), [split(a, e)]);
-    assert_eq!(Decision::split(&m, dup, &[]), [split(a, dup)]);
+    assert_eq!(Decision::split(&m, dup, &[]), [split(a, dup), pair(e, a)]);
     assert_eq!(Decision::split(&m, "/nope", &[]), []);
     assert_eq!(Decision::choose(&m, dup), Some(keep(dup, &[a])));
     assert_eq!(Decision::choose(&m, e), None, "no other ebook copy");
@@ -989,7 +990,7 @@ fn a_joined_copy_split_off_leaves_alone() {
         .matched
         .clone();
     let split = Decision::split(&m, b, &decisions);
-    Decision::record(&mut decisions, split);
+    record(&mut decisions, split);
     let got: Vec<String> = match_books(&found, &decisions, &HashSet::new())
         .iter()
         .map(summary)
@@ -1001,6 +1002,35 @@ fn a_joined_copy_split_off_leaves_alone() {
             format!("Wonderland | Jane Doe | e:{b} | a:- | "),
         ]
     );
+}
+
+/// `Decision::record` on a flat list: one action.
+fn record(decisions: &mut Vec<Decision>, new: Vec<Decision>) {
+    let mut actions = vec![std::mem::take(decisions)];
+    Decision::record(&mut actions, new);
+    *decisions = actions.concat();
+}
+
+/// The copy in use taken out of a book with another copy of its format: that copy takes
+/// over, still paired.
+#[test]
+fn the_copy_in_use_split_off_leaves_the_book_paired() {
+    let (x1, x2, a) = ("/e/1.epub", "/e/2.epub", "/a/wonder.m4b");
+    let found = scan(
+        &[(x1, 1), (x2, 1), (a, 1)],
+        &[
+            (x1, "Wonder", "R. J. Palacio"),
+            (x2, "Dune", "Frank Herbert"),
+            (a, "Wonder", "R. J. Palacio"),
+        ],
+    );
+    let mut decisions = vec![join(x1, x2), keep(x1, &[x2])];
+    assert_eq!(books_of(&found, &decisions), [vec![x1, x2, a]]);
+    let split = Decision::split(&match_of(&found, &decisions, x1), x1, &decisions);
+    record(&mut decisions, split);
+    let mut got = books_of(&found, &decisions);
+    got.sort();
+    assert_eq!(got, [vec![x1], vec![x2, a]]);
 }
 
 /// Where each copy ends up: per book, its keys in order.
@@ -1040,7 +1070,7 @@ fn a_copy_split_out_of_a_join_chain_leaves_the_rest_joined() {
     let found = four();
     let mut decisions = vec![join(a, b), join(c, d), join(a, c), keep(a, &[b, c, d])];
     let split = Decision::split(&match_of(&found, &decisions, c), c, &decisions);
-    Decision::record(&mut decisions, split);
+    record(&mut decisions, split);
     let mut got = books_of(&found, &decisions);
     got.sort();
     assert_eq!(got, [vec![a, b, d], vec![c]]);
@@ -1056,12 +1086,12 @@ fn joining_overrides_an_older_split() {
         &match_of(&found, &decisions, c),
         &match_of(&found, &decisions, a),
     );
-    Decision::record(&mut decisions, join_ac);
+    record(&mut decisions, join_ac);
     let join_b = Decision::join(
         &match_of(&found, &decisions, c),
         &match_of(&found, &decisions, b),
     );
-    Decision::record(&mut decisions, join_b);
+    record(&mut decisions, join_b);
     assert_eq!(books_of(&found, &decisions), [vec![c, a, b]]);
 }
 
@@ -1100,7 +1130,7 @@ fn joining_into_a_paired_book_keeps_its_pairing() {
         &match_of(&found, &decisions, x),
         &match_of(&found, &decisions, e),
     );
-    Decision::record(&mut decisions, joined);
+    record(&mut decisions, joined);
     assert_eq!(books_of(&found, &decisions), [vec![x, e, a]]);
 }
 

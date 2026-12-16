@@ -113,8 +113,9 @@ pub struct Review {
     pub with_seen: Vec<String>,
 }
 
-/// Something the user decided about the library; the matcher never overrides it. Listed by
-/// `GET /api/library/decisions`, and undone by `POST /api/library/decisions/undo`.
+/// Something the user decided about the library; the matcher never overrides it. One action
+/// (a join, "Not this book"…) makes several: `GET /api/library/decisions` lists them per
+/// action, and `POST /api/library/decisions/undo` undoes an action's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Decision {
@@ -176,44 +177,60 @@ impl Decision {
         out
     }
 
-    /// Takes copy `key` out of the book: from its other format if it's in use, else (an
-    /// unused copy) from every other copy of its format, so no join holds it in. A join
-    /// that tied `key` to another copy (`decided`, the user's decisions) also tied that copy
-    /// into the book, so it's joined again, to the copy in use. Empty if there's nothing to
-    /// split `key` from.
+    /// Takes copy `key` out of the book. With other copies of its format it's split from
+    /// each of them, so no join holds it in, and the book keeps one of them (another copy
+    /// in use, if `key` was) paired with its other format. A join that tied `key` to another
+    /// copy (`decided`, the user's decisions) also tied that copy into the book, so it's
+    /// joined again, to the copy that stays. Without other copies of its format, `key` is
+    /// split from the other format. Empty if there's nothing to split `key` from.
     #[must_use]
     pub fn split(m: &Match, key: &str, decided: &[Self]) -> Vec<Self> {
         let Some(s) = m.sources.iter().find(|s| s.key == key) else {
             return Vec::new();
         };
-        let from = if s.in_use {
-            in_use(m, other(s.format))
-                .map(|x| x.key.clone())
-                .into_iter()
-                .collect()
+        let siblings = others(m, s.format, key);
+        let Some(stays) = (if s.in_use {
+            siblings.first().cloned()
         } else {
-            others(m, s.format, key)
+            in_use(m, s.format).map(|x| x.key.clone())
+        }) else {
+            return in_use(m, other(s.format))
+                .map(|x| Self::Split {
+                    a: x.key.clone(),
+                    b: key.into(),
+                })
+                .into_iter()
+                .collect();
         };
-        let splits: Vec<Self> = from
+        let splits: Vec<Self> = siblings
             .into_iter()
             .map(|a| Self::Split { a, b: key.into() })
             .collect();
-        let stays = in_use(m, s.format).filter(|x| x.key != key);
-        let rejoins: Vec<Self> = decided
+        let rejoins = decided
             .iter()
             .filter(|d| splits.iter().any(|n| n.replaces(d)))
-            .filter_map(|d| match (d, stays) {
-                (Self::Join { a, b }, Some(stays)) => {
+            .filter_map(|d| match d {
+                Self::Join { a, b } => {
                     let held = if a == key { b } else { a };
-                    (*held != stays.key).then(|| Self::Join {
-                        a: stays.key.clone(),
+                    (*held != stays).then(|| Self::Join {
+                        a: stays.clone(),
                         b: held.clone(),
                     })
                 }
                 _ => None,
             })
-            .collect();
-        splits.into_iter().chain(rejoins).collect()
+            .collect::<Vec<_>>();
+        let pair = in_use(m, other(s.format)).map(|o| match s.format {
+            Format::Ebook => Self::Pair {
+                ebook: stays.clone(),
+                audiobook: o.key.clone(),
+            },
+            Format::Audiobook => Self::Pair {
+                ebook: o.key.clone(),
+                audiobook: stays.clone(),
+            },
+        });
+        splits.into_iter().chain(rejoins).chain(pair).collect()
     }
 
     /// Uses copy `key` over the book's other copies of its format.
@@ -282,10 +299,14 @@ impl Decision {
         out
     }
 
-    /// Adds `new` to the user's decisions (oldest first), dropping the older ones it replaces.
-    pub fn record(decisions: &mut Vec<Self>, new: Vec<Self>) {
-        decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
-        decisions.extend(new);
+    /// Adds `new`, one action's decisions, to the user's actions (oldest first), dropping
+    /// the older decisions it replaces, and any action left with none.
+    pub fn record(actions: &mut Vec<Vec<Self>>, new: Vec<Self>) {
+        for a in actions.iter_mut() {
+            a.retain(|old| !new.iter().any(|n| n.replaces(old)));
+        }
+        actions.retain(|a| !a.is_empty());
+        actions.push(new);
     }
 }
 

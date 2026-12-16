@@ -262,9 +262,13 @@ pub fn scan(state: &Shared, roots: &[PathBuf]) -> Result<(usize, Vec<String>)> {
     let books = {
         let mut guard = state.items();
         // Under the lock, like a review's read-change-write of decisions.
-        let mut decisions = db::decisions(&state.db())?;
-        if library::fold_decisions(&mut decisions, &items) {
-            db::save_decisions(&mut state.db(), &decisions)?;
+        let mut actions = db::decisions(&state.db())?;
+        let folded = actions
+            .iter_mut()
+            .fold(false, |f, a| library::fold_decisions(a, &items) | f);
+        if folded {
+            actions.retain(|a| !a.is_empty());
+            db::save_decisions(&mut state.db(), &actions)?;
         }
         *guard = Some(items);
         rematch(state, guard.as_deref())?
@@ -286,7 +290,7 @@ fn rematch(state: &Shared, items: Option<&[Item]>) -> Result<usize> {
     };
     let (decisions, in_use) = {
         let db = state.db();
-        (db::decisions(&db)?, db::files_in_use(&db)?)
+        (db::decisions(&db)?.concat(), db::files_in_use(&db)?)
     };
     let books = library::match_books(items, &decisions, &in_use);
     let ids = db::replace_library(&mut state.db(), &books)?;
@@ -378,8 +382,8 @@ async fn review(
                 "the book changed since it was shown; load it again",
             ));
         }
-        let mut decisions = db::decisions(&s.db()).map_err(internal)?;
-        let new = decide(&s, &m, &r, &decisions)?;
+        let mut actions = db::decisions(&s.db()).map_err(internal)?;
+        let new = decide(&s, &m, &r, &actions.concat())?;
         // The copy that stays with this book: what's kept, else the copy in use (for a
         // pairing, this book's only one).
         let stays = match new.first() {
@@ -388,8 +392,8 @@ async fn review(
             _ => m.sources.iter().find(|x| x.in_use).map(|x| &x.key),
         }
         .cloned();
-        Decision::record(&mut decisions, new);
-        save(&s, items.as_deref(), &decisions)?;
+        Decision::record(&mut actions, new);
+        save(&s, items.as_deref(), &actions)?;
         // Under the lock, so no scan rematches in between.
         let now = match stays {
             Some(k) => db::book_with_key(&s.db(), &k).map_err(internal)?,
@@ -401,9 +405,10 @@ async fn review(
     .map_err(internal)?
 }
 
-/// Stores the decisions and matches the library again; the caller holds the `items` lock.
-fn save(s: &Shared, items: Option<&[Item]>, decisions: &[Decision]) -> Result<(), ApiError> {
-    db::save_decisions(&mut s.db(), decisions).map_err(internal)?;
+/// Stores the actions' decisions and matches the library again; the caller holds the
+/// `items` lock.
+fn save(s: &Shared, items: Option<&[Item]>, actions: &[Vec<Decision>]) -> Result<(), ApiError> {
+    db::save_decisions(&mut s.db(), actions).map_err(internal)?;
     rematch(s, items).map_err(internal)?;
     // A pairing or split can change where a book's cover comes from. In the background:
     // the scan may be rendering the whole library.
@@ -411,31 +416,32 @@ fn save(s: &Shared, items: Option<&[Item]>, decisions: &[Decision]) -> Result<()
     Ok(())
 }
 
-/// The user's decisions, newest first.
+/// The user's decisions per action, newest action first.
 pub async fn decisions(
     _: crate::auth::Admin,
     State(s): State<Shared>,
-) -> Result<Json<Vec<Decision>>, ApiError> {
+) -> Result<Json<Vec<Vec<Decision>>>, ApiError> {
     let mut d = db::decisions(&s.db()).map_err(internal)?;
     d.reverse();
     Ok(Json(d))
 }
 
-/// Forgets a decision: the matcher decides about those copies again.
+/// Undoes an action, given as its decisions are listed: the matcher decides about those
+/// copies again.
 pub async fn undo(
     _: crate::auth::Admin,
     State(s): State<Shared>,
-    Json(d): Json<Decision>,
+    Json(action): Json<Vec<Decision>>,
 ) -> Result<StatusCode, ApiError> {
     tokio::task::spawn_blocking(move || {
         let items = s.items();
-        let mut decisions = db::decisions(&s.db()).map_err(internal)?;
-        let n = decisions
+        let mut actions = db::decisions(&s.db()).map_err(internal)?;
+        let n = actions
             .iter()
-            .position(|x| *x == d)
+            .position(|x| *x == action)
             .ok_or_else(not_found)?;
-        decisions.remove(n);
-        save(&s, items.as_deref(), &decisions)?;
+        actions.remove(n);
+        save(&s, items.as_deref(), &actions)?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await

@@ -152,8 +152,9 @@ export type CreatedApiKey = {
 };
 
 /**
- *  Something the user decided about the library; the matcher never overrides it. Listed by
- *  `GET /api/library/decisions`, and undone by `POST /api/library/decisions/undo`.
+ *  Something the user decided about the library; the matcher never overrides it. One action
+ *  (a join, "Not this book"…) makes several: `GET /api/library/decisions` lists them per
+ *  action, and `POST /api/library/decisions/undo` undoes an action's.
  */
 export type Decision = 
 /**  This ebook and this audiobook are one book. */

@@ -48,18 +48,21 @@ export const Admin: Story = {
       withSeen: [],
     });
 
-    // Your decisions, newest first, each with Undo.
+    // Your decisions, one row per action, newest first: a join and its choice of copy
+    // are one row with one Undo, which undoes both.
     const decisions = within(
       canvas.getByRole("region", { name: "Your decisions" }),
     );
     await expect(decisions.getByText("Kept apart")).toBeInTheDocument();
     await expect(
-      decisions.getByText("over ebooks/Jane Austen/Emma (1).epub"),
-    ).toBeInTheDocument();
+      decisions.getAllByRole("button", { name: /^Undo/ }),
+    ).toHaveLength(mockDecisions.length);
     await userEvent.click(
-      decisions.getByRole("button", { name: /^Undo: Kept apart/ }),
+      decisions.getByRole("button", { name: /^Undo: Joined/ }),
     );
-    await expect(decisions.queryByText("Kept apart")).toBeNull();
+    await expect(
+      decisions.queryByText("ebooks/Jane Austen/Emma (1).epub"),
+    ).toBeNull();
     await expect(
       decisions.getAllByRole("button", { name: /^Undo/ }),
     ).toHaveLength(mockDecisions.length - 1);
@@ -78,7 +81,7 @@ export const SyncAgain: Story = {
       canvas.getByText(/keeps its current sync until the new run finishes/),
     ).toBeInTheDocument();
     await expect(args.client.process).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole("button", { name: "Start over" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Sync again" }));
     await expect(args.client.process).toHaveBeenCalledWith("willows");
   },
 };

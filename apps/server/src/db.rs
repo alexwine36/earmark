@@ -324,6 +324,10 @@ const MIGRATIONS: &[&str] = &[
     // start over for other reasons drops these too.
     "ALTER TABLE books ADD COLUMN kept_map TEXT;
      ALTER TABLE books ADD COLUMN kept_sync INTEGER;",
+    // v20: decisions come in actions: one join or "Not this book" makes several, listed
+    // and undone together. `action` is the action's number; each older decision was its own.
+    "ALTER TABLE decisions ADD COLUMN action INTEGER;
+     UPDATE decisions SET action = id;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -878,22 +882,32 @@ pub fn links(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
         .collect()
 }
 
-/// The user's review decisions, oldest first.
-pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Decision>> {
-    conn.prepare("SELECT decision FROM decisions ORDER BY id")?
-        .query_map([], |r| json(r, 0))?
-        .collect()
+/// The user's review decisions per action, oldest first.
+pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Vec<Decision>>> {
+    let mut actions: Vec<(i64, Vec<Decision>)> = Vec::new();
+    let mut q = conn.prepare("SELECT action, decision FROM decisions ORDER BY id")?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        let (action, d) = (r.get(0)?, json(r, 1)?);
+        match actions.last_mut() {
+            Some((a, ds)) if *a == action => ds.push(d),
+            _ => actions.push((action, vec![d])),
+        }
+    }
+    Ok(actions.into_iter().map(|(_, ds)| ds).collect())
 }
 
-/// Replaces the stored decisions with `decisions`, oldest first.
-pub fn save_decisions(conn: &mut Connection, decisions: &[Decision]) -> rusqlite::Result<()> {
+/// Replaces the stored decisions with `actions`' (each action's decisions), oldest first.
+pub fn save_decisions(conn: &mut Connection, actions: &[Vec<Decision>]) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM decisions", [])?;
-    for d in decisions {
-        tx.execute(
-            "INSERT INTO decisions (decision) VALUES (?1)",
-            [to_json(d)?],
-        )?;
+    for (n, ds) in actions.iter().enumerate() {
+        for d in ds {
+            tx.execute(
+                "INSERT INTO decisions (action, decision) VALUES (?1, ?2)",
+                params![n, to_json(d)?],
+            )?;
+        }
     }
     tx.commit()
 }
@@ -2645,10 +2659,12 @@ mod tests {
                 over: vec!["/d".into()],
             },
         ];
-        save_decisions(&mut conn, &ds).unwrap();
-        assert_eq!(decisions(&conn).unwrap(), ds);
-        save_decisions(&mut conn, &ds[1..]).unwrap();
-        assert_eq!(decisions(&conn).unwrap(), ds[1..]);
+        // Two actions, the first of two decisions.
+        let actions = [ds.to_vec(), ds[..1].to_vec()];
+        save_decisions(&mut conn, &actions).unwrap();
+        assert_eq!(decisions(&conn).unwrap(), actions);
+        save_decisions(&mut conn, &actions[1..]).unwrap();
+        assert_eq!(decisions(&conn).unwrap(), actions[1..]);
     }
 
     /// A planned book with three chunks; its first job leased and failed to start twice, and

@@ -109,10 +109,13 @@ export interface DataClient {
    * differ. Rejects with the server's 409 when the book changed since it was shown.
    */
   review(id: string, action: ReviewAction, review: Review): Promise<string>;
-  /** Admins only: the user's decisions about the library, newest first. */
-  decisions(): Promise<Decision[]>;
-  /** Forgets a decision; the library scan decides about those copies again. */
-  undo(decision: Decision): Promise<void>;
+  /**
+   * Admins only: the user's actions on the library (a join, "Not this book"…), newest
+   * first, each as the decisions it made.
+   */
+  decisions(): Promise<Decision[][]>;
+  /** Undoes an action, as listed; the library scan decides about those copies again. */
+  undo(action: Decision[]): Promise<void>;
   /** Processes the book again from scratch, keeping its sync until the new run is ready. */
   process(id: string): Promise<void>;
   assetUrl(id: string, href: string): string;

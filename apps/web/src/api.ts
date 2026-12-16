@@ -99,8 +99,8 @@ export const httpClient: DataClient = {
   review: async (id, action, review) =>
     (await send("POST", `${book(id)}/${action}`, review)).json(),
   decisions: () => get("/api/library/decisions"),
-  undo: async (decision) => {
-    await send("POST", "/api/library/decisions/undo", decision);
+  undo: async (action) => {
+    await send("POST", "/api/library/decisions/undo", action);
   },
   process: async (id) => {
     await send("POST", `${book(id)}/process`, null);

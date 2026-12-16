@@ -1127,7 +1127,7 @@ mod tests {
             ebook: s(&ebook),
             audiobook: s(&used),
         };
-        db::save_decisions(&mut state.db(), &[paired]).unwrap();
+        db::save_decisions(&mut state.db(), &[vec![paired]]).unwrap();
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
         let id = db::library(&state.db(), db::FIRST_ADMIN).unwrap()[0]
@@ -1296,27 +1296,32 @@ mod tests {
             .unwrap();
         assert_eq!(place.block_id, "p2");
 
-        // Both decisions are listed, newest first.
+        // Both actions are listed, newest first, each with its decisions.
         let listed = call(&app, "GET", "/api/library/decisions", None, None).await;
         let join = serde_json::json!({ "kind": "join", "a": s(&what_if), "b": s(&what_if_2) });
         let keep =
             serde_json::json!({ "kind": "keep", "keep": s(&what_if), "over": [s(&what_if_2)] });
         let split =
             serde_json::json!({ "kind": "split", "a": s(&franklin_a), "b": s(&franklin_e) });
-        assert_eq!(listed.body, serde_json::json!([keep, join, split]));
+        let (joining, splitting) = (serde_json::json!([join, keep]), serde_json::json!([split]));
+        assert_eq!(listed.body, serde_json::json!([joining, splitting]));
 
-        // Undone, the matcher decides again: What If 2 is its own book, Franklin a pair.
-        // What If keeps its id and every bookmark; nothing is doubled.
-        for d in [&keep, &join, &split] {
-            let undone = call(
+        // Undone, the matcher decides again: one Undo puts What If 2 back on its own, then
+        // Franklin is a pair again. What If keeps its id and every bookmark; nothing is
+        // doubled.
+        let undo = |action: &serde_json::Value| {
+            call(
                 &app,
                 "POST",
                 "/api/library/decisions/undo",
                 None,
-                Some(d.clone()),
-            );
-            assert_eq!(undone.await.status, StatusCode::NO_CONTENT);
-        }
+                Some(action.clone()),
+            )
+        };
+        assert_eq!(undo(&joining).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(rescan(), 4, "What If 2 on its own");
+        assert_ne!(id(&what_if_2), one);
+        assert_eq!(undo(&splitting).await.status, StatusCode::NO_CONTENT);
         assert_eq!(rescan(), 3);
         assert_eq!(id(&what_if), one);
         assert_eq!(marks(one), ["p1", "p2"]);
@@ -1329,14 +1334,7 @@ mod tests {
             serde_json::json!([])
         );
         // Undoing what isn't there is a 404.
-        let again = call(
-            &app,
-            "POST",
-            "/api/library/decisions/undo",
-            None,
-            Some(join),
-        );
-        assert_eq!(again.await.status, StatusCode::NOT_FOUND);
+        assert_eq!(undo(&joining).await.status, StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(&root).ok();
     }
 

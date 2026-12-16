@@ -38,7 +38,6 @@ export function Copies({
   onAct: (action: ReviewAction, extra: ReviewExtra) => void;
 }) {
   const { sources } = book.match;
-  const inUse = sources.filter((s) => s.inUse);
   const paths = shortPaths(sources.map((s) => s.key));
   return (
     <ul className="space-y-2">
@@ -62,7 +61,9 @@ export function Copies({
                   <div className="text-xs text-muted-foreground">Not used</div>
                 )}
               </div>
-              {(!s.inUse || inUse.length > 1) && (
+              {/* Any copy but a book's only one: with others of its format it leaves them,
+                  else it leaves the other format. */}
+              {sources.length > 1 && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -140,7 +141,7 @@ export function PickBook({
   );
 }
 
-/** What a decision did, in words. */
+/** What an action did, in words, by its first decision. */
 const DECIDED: Record<Decision["kind"], string> = {
   pair: "Paired",
   split: "Kept apart",
@@ -167,7 +168,7 @@ export function LibraryMatches({
   review?: boolean;
 }) {
   const [books, setBooks] = useState<LibraryBook[]>();
-  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [decisions, setDecisions] = useState<Decision[][]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string>();
@@ -224,7 +225,7 @@ export function LibraryMatches({
       <p className="text-muted-foreground">Loading…</p>
     );
   // Every decision's paths from the folder they all share.
-  const keys = decisions.flatMap(keysOf);
+  const keys = decisions.flat().flatMap(keysOf);
   const short = new Map(shortPaths(keys).map((p, n) => [keys[n], p]));
 
   return (
@@ -332,11 +333,12 @@ export function LibraryMatches({
                               run(() => client.process(b.id));
                             }}
                           >
-                            Start over
+                            Sync again
                           </Button>
                           <Button
                             size="sm"
                             variant="outline"
+                            disabled={busy}
                             onClick={() => setResync(undefined)}
                           >
                             Cancel
@@ -367,21 +369,24 @@ export function LibraryMatches({
           </p>
         ) : (
           <ul className="divide-y rounded-lg border">
-            {decisions.map((d) => {
-              const paths = keysOf(d).map((k) => short.get(k) ?? k);
+            {decisions.map((action) => {
+              // One row per action: what it did, and every copy it was about.
+              const what = DECIDED[(action[0] as Decision).kind];
+              const paths = [...new Set(action.flatMap(keysOf))].map(
+                (k) => short.get(k) ?? k,
+              );
               return (
                 <li
-                  key={JSON.stringify(d)}
+                  key={JSON.stringify(action)}
                   className="flex items-start gap-3 px-4 py-3"
                 >
                   <div className="min-w-0 flex-1 text-sm">
-                    <div className="font-medium">{DECIDED[d.kind]}</div>
-                    {paths.map((p, n) => (
+                    <div className="font-medium">{what}</div>
+                    {paths.map((p) => (
                       <div
                         key={p}
                         className="break-all text-xs text-muted-foreground"
                       >
-                        {d.kind === "keep" && n > 0 && "over "}
                         {p}
                       </div>
                     ))}
@@ -390,8 +395,8 @@ export function LibraryMatches({
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    aria-label={`Undo: ${DECIDED[d.kind]} ${paths.join(", ")}`}
-                    onClick={() => run(() => client.undo(d))}
+                    aria-label={`Undo: ${what} ${paths.join(", ")}`}
+                    onClick={() => run(() => client.undo(action))}
                   >
                     Undo
                   </Button>
