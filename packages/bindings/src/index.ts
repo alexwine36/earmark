@@ -400,6 +400,20 @@ export type ScanStatus = {
 	unreadable: string[],
 };
 
+/**
+ *  A place in the book's text that matches a search, as `/api/books/{id}/search` gives it:
+ *  the matching words with some of the text around them.
+ */
+export type SearchHit = {
+	/**  The `ContentBlock` it's in. */
+	blockId: string,
+	/**  The text just before the match, from a word start; "…" first when cut. */
+	before: string,
+	hit: string,
+	/**  The text just after the match, to a word end; "…" last when cut. */
+	after: string,
+};
+
 /**  `POST /api/auth/setup`: the code from the server's log, and the first admin. */
 export type Setup = {
 	code: string,

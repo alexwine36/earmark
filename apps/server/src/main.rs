@@ -187,6 +187,7 @@ fn router(state: Shared) -> Router {
         .route("/api/books/{id}/choose", post(scan::choose))
         .route("/api/books/{id}/pair", post(scan::pair))
         .route("/api/books/{id}/content", get(reader::content))
+        .route("/api/books/{id}/search", get(reader::search))
         .route("/api/books/{id}/assets/{*href}", get(reader::asset))
         .route("/api/books/{id}/audio/{n}", get(reader::audio))
         .route("/api/books/{id}/cover/{size}", get(covers::cover))
@@ -817,6 +818,19 @@ mod tests {
                     }
                 )
             ]
+        );
+        let (status, _, body, _) = call(get("/api/books/1/search?q=FIRST%20word")).await;
+        assert_eq!(status, StatusCode::OK);
+        let hits: Vec<types::SearchHit> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            (hits[0].block_id.as_str(), hits[0].hit.as_str()),
+            (blocks[1].id.as_str(), "First word")
+        );
+        let long = format!("/api/books/1/search?q={}", "a".repeat(201));
+        assert_eq!(call(get(&long)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            call(get("/api/books/9/search?q=first")).await.0,
+            StatusCode::NOT_FOUND
         );
         let (status, mime, body, _) = call(get("/api/books/1/assets/OEBPS/img/a.png")).await;
         assert_eq!((status, &body[..]), (StatusCode::OK, &b"PNGDATA"[..]));

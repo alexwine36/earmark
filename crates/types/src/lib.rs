@@ -266,6 +266,20 @@ pub struct ContentBlock {
     pub link: Option<String>,
 }
 
+/// A place in the book's text that matches a search, as `/api/books/{id}/search` gives it:
+/// the matching words with some of the text around them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    /// The `ContentBlock` it's in.
+    pub block_id: String,
+    /// The text just before the match, from a word start; "…" first when cut.
+    pub before: String,
+    pub hit: String,
+    /// The text just after the match, to a word end; "…" last when cut.
+    pub after: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum BlockKind {
@@ -578,6 +592,7 @@ mod tests {
             .register::<BookDetail>()
             .register::<BlockMap>()
             .register::<ContentBlock>()
+            .register::<SearchHit>()
             .register::<Position>()
             .register::<Bookmark>()
             .register::<NewBookmark>()

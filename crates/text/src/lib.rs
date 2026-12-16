@@ -5,9 +5,9 @@ use anyhow::{Context, Result, ensure};
 use scraper::{Html, Node};
 use serde::Serialize;
 use std::fmt;
-use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 use std::io::{Read, Seek};
 use std::path::Path;
+use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
 /// Stable address of a block: spine index, element path, and its char range within the
 /// spine item's text (all text nodes in document order). Independent of rendering.

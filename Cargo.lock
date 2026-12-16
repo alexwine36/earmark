@@ -3744,6 +3744,7 @@ dependencies = [
  "crc32fast",
  "dotenvy",
  "engine",
+ "index",
  "ipnet",
  "libc",
  "library",

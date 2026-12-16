@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::SystemTime,
 };
 
@@ -13,14 +13,17 @@ use anyhow::Context;
 use axum::{
     Extension, Json,
     body::Bytes,
-    extract::{Path as UrlPath, Request, State},
+    extract::{Path as UrlPath, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use pipeline::AudioFile;
+use serde::Deserialize;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
-use types::{AudioChapter, BlockKind, BlockMap, Bookmark, BookmarkNote, NewBookmark, Position};
+use types::{
+    AudioChapter, BlockKind, BlockMap, Bookmark, BookmarkNote, NewBookmark, Position, SearchHit,
+};
 
 use crate::{ApiError, Shared, db, hash_hex, internal, not_found, now, tagged};
 
@@ -39,6 +42,10 @@ pub struct Content {
     /// Every image block's href: the only files `asset` serves.
     images: HashSet<String>,
     archive: Mutex<text::Archive>,
+    /// The parsed text, for search.
+    book: text::Book,
+    /// Built on the first search that finds nothing exact (≈15 ms for a long book).
+    fuzzy: OnceLock<index::Index>,
 }
 
 impl Content {
@@ -75,6 +82,8 @@ impl Content {
             images,
             epub,
             modified,
+            book,
+            fuzzy: OnceLock::new(),
         })
     }
 }
@@ -186,6 +195,124 @@ pub async fn asset(
         mime.as_ref(),
         (csp, bytes),
     )
+}
+
+/// Hits past this many aren't sent: a longer search narrows them down.
+const MAX_HITS: usize = 100;
+/// Chars of text kept before a match; twice as many after it.
+const CONTEXT: usize = 40;
+/// The least share of a search's trigrams a close (not exact) match needs.
+const CLOSE: f32 = 0.5;
+
+#[derive(Deserialize)]
+pub struct Search {
+    q: String,
+}
+
+/// Where the words `q` are in the book's text.
+pub async fn search(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<db::BookId>,
+    Query(Search { q }): Query<Search>,
+) -> Result<Json<Vec<SearchHit>>, ApiError> {
+    if q.len() > 200 {
+        return Err((StatusCode::BAD_REQUEST, "the search is too long".into()));
+    }
+    let c = content_of(&s, id).await?;
+    let hits = tokio::task::spawn_blocking(move || c.search(&q))
+        .await
+        .map_err(internal)?;
+    Ok(Json(hits))
+}
+
+impl Content {
+    /// Exact matches, case and accents aside, in reading order. With none, a typo is likely:
+    /// the index's close matches (the transcript matcher's, which tolerates them), best first.
+    fn search(&self, q: &str) -> Vec<SearchHit> {
+        let q = text::normalize(q).0;
+        if q.is_empty() {
+            return Vec::new();
+        }
+        let len = q.chars().count();
+        let exact: Vec<SearchHit> = self
+            .book
+            .blocks
+            .iter()
+            .flat_map(|b| {
+                b.norm.match_indices(&q).map(move |(at, _)| {
+                    let s = b.norm[..at].chars().count();
+                    hit(b, s, s + len)
+                })
+            })
+            .take(MAX_HITS)
+            .collect();
+        if !exact.is_empty() {
+            return exact;
+        }
+        let index = self
+            .fuzzy
+            .get_or_init(|| index::Index::from_book(&self.book));
+        let starts = index.block_starts();
+        index
+            .search(&q, MAX_HITS)
+            .into_iter()
+            .filter(|h| h.score >= CLOSE)
+            .filter_map(|h| {
+                let b = &self.book.blocks[h.block];
+                let norm: Vec<char> = b.norm.chars().collect();
+                // The match's place is approximate: widen it to whole words.
+                let mut s = ((h.offset - starts[h.block]) as usize).min(norm.len().checked_sub(1)?);
+                let mut e = (s + len).min(norm.len());
+                while s > 0 && norm[s - 1] != ' ' {
+                    s -= 1;
+                }
+                while e < norm.len() && norm[e] != ' ' {
+                    e += 1;
+                }
+                Some(hit(b, s, e))
+            })
+            .collect()
+    }
+}
+
+/// Normalized chars `s..e` of block `b` as a hit, in the block's display text.
+fn hit(b: &text::Block, s: usize, e: usize) -> SearchHit {
+    let map = &b.norm_map;
+    let start = map[s] as usize;
+    // Up to the next char the normalized text kept, less what follows the last word: a
+    // number's words all map to its first digit, and the punctuation after it to nothing.
+    let end = map[e..]
+        .iter()
+        .find(|&&m| m > map[e - 1])
+        .map_or(b.text.len(), |&m| m as usize);
+    let hit = b.text[start..end].trim_end_matches(|c: char| !c.is_alphanumeric());
+    let (before, after) = (&b.text[..start], &b.text[start + hit.len()..]);
+    let before = match before.char_indices().rev().nth(CONTEXT) {
+        // From the next word start.
+        Some((cut, _)) => {
+            let rest = &before[cut..];
+            let word = rest.find(char::is_whitespace).map_or(rest, |w| &rest[w..]);
+            format!("…{}", word.trim_start())
+        }
+        None => before.into(),
+    };
+    let after = match after.char_indices().nth(2 * CONTEXT) {
+        // To the last word end.
+        Some((cut, _)) => {
+            let rest = &after[..cut];
+            format!(
+                "{}…",
+                rest.rfind(char::is_whitespace).map_or(rest, |w| &rest[..w])
+            )
+        }
+        None => after.into(),
+    };
+    SearchHit {
+        block_id: b.id.to_string(),
+        before,
+        hit: hit.into(),
+        after,
+    }
 }
 
 /// The book's audio files with durations, probed on first need (before processing has
@@ -432,6 +559,60 @@ mod tests {
         assert_eq!(c.etag, a.etag, "the same text, so the same tag");
         assert_ne!(c.asset_etag(img), a.asset_etag(img));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn content_of_words(name: &str, words: &str) -> Content {
+        let dir = std::env::temp_dir().join(format!("earmark-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.epub");
+        crate::tests::tiny_epub(&path, words, b"PNG");
+        let c = Content::read(path.to_str().unwrap().into(), None).unwrap();
+        std::fs::remove_dir_all(dir).ok();
+        c
+    }
+
+    #[test]
+    fn search_folds_case_and_accents_and_shows_the_words_around() {
+        let c = content_of_words(
+            "search",
+            "It was a bright cold day in April, and the clocks were striking 13. In the Café \
+             they served crème brûlée to whoever came in out of the cold, which was nobody.",
+        );
+        let shown = |q: &str| -> Vec<(String, String, String)> {
+            c.search(q)
+                .into_iter()
+                .map(|h| (h.before, h.hit, h.after))
+                .collect()
+        };
+        let s = |v: &str| v.to_owned();
+        assert_eq!(
+            shown("CREME brulee"),
+            [(
+                s("…striking 13. In the Café they served "),
+                s("crème brûlée"),
+                s(" to whoever came in out of the cold, which was nobody.")
+            )]
+        );
+        // A number is found as written or as words; each match in reading order.
+        assert_eq!(
+            shown("thirteen"),
+            [(
+                s("…in April, and the clocks were striking "),
+                s("13"),
+                s(". In the Café they served crème brûlée to whoever came in out of the cold,…")
+            )]
+        );
+        assert_eq!(c.search("cold").len(), 2);
+        assert_eq!(shown("zebra crossing"), []);
+        assert_eq!(shown("?!"), []);
+        // Nothing exact: a typo finds the closest words, whole.
+        assert_eq!(shown("brigth")[0].1, "bright");
+    }
+
+    #[test]
+    fn search_stops_at_the_cap() {
+        let c = content_of_words("cap", &"word ".repeat(MAX_HITS + 10));
+        assert_eq!(c.search("word").len(), MAX_HITS);
     }
 
     #[test]

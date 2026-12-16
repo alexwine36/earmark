@@ -27,6 +27,7 @@ engine = { workspace = true, features = ["whisper-cpp"] }
 pipeline.workspace = true
 resolver.workspace = true
 text.workspace = true
+index.workspace = true
 rusqlite = { version = "0.40", features = ["bundled", "fallible_uint"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
