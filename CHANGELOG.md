@@ -4,6 +4,45 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.5.0](https://github.com/alexwine36/earmark/releases/tag/v0.5.0) (2026-12-16)
+
+### Features
+
+#### Bookmarks work in reading and listening.
+
+The bookmark button in the reader's controls and the player marks the place you're at, and a second tap removes it. In the player, a bookmark keeps the playhead too. The book page lists your bookmarks in book order, with the chapter, the paragraph and an optional note. Tapping one opens the book there: Read at the paragraph, Listen at the moment it was set. Pairing an ebook with an audiobook keeps the bookmarks from both.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #66](https://github.com/alexwine36/earmark/pull/66) · _Closed issues:_ [#55](https://github.com/alexwine36/earmark/issues/55) · _Related issues:_ [#54](https://github.com/alexwine36/earmark/issues/54)
+
+#### Settings is now a short list: Appearance, Account (sign out, the sign-in provider and your API keys) and, for admins, Server (Users and Activity).
+
+Each opens its own page at its own address, so it can be linked and Back works; old links to a section of Settings open its page. Connecting a sign-in provider comes back to Settings › Account.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #67](https://github.com/alexwine36/earmark/pull/67) · _Closed issues:_ [#65](https://github.com/alexwine36/earmark/issues/65)
+
+#### The library has a search box: type any words from a book's title or author to narrow the list, together with the filter and the sort.
+
+A new **Added** sort puts the books the server found last first. Books already in the library count as added at the upgrade.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #76](https://github.com/alexwine36/earmark/pull/76) · _Closed issues:_ [#70](https://github.com/alexwine36/earmark/issues/70), [#73](https://github.com/alexwine36/earmark/issues/73) · _Related issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74)
+
+#### Search in the book: the magnifier in the reader's controls finds a word or a phrase, case and accents aside, and lists each match with the words around it and its chapter; with no exact match, close spellings show instead.
+
+Tapping one opens the reader there and highlights the paragraph.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #81](https://github.com/alexwine36/earmark/pull/81) · _Closed issues:_ [#54](https://github.com/alexwine36/earmark/issues/54)
+
+#### The book page shows sync as a share of the book: "About 45% synced (5 h 10 min of 11 h 30 min)", or the percentage alone without audio, instead of "Synced through chapter N of M", which read 0 whenever the first chapter wasn't synced.
+
+The sync bar now draws each narrated chapter as long as its text, so a one-page note no longer weighs as much as a long chapter, and it agrees with the line. Notes and sources are left out of both. Times of an hour or more read in hours: "about 1 h 15 min left in the chapter".
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #79](https://github.com/alexwine36/earmark/pull/79) · _Closed issues:_ [#78](https://github.com/alexwine36/earmark/issues/78)
+
+### Fixes
+
+- **A sequel is no longer taken for its first book: titles whose numbers differ ("What If?".** and "What If? 2") are different books, while the same number written either way ("Rocky II", "Rocky 2") still matches. An ebook author listed as "Randall Munroe;" now reads "Randall Munroe". A contents page under another heading (What If?'s "Questions") is front matter now, so the book page no longer reads "Synced through chapter 0".
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #77](https://github.com/alexwine36/earmark/pull/77) · _Closed issues:_ [#64](https://github.com/alexwine36/earmark/issues/64) · _Related issues:_ [#28](https://github.com/alexwine36/earmark/issues/28), [#44](https://github.com/alexwine36/earmark/issues/44)
+
 ## [0.4.0](https://github.com/alexwine36/earmark/releases/tag/v0.4.0) (2026-12-16)
 
 ### Features
