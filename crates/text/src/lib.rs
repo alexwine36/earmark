@@ -166,7 +166,12 @@ fn metadata_of(doc: &roxmltree::Document) -> Metadata {
     });
     Metadata {
         title: all("title").into_iter().next(),
-        authors: all("creator"),
+        // A trailing separator, as in "Randall Munroe;", isn't part of the name.
+        authors: all("creator")
+            .into_iter()
+            .map(|a| a.trim_end_matches([',', ';', ' ']).to_owned())
+            .filter(|a| !a.is_empty())
+            .collect(),
         identifiers: all("identifier"),
         author_sort,
         description: all("description").into_iter().next(),
@@ -848,6 +853,23 @@ mod tests {
         assert_eq!(sort("<dc:creator>Plato</dc:creator>"), None);
         let unknown = r#"<dc:creator opf:file-as="Unknown">Unknown</dc:creator>"#;
         assert_eq!(sort(unknown), None);
+    }
+
+    #[test]
+    fn creators_keep_their_names_without_a_trailing_separator() {
+        let opf = r#"<package><metadata><dc:creator>Randall Munroe;</dc:creator><dc:creator>Penn &amp; Teller</dc:creator><dc:creator>Pratchett, Terry &amp; Gaiman, Neil,</dc:creator></metadata></package>"#;
+        let opf = opf.replace(
+            "<package>",
+            r#"<package xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+        );
+        assert_eq!(
+            metadata_of(&roxmltree::Document::parse(&opf).unwrap()).authors,
+            [
+                "Randall Munroe",
+                "Penn & Teller",
+                "Pratchett, Terry & Gaiman, Neil"
+            ]
+        );
     }
 
     #[test]

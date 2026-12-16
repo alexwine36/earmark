@@ -63,6 +63,8 @@ const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 /** The endnotes' heading. */
 export const NOTES = /^((end|reference) ?)?notes( (and|on) sources)?\.?$/i;
+/** A part of the book: "Part One", "Book II: The Return". */
+const PART = /^(part|book)\s/i;
 /** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
 const SECTION = /^(chapter|part)\s+\S+\.?$/i;
 /** Matter that isn't narrated: back matter, which also ends the notes, and the cast. */
@@ -103,10 +105,11 @@ export function toc(blocks: ContentBlock[]) {
       title,
       images: own.every((b) => b.kind === "image"),
       // By its heading, or a contents page under another name ("Questions"), most of
-      // whose paragraphs link into the book.
+      // whose paragraphs link into the book; a part's opener may list its chapters too.
       front:
         (!!title && matter(title)) ||
-        paragraphs.filter((b) => b.link).length * 2 > paragraphs.length,
+        (!(title && PART.test(title)) &&
+          paragraphs.filter((b) => b.link).length * 2 > paragraphs.length),
     };
   });
   const firstChapter = items.findIndex((it) => it.title && !it.front);

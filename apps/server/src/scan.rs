@@ -175,7 +175,7 @@ fn read_meta(item: &Item) -> Meta {
     let meta = match item.format {
         Format::Ebook => text::read_metadata(path).map(|m| Meta {
             title: m.title,
-            authors: m.authors.iter().flat_map(|a| library::names(a)).collect(),
+            authors: m.authors,
             identifiers: m.identifiers,
             author_sort: m.author_sort,
             description: m.description,

@@ -951,7 +951,7 @@ fn a_sequel_is_another_book() {
     };
     let item = |found: &[Item], key: &str| found.iter().position(|i| i.key == key).unwrap();
     let e2 = item(&found, WHAT_IF_2);
-    found[e2].meta.authors = names("Randall Munroe;");
+    found[e2].meta.authors = vec!["Randall Munroe".into()];
     let m4b = item(&found, WHAT_IF_2_M4B);
     found[m4b].meta = Meta::from_tags(
         &tags(&[
@@ -1003,12 +1003,24 @@ fn titles_differing_by_a_number_are_different_books() {
     ] {
         assert_eq!(score(a, b), 0.0, "{a} / {b}");
     }
-    // The same number however written, or a series number on one side only.
+    // The same number however written, a series number on one side only, or numbers in
+    // a subtitle.
     for (a, b) in [
         ("Rocky II", "Rocky 2"),
         ("What If? 2", "What If_ 2_ Additional Serious Answers"),
         ("The Hobbit", "Hobbit, Book 1"),
         ("I, Robot", "I, Robot"),
+        ("Dune", "Dune Part 1"),
+        // A subtitle's numbers aren't a sequel's.
+        (
+            "Unbroken",
+            "Unbroken: A World War II Story of Survival, Resilience, and Redemption",
+        ),
+        (
+            "The Boys in the Boat",
+            "The Boys in the Boat: Nine Americans and Their Epic Quest for Gold at the 1936 Berlin Olympics",
+        ),
+        ("Leviathan Wakes", "Leviathan Wakes: The Expanse 1"),
     ] {
         assert!(score(a, b) >= CANDIDATE, "{a} / {b}");
     }

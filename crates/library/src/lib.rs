@@ -33,7 +33,7 @@ pub const CANDIDATE: f64 = 0.75;
 pub const SAME_FOLDER: f64 = 0.15;
 
 /// Words before a book's number in its series: "Dune, Book 1".
-const SERIES: [&str; 3] = ["book", "volume", "vol"];
+const SERIES: [&str; 4] = ["book", "volume", "vol", "part"];
 
 /// Audio extensions besides M4B. Files of these in one folder are one book, in parts.
 const AUDIO: [&str; 7] = ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"];
@@ -99,11 +99,11 @@ impl Meta {
     }
 }
 
-/// The names in an author tag or `dc:creator`, which may list several split by `;`, `&`,
+/// The names in an author tag, which may list several split by `;`, `&`,
 /// `/`, `,` or ` and ` (not "Tetlock, Philip E."), trimmed, without a trailing separator
 /// ("Randall Munroe;").
 #[must_use]
-pub fn names(field: &str) -> Vec<String> {
+fn names(field: &str) -> Vec<String> {
     field
         .trim_end_matches([';', '&', '/', ',', ' '])
         .split([';', '&', '/'])
@@ -421,7 +421,7 @@ pub struct Book {
 struct Forms {
     full: String,
     short: Option<String>,
-    /// Numbers standing alone: "What If? 2", "Rocky II".
+    /// A sequel's numbers: "What If? 2", "Rocky II".
     numbers: Vec<u32>,
     /// The number after one of [`SERIES`].
     series: Option<u32>,
@@ -430,20 +430,27 @@ struct Forms {
 impl Forms {
     fn of(raw: &str, authors: &[Vec<String>]) -> Self {
         let s = strip_brackets(&colons(raw));
-        let w = words(&s);
-        let mut numbers = Vec::new();
-        let mut series = None;
-        let mut prev = "";
-        for t in &w {
-            let marked = SERIES.contains(&prev);
-            match number(t, marked) {
-                Some(n) if marked => series = Some(n),
-                Some(n) => numbers.push(n),
-                None => {}
-            }
-            prev = t;
-        }
-        let full = clean(w, authors);
+        // A sequel's number is the main title's last word ("Rocky II"), or a part between
+        // colons that is only a number ("What If: 2: …"); a subtitle's numbers aren't.
+        let mut parts = s.split(':');
+        let main = words(parts.next().unwrap_or_default());
+        let series = main
+            .windows(2)
+            .find(|p| SERIES.contains(&p[0].as_str()))
+            .and_then(|p| number(&p[1], true));
+        let last = match main.as_slice() {
+            [.., p, _] if SERIES.contains(&p.as_str()) => None,
+            [.., n] => number(n, false),
+            [] => None,
+        };
+        let numbers = last
+            .into_iter()
+            .chain(parts.filter_map(|p| match words(p).as_slice() {
+                [n] => number(n, false),
+                _ => None,
+            }))
+            .collect();
+        let full = clean(words(&s), authors);
         let short = s
             .split_once(':')
             .map(|(main, _)| clean(words(main), authors))
