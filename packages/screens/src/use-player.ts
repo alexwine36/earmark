@@ -51,3 +51,14 @@ export const FORWARD_MS = 30_000;
 /** Skips `by` ms (back when negative), not before the start. */
 export const skip = (player: Player, by: number) =>
   player.seek(Math.max(0, player.ms + by));
+
+/** Previous chapter within this long of a chapter's start goes to the one before. */
+const RESTART_MS = 3000;
+
+/** Where previous chapter goes from `ms`: this chapter's start, early in it the one before's. */
+export const previousChapter = (chapters: number[], ms: number) =>
+  chapters.filter((c) => c <= ms - RESTART_MS).at(-1) ?? 0;
+
+/** Where next chapter goes from `ms`; none in the last chapter. */
+export const nextChapter = (chapters: number[], ms: number) =>
+  chapters.find((c) => c > ms);

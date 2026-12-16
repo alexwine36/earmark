@@ -1,14 +1,18 @@
 import { globalMs, locate } from "./sync";
-import { BACK_MS, FORWARD_MS, type Player, skip } from "./use-player";
+import {
+  BACK_MS,
+  FORWARD_MS,
+  nextChapter,
+  type Player,
+  previousChapter,
+  skip,
+} from "./use-player";
 
 export type WebPlayer = Player & {
   /** For tests: the element and the file it has loaded. */
   readonly audio: HTMLAudioElement;
   readonly file: number;
 };
-
-/** Previous chapter within this long of a chapter's start goes to the one before. */
-const RESTART_MS = 3000;
 
 /**
  * A `Player` over one `<audio>` element that loads file `n` from `src(n)`, shown on the
@@ -177,14 +181,14 @@ export function webPlayer(
   > = {
     play: () => player.play(),
     pause: () => player.pause(),
-    seekbackward: (d) => skip(player, -(d.seekOffset ?? BACK_MS / 1000) * 1000),
+    seekbackward: (d) =>
+      skip(player, d.seekOffset != null ? -d.seekOffset * 1000 : -BACK_MS),
     seekforward: (d) =>
-      skip(player, (d.seekOffset ?? FORWARD_MS / 1000) * 1000),
+      skip(player, d.seekOffset != null ? d.seekOffset * 1000 : FORWARD_MS),
     seekto: (d) => d.seekTime != null && seek(d.seekTime * 1000),
-    previoustrack: () =>
-      seek(chapters.filter((c) => c <= ms - RESTART_MS).at(-1) ?? 0),
+    previoustrack: () => seek(previousChapter(chapters, ms)),
     nexttrack: () => {
-      const next = chapters.find((c) => c > ms);
+      const next = nextChapter(chapters, ms);
       if (next !== undefined) seek(next);
     },
   };
