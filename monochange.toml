@@ -92,6 +92,14 @@ type = "npm"
 # for major to bump the minor version. Set it back to "minor" when going to 1.0.
 feat = { bump = "major", section = "feat" }
 
+# One JSON file per image release, for the website's release notes (apps/site). Earlier releases
+# (0.1.0 to 0.6.0) were converted once from CHANGELOG.md.
+[changelog.outputs.site]
+targets = ["earmark"]
+path = "apps/site/src/content/releases/{{ version }}.json"
+format = "json"
+mode = "release"
+
 [source]
 provider = "github"
 owner = "alexwine36"
@@ -103,7 +111,7 @@ title = "chore(release): prepare release"
 [changesets.affected]
 required = true
 skip_labels = ["no-changeset-required"]
-ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/**", ".agents/**"]
+ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/**", "apps/site/**", ".agents/**"]
 
 # CI runs only the jobs a change can affect (the `gate` job in .github/workflows/ci.yml). A job
 # runs when a change reaches one of its packages, through the dependency graph, or its paths.
@@ -131,10 +139,16 @@ paths = ["**/*.md", "docs/**", "LICENSE", ".agents/**"] # .agents: vendored skil
 
 [ci.jobs.js]
 packages = ["web", "@repo/screens", "@repo/ui", "@repo/bindings", "types"]
-paths = ["apps/storybook/**", "packages/typescript-config/**"]
+paths = ["apps/site/**", "apps/storybook/**", "packages/typescript-config/**"]
 
 [ci.jobs.rust]
 packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
 
 [ci.jobs.bindings-drift]
 packages = ["types", "@repo/bindings"]
+
+# The site renders @repo/ui, screenshots the Storybook, and generates its configuration page
+# from .env.example.
+[ci.jobs.site]
+packages = ["@repo/ui", "@repo/screens"]
+paths = ["apps/site/**", "apps/storybook/**", ".env.example", "monochange.toml"]

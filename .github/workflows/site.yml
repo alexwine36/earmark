@@ -1,0 +1,83 @@
+# The website (apps/site) on GitHub Pages, built from an image release's tag (vX.Y.Z), so the
+# docs describe what people can install. release.yml calls it when it tags a release; run it by
+# hand to redeploy a tag. A PR only builds it (ci.yml, "Site").
+name: Site
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The vX.Y.Z tag to build"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The vX.Y.Z tag to build"
+        required: true
+
+permissions: {}
+
+# One deploy at a time; a newer one waits rather than cancelling one in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      site: ${{ steps.site.outputs.site }}
+    steps:
+      # Only a release tag: a branch would publish docs for what isn't released.
+      - env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not a vX.Y.Z tag"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+      # Releases before the website have nothing to deploy.
+      - id: site
+        run: |
+          if [ -d apps/site ]; then echo site=true >> "$GITHUB_OUTPUT"
+          else echo "::notice::${{ inputs.tag }} has no apps/site: nothing to deploy."; fi
+      - if: steps.site.outputs.site
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - if: steps.site.outputs.site
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - if: steps.site.outputs.site
+        run: bun install --frozen-lockfile
+      # The homepage's screenshots are taken from the built Storybook in Chromium.
+      - if: steps.site.outputs.site
+        run: bunx playwright install --only-shell chromium
+        working-directory: apps/site
+      - if: steps.site.outputs.site
+        run: bunx turbo run build --filter=site
+      - if: steps.site.outputs.site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/site/dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

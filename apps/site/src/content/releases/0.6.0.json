@@ -1,0 +1,43 @@
+{
+  "title": "[0.6.0](https://github.com/alexwine36/earmark/releases/tag/v0.6.0) (2026-12-16)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.",
+          "details_markdown": "Split any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.",
+          "change_type": "feat"
+        },
+        {
+          "summary": "Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.",
+          "details_markdown": "The book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.",
+          "change_type": "feat"
+        },
+        {
+          "summary": "Chapters take their names and nesting from the book's own table of contents when it has one: a part with its chapters inside it, the notes' sections inside Notes, and a chapter that starts partway through a file.",
+          "details_markdown": "Which chapters count toward the sync is decided as before, so the sync line doesn't change. The reader's header names the chapter at the reading line.",
+          "change_type": "feat"
+        },
+        {
+          "summary": "Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like \"(The Voyage Saga #2)\") and its narrator.",
+          "details_markdown": "The book page says \"Narrated by …\", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: \"The Voyage 2 - …\" is a sequel, a year on one title only or a track number isn't, and \"Part One\"/\"Part Two\" and \"Book 1\"/\"Book I\" are read as numbers.",
+          "change_type": "feat"
+        }
+      ]
+    },
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile.",
+          "details_markdown": "If the new run fails, the old sync stays and the book shows why.",
+          "change_type": "fix"
+        }
+      ]
+    }
+  ]
+}

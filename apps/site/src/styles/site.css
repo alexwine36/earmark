@@ -1,0 +1,53 @@
+/* Starlight's layers sit above Tailwind's base (preflight), so the docs keep their styles. */
+@layer base, starlight, theme, components, utilities;
+@import "@repo/ui/globals.css";
+
+/* Starlight's colours from Earmark's tokens (docs/ux.md, "Theme"), in both themes. */
+:root,
+::backdrop {
+  --sl-font: var(--font-sans);
+  --sl-color-white: var(--foreground);
+  --sl-color-gray-1: var(--foreground);
+  --sl-color-gray-2: color-mix(
+    in oklch,
+    var(--foreground) 85%,
+    var(--background)
+  );
+  --sl-color-gray-3: var(--muted-foreground);
+  --sl-color-gray-4: color-mix(
+    in oklch,
+    var(--muted-foreground) 60%,
+    var(--background)
+  );
+  --sl-color-gray-5: var(--border);
+  --sl-color-gray-6: var(--muted);
+  --sl-color-gray-7: var(--muted);
+  --sl-color-black: var(--background);
+  --sl-color-accent-low: var(--accent);
+  --sl-color-accent: var(--primary);
+  --sl-color-accent-high: var(--primary);
+  --sl-color-text: var(--foreground);
+  --sl-color-text-accent: var(--primary);
+  --sl-color-text-invert: var(--primary-foreground);
+  --sl-color-bg: var(--background);
+  --sl-color-bg-nav: var(--background);
+  --sl-color-bg-sidebar: var(--background);
+  --sl-color-bg-inline-code: var(--muted);
+  --sl-color-bg-accent: var(--primary);
+  --sl-color-hairline-light: var(--border);
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-shade: var(--border);
+}
+
+/* Headings in the reading face, as in the app's book pages. */
+.sl-markdown-content :is(h1, h2, h3),
+h1#_top,
+.site-title {
+  font-family: var(--font-reading);
+  font-weight: 600;
+}
+
+/* The configuration page's headings are variable names: code, at heading weight, not size. */
+.sl-markdown-content h2 > code {
+  font-size: 0.6em;
+}

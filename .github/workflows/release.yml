@@ -84,3 +84,16 @@ jobs:
     with:
       version: ${{ needs.release.outputs.version }}
       sha: ${{ needs.release.outputs.sha }}
+
+  # The website follows the image: its docs describe the release people install.
+  # After the image, so the docs never name a version ghcr doesn't have yet.
+  site:
+    needs: [release, image]
+    if: needs.release.outputs.version != ''
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml
+    with:
+      tag: v${{ needs.release.outputs.version }}

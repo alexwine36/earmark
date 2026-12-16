@@ -1,0 +1,38 @@
+{
+  "title": "[0.4.0](https://github.com/alexwine36/earmark/releases/tag/v0.4.0) (2026-12-16)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Upgrading behind a reverse proxy?",
+          "details_markdown": "Set `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik",
+          "change_type": "feat"
+        },
+        {
+          "summary": "The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek.",
+          "details_markdown": "After a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.",
+          "change_type": "feat"
+        },
+        {
+          "summary": "The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.",
+          "details_markdown": "In the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page",
+          "change_type": "feat"
+        }
+      ]
+    },
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "An ebook and its audiobook are now paired when the audiobook's author tag lists several authors with commas or \"and\" (Superforecasting: \"Philip E. Tetlock\" and \"Philip Tetlock, Dan Gardner\"), and when the audiobook's ISBN or ASIN tag matches the ebook's ISBN.",
+          "details_markdown": "The book page says why its ebook and audiobook were paired: by ISBN or ASIN, by title and author, or by hand",
+          "change_type": "fix"
+        }
+      ]
+    }
+  ]
+}

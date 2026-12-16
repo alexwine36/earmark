@@ -67,7 +67,7 @@ Authorization code flow with PKCE (S256), as a confidential client.
 6. With `OIDC_GROUPS_CLAIM` and `OIDC_ADMIN_GROUP` set, the role follows the claim at every sign-in: in the group, admin; not, user. Without them, roles are set in Earmark only. A token without the groups claim (a provider not set up to send it, such as Authentik without the scope mapping) leaves the role as it is and logs a warning naming `OIDC_GROUPS_CLAIM`; it never completes the placeholder admin either. A sign-in never demotes the last admin who can sign in: they stay admin, and the log says `not demoting "<name>": the last admin (not in OIDC_ADMIN_GROUP)`. Phase W's admin UI uses the same guard.
 7. It creates the session and redirects to `next` (a same-site path only; anything else becomes `/`).
 
-Pending logins live in memory: a restart in the middle of a sign-in means pressing the button again. Step 2 also sets a cookie holding `state` (`earmark_oidc`: `HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oidc`, 10 minutes), and the callback refuses a `state` that isn't the cookie's (`oidc_state`) and clears it: otherwise another site could send a visitor to the callback with its own code, signing them in as the attacker. Discovery runs at start and is cached. When a token's key ID isn't in the cached JWKS, the server rediscovers once and retries, which covers key rotation. If the provider is down at start, the server still starts, logs it, and retries discovery on the next OIDC sign-in; local sign-in is unaffected. One discovery runs at a time, and a failed one is remembered for 30 seconds, so sign-ins during an outage fail at once instead of each waiting for the timeout. At most 10,000 sign-ins are pending at once; past that, `/start` refuses (`oidc_busy`) rather than dropping one in progress. The provider's certificate is checked against the bundled web roots and the system's store, so a provider behind a private CA works once its certificate is added to the container (README).
+Pending logins live in memory: a restart in the middle of a sign-in means pressing the button again. Step 2 also sets a cookie holding `state` (`earmark_oidc`: `HttpOnly`, `SameSite=Lax`, `Path=/api/auth/oidc`, 10 minutes), and the callback refuses a `state` that isn't the cookie's (`oidc_state`) and clears it: otherwise another site could send a visitor to the callback with its own code, signing them in as the attacker. Discovery runs at start and is cached. When a token's key ID isn't in the cached JWKS, the server rediscovers once and retries, which covers key rotation. If the provider is down at start, the server still starts, logs it, and retries discovery on the next OIDC sign-in; local sign-in is unaffected. One discovery runs at a time, and a failed one is remembered for 30 seconds, so sign-ins during an outage fail at once instead of each waiting for the timeout. At most 10,000 sign-ins are pending at once; past that, `/start` refuses (`oidc_busy`) rather than dropping one in progress. The provider's certificate is checked against the bundled web roots and the system's store, so a provider behind a private CA works once its certificate is added to the container (the website's Sign-in page).
 
 #### First-time linking
 
@@ -85,7 +85,7 @@ An email the token doesn't say is verified never links. With `OIDC_AUTO_REGISTER
 
 When several accounts match (two share an email), none is linked: `oidc_no_account`, logged as such. Once linked, the account is found by (issuer, `sub`) only. A later change of email at the provider changes nothing.
 
-Authentik sends `email_verified: false` unless a scope mapping says otherwise. The [Authentik guide](authentik.md) shows the mapping.
+Authentik sends `email_verified: false` unless a scope mapping says otherwise. The [Authentik guide](https://alexwine36.github.io/earmark/docs/authentik/) shows the mapping.
 
 #### Connecting an identity
 
@@ -428,7 +428,7 @@ Tests: a mock provider in-process (an axum router serving discovery, JWKS, token
 - API keys (migration v13: `api_keys`), in Settings for every user.
 - Audit log (v13: `audit`): sign-ins and failures, sign-outs, and every admin action, with user, IP and time. Kept 90 days. Shown to admins.
 - `TRUSTED_PROXIES`, the client IP from `X-Forwarded-For` only through them, a per-IP sign-in limit (failures only), and a per-IP limit on `GET /api/auth/oidc/start`.
-- `docs/authentik.md`: the provider (confidential client, grant types limited to authorization code and refresh token, the redirect URIs), the `email_verified` scope mapping, the `groups` scope mapping, Traefik labels, the variables, and a compose example with `_FILE` secrets.
+- The Authentik guide (`apps/site/src/content/docs/docs/authentik.md`): the provider (confidential client, grant types limited to authorization code and refresh token, the redirect URIs), the `email_verified` scope mapping, the `groups` scope mapping, Traefik labels, the variables, and a compose example with `_FILE` secrets.
 
 Acceptance: an admin manages users without the database; a key works as `Bearer`, stops when revoked or expired, and is shown only once; the audit log records a failed sign-in with its reason; behind a trusted proxy the log shows the real client IP, and an untrusted `X-Forwarded-For` is ignored.
 

@@ -1,0 +1,64 @@
+---
+import { Aside } from "@astrojs/starlight/components";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { github, releases } from "../../lib";
+
+const all = await releases();
+const slug = (v: string) => `v${v.replaceAll(".", "-")}`;
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "What's new",
+    description: "Every release of Earmark, and what to do when you upgrade.",
+  }}
+  headings={all.map((r) => ({ depth: 2, slug: slug(r.id), text: r.id }))}
+>
+  <p>
+    Every release of the image, newest first. A release that needs something from you when you
+    upgrade starts with it. <a href="../upgrade/">How to upgrade</a>.
+  </p>
+  {
+    all.map((r) => (
+      <section>
+        <h2 id={slug(r.id)}>
+          {r.id} <small class="release-date">{r.data.date}</small>
+        </h2>
+        {r.data.upgrades.map((e) => (
+          <Aside type="caution" title="Before you upgrade">
+            <p>
+              <strong set:html={e.summary} />
+            </p>
+            <Fragment set:html={e.details} />
+          </Aside>
+        ))}
+        {r.data.sections.map((s) => (
+          <>
+            <h3>{s.title}</h3>
+            <ul>
+              {s.entries.map((e) => (
+                <li>
+                  <strong set:html={e.summary} />
+                  <Fragment set:html={e.details} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ))}
+        <p>
+          <a href={`${github}/releases/tag/v${r.id}`}>The release on GitHub</a>
+        </p>
+      </section>
+    ))
+  }
+</StarlightPage>
+
+<style>
+  .release-date {
+    font-family: var(--sl-font);
+    font-size: var(--sl-text-base);
+    font-weight: 400;
+    color: var(--sl-color-gray-3);
+    margin-inline-start: 0.5rem;
+  }
+</style>

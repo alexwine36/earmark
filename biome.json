@@ -15,7 +15,9 @@
       "!apps/web/src/routeTree.gen.ts",
       "!.changeset",
       "!.monochange",
-      "!CHANGELOG.md"
+      "!CHANGELOG.md",
+      "!apps/site/src/content/releases",
+      "!apps/site/src/content/docs/docs/configuration.md"
     ]
   },
   "formatter": {
@@ -25,5 +27,18 @@
     "parser": {
       "tailwindDirectives": true
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.astro"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedVariables": "off",
+            "noUnusedImports": "off"
+          }
+        }
+      }
+    }
+  ]
 }

@@ -1,0 +1,15 @@
+---
+import Default from "@astrojs/starlight/components/ThemeProvider.astro";
+---
+
+<Default />
+{/* @repo/ui's dark tokens hang off the .dark class: follow Starlight's data-theme. */}
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    const sync = () =>
+      root.classList.toggle("dark", root.dataset.theme === "dark");
+    sync();
+    new MutationObserver(sync).observe(root, { attributeFilter: ["data-theme"] });
+  })();
+</script>

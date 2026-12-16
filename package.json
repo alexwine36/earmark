@@ -18,8 +18,9 @@
     "test:rust": "cargo nextest run --workspace",
     "test:bindings-drift": "bash scripts/check-bindings-drift.sh",
     "fallow": "fallow dead-code && fallow dupes",
-    "check": "bun run lint && bun run check-types && bun run test && bun run fallow && bun run lint:rust && bun run test:rust && bun run test:bindings-drift",
-    "prepare": "lefthook install"
+    "check": "bun run lint && bun run check-types && bun run test && bun run fallow && bun run lint:rust && bun run test:rust && bun run test:bindings-drift && bun run test:site-drift",
+    "prepare": "lefthook install",
+    "test:site-drift": "bash scripts/check-site-drift.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
@@ -30,6 +31,7 @@
   },
   "packageManager": "bun@1.3.11",
   "workspaces": [
+    "apps/site",
     "apps/storybook",
     "apps/web",
     "packages/*"

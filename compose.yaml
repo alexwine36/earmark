@@ -1,5 +1,5 @@
 # Earmark on a NAS. Copy .env.example to .env and fill it in, then `docker compose up -d`.
-# Image tags: README, "Run on a NAS (Docker)".
+# Install and image tags: https://alexwine36.github.io/earmark/docs/install/
 services:
   earmark:
     # Pinned to the latest release; each release PR moves it to the new version (its notes:
@@ -12,14 +12,14 @@ services:
       # Where the books are mounted below (overrides .env). Keep /media/books: books are known
       # by their paths, so moving the mount would make every book new and drop its position.
       LIBRARY_DIRS: /media/books
-      # The first admin, created at start (README, "Signing in"). Without these, open /setup
+      # The first admin, created at start (https://alexwine36.github.io/earmark/docs/sign-in/). Without these, open /setup
       # with the code from `docker compose logs`.
       # ADMIN_USERNAME: admin
       # ADMIN_PASSWORD_FILE: /run/secrets/earmark_admin_password
       # PUBLIC_URL: https://earmark.example.com
       # Behind a reverse proxy: its network's subnet (docker network inspect <network>).
       # TRUSTED_PROXIES: 172.20.0.0/16
-      # Sign-in through a provider (README, "Signing in"; every variable is in .env.example).
+      # Sign-in through a provider (the sign-in page above; every variable is in .env.example).
       # OIDC_ISSUER: https://auth.example.com/application/o/earmark/
       # OIDC_CLIENT_ID: earmark
       # OIDC_CLIENT_SECRET_FILE: /run/secrets/earmark_oidc_client_secret
