@@ -380,3 +380,4 @@ The 4 px progress bar runs along the bottom edge of both the reader and the play
 ## Wording
 
 UI copy says "the server" or "processing", never "your NAS" or "self-hosted". A hosted version may come later ([ideas.md](ideas.md)), and the same screens should read correctly in both.
+
