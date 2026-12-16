@@ -325,7 +325,7 @@ Speed is kept per book, per reader, with the position: a book opens at the speed
 **Resuming after a pause** goes back a little, by fixed steps, so the listener picks up the thread. No setting.
 - Paused under 10 s: no rewind. From 10 s: 2 s. From 1 min: 5 s. From 1 h: 15 s.
 - Never before the start of the paragraph playing (with its lead-in).
-- The pause counts from the saved position when a book is reopened in Listen.
+- The pause counts from when playback paused. That time is saved with the position, so a reload or another device rewinds by it too. A book last saved while playing (the page was closed) counts from that save.
 - A seek while paused (a scrub, a switch, a tap on a paragraph) already chose where to start, so there's no rewind.
 
 The 4 px progress bar runs along the bottom edge of both the reader and the player.
@@ -337,7 +337,8 @@ The 4 px progress bar runs along the bottom edge of both the reader and the play
 4. Once the narration moves past it, the cover returns. A small **Picture** button stays on the cover's corner until the chapter ends.
 
 **Lock screen and notifications**
-- **Web (now):** the Media Session shows the cover, title and author, with the chapter on the artist line (Android shows title and artist only; iOS adds the album, which gets the author). Play, pause, −15 s / +30 s, previous and next chapter (previous within 3 s of a chapter's start goes to the one before) and seek work from the lock screen, a headset and media keys. It is cleared when the player closes.
+- **Web (now):** the Media Session shows the cover, title and author, with the chapter on the artist line (Android shows title and artist only; iOS adds the album, which gets the author). It offers play, pause, −15 s / +30 s, seek, and previous and next chapter (previous within 3 s of a chapter's start goes to the one before; a book with one chapter or none offers no previous or next). It is cleared when the player closes or the book ends.
+  - Which of these a device shows is its choice. An iPhone lock screen likely shows one pair of buttons, either the skips or previous/next, not both; still to be checked on a device.
 - **iPhone, standard Now Playing (first):** the artwork switches to the picture while it's showing, then back. Tapping it opens Earmark at the full-screen picture. No custom UI.
 - **iPhone, Live Activity (later):** our own card with a large picture, **Open in reader** and pause. Limits to check against Apple's docs before building:
   - the card is about 160 pt tall at most;

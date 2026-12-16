@@ -256,6 +256,9 @@ function Book({
   const tick = usePlayerState(player, (p) =>
     hasText ? 0 : Math.floor(p.ms / 10_000),
   );
+  // A pause is saved at once, so a reload or another device rewinds by it.
+  const pausedAt = useResumeRewind(player, map, position);
+  const playing = usePlayerState(player, (p) => p.playing);
   usePositionSaver(
     client,
     bookId,
@@ -272,10 +275,12 @@ function Book({
         mode,
         updatedAt: Date.now(),
         place: placeOf(blocks, map, chapters, at, ms, totalMs),
-        rate,
+        // A book without audio has no speed: the stored one stays.
+        rate: book.audioMs.length ? rate : undefined,
+        pausedAt: pausedAt(),
       };
     },
-    `${mode}:${at}:${tick}:${rate}`,
+    `${mode}:${at}:${tick}:${rate}:${playing}`,
     mode,
   );
 
@@ -338,17 +343,22 @@ function Book({
   // The narrator's chapter: the player's, the mini player's and the sleep timer's.
   const span = spanOf(nowIndex);
   const sleep = useSleep(player, map || chapters.length ? span[1] : undefined);
-  useResumeRewind(player, map, position);
   // Each chapter's start, rising, timed as `spanOf` times them: previous and next chapter.
   const chapterStarts = useMemo(
     () =>
       map
-        ? // A chapter with no time yet starts at 0, like its span.
-          [...new Set(keys)]
-            .map((k) => chapterSpan(keys, map, k, totalMs)[0])
-            .sort((x, y) => x - y)
+        ? // Its first timed block's (`chapterSpan`'s start); none for one not timed yet.
+          [
+            ...keys
+              .reduce((starts, k, j) => {
+                const t = map.blocks[j]?.startMs;
+                if (t != null && !starts.has(k)) starts.set(k, t);
+                return starts;
+              }, new Map<number, number>())
+              .values(),
+          ]
         : chapters.map((c) => c.startMs),
-    [map, keys, chapters, totalMs],
+    [map, keys, chapters],
   );
   // Past the last synced block, where the narrator is isn't known: no sentence then.
   const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";

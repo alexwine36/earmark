@@ -251,8 +251,10 @@ function SpeedButton({ player }: { player: Player }) {
 
 /**
  * Resuming after a pause goes back a little (`resumeAt`), however it resumes: the app, a
- * headset, the lock screen. The first pause counts from `saved` (the position), if it was
- * listened at. A seek while paused (a scrub, a switch) chose where to start: no rewind then.
+ * headset, the lock screen. A pause before this visit counts from `saved.pausedAt`, or, if
+ * it was saved while playing (the page closed), from that save. A seek while paused (a
+ * scrub, a switch) chose where to start: no rewind then. Gives when playback paused, null
+ * while playing, to save with the position.
  */
 export function useResumeRewind(
   player: Player,
@@ -261,11 +263,9 @@ export function useResumeRewind(
 ) {
   const playing = usePlayerState(player, (p) => p.playing);
   const was = useRef(playing);
-  const paused = useRef(
-    saved?.mode === "listen" && saved.updatedAt
-      ? { at: saved.updatedAt, ms: saved.ms }
-      : null,
-  );
+  const since =
+    saved?.pausedAt ?? (saved?.mode === "listen" ? saved.updatedAt : null);
+  const paused = useRef(since ? { at: since, ms: saved?.ms ?? 0 } : null);
   useEffect(() => {
     if (playing === was.current) return;
     was.current = playing;
@@ -275,6 +275,7 @@ export function useResumeRewind(
     if (playing && p && Math.abs(player.ms - p.ms) < 1000)
       player.seek(resumeAt(map, player.ms, Date.now() - p.at), true);
   }, [playing, player, map]);
+  return () => paused.current?.at ?? null;
 }
 
 const SLEEP = [15, 30, 60, "chapter"] as const;

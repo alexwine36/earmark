@@ -39,12 +39,12 @@ globalThis.MediaMetadata = class {
 const session = {
   metadata: null as MediaMetadataInit | null,
   handlers: new Map<string, MediaSessionActionHandler>(),
-  positions: [] as MediaPositionState[],
+  positions: [] as (MediaPositionState | undefined)[],
   setActionHandler(action: string, h: MediaSessionActionHandler | null) {
     if (h) this.handlers.set(action, h);
     else this.handlers.delete(action);
   },
-  setPositionState(s: MediaPositionState) {
+  setPositionState(s?: MediaPositionState) {
     this.positions.push(s);
   },
 };
@@ -65,11 +65,11 @@ const info = {
 };
 
 /** A player of one 30-minute file, loaded at `ms` and shown on the system's controls. */
-function shown(ms: number) {
+function shown(ms: number, chapters = info.chapters) {
   const p = webPlayer([30 * MIN], () => "/a/0");
   p.seek(ms);
   p.audio.dispatchEvent(new Event("loadedmetadata"));
-  p.nowPlaying(info);
+  p.nowPlaying({ ...info, chapters });
   return p;
 }
 const act = (action: MediaSessionAction, d: object = {}) =>
@@ -142,6 +142,22 @@ test("previous and next go by chapter; previous early in one goes to the one bef
   expect(p.ms).toBe(10 * MIN);
 });
 
+test("before the first chapter, previous stays put", () => {
+  const p = shown(2 * MIN, [5 * MIN, 10 * MIN]);
+  act("previoustrack");
+  expect(p.ms).toBe(2 * MIN);
+});
+
+test("with one chapter or none, there's no previous or next: the seek buttons show instead", () => {
+  for (const chapters of [[], [0]]) {
+    session.handlers.clear();
+    shown(6 * 60 * MIN, chapters);
+    expect(session.handlers.has("previoustrack")).toBe(false);
+    expect(session.handlers.has("nexttrack")).toBe(false);
+    expect(session.handlers.has("seekbackward")).toBe(true);
+  }
+});
+
 test("headset and media keys play, pause, skip by the player's steps, and seek", () => {
   const p = shown(15 * MIN);
   act("play");
@@ -158,8 +174,22 @@ test("headset and media keys play, pause, skip by the player's steps, and seek",
   expect(p.ms).toBe(MIN);
 });
 
-test("closing the player clears the system's controls", () => {
-  shown(0).release();
+test("closing the player clears the system's controls, and its late events stay off them", () => {
+  const p = shown(0);
+  p.release();
+  expect(session.metadata).toBeNull();
+  expect(session.handlers.size).toBe(0);
+  expect(session.positions.at(-1)).toBeUndefined();
+  // The next book is shown; the closed player's pause arrives after.
+  shown(MIN);
+  const next = session.positions.at(-1);
+  p.audio.dispatchEvent(new Event("pause"));
+  expect(session.positions.at(-1)).toBe(next);
+});
+
+test("the end of the book clears the system's controls", () => {
+  const p = shown(29 * MIN);
+  p.audio.dispatchEvent(new Event("ended"));
   expect(session.metadata).toBeNull();
   expect(session.handlers.size).toBe(0);
 });

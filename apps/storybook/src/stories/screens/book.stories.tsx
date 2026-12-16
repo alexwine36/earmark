@@ -42,6 +42,7 @@ function book(position: Partial<Position> & { index: number }): MockBook {
       mode: position.mode ?? "read",
       updatedAt: position.updatedAt ?? 0,
       rate: position.rate,
+      pausedAt: position.pausedAt,
     },
   };
 }
@@ -1381,7 +1382,10 @@ export const SpeedPerBook: Story = {
   },
 };
 
-/** Back after hours: it resumes a little earlier, but not before the paragraph's start. */
+/**
+ * Paused hours ago, then reloaded (a save since, on leaving): it resumes a little earlier,
+ * by the time since the pause, but not before the paragraph's start.
+ */
 export const ResumeAfterAPause: Story = {
   args: {
     mode: "listen",
@@ -1390,7 +1394,8 @@ export const ResumeAfterAPause: Story = {
         index: 3,
         ms: start(3) + 8000,
         mode: "listen",
-        updatedAt: Date.now() - 2 * 3_600_000,
+        updatedAt: Date.now(),
+        pausedAt: Date.now() - 2 * 3_600_000,
       }),
     ),
   },
@@ -1403,17 +1408,27 @@ export const ResumeAfterAPause: Story = {
   },
 };
 
-/** Paused and played again hours later in the same visit: the same rewind. */
+/**
+ * Paused and played again hours later in the same visit: the same rewind. The pause is
+ * saved with the position, for a reload or another device, and cleared by playing.
+ */
 export const ResumeAfterAPauseHere: Story = {
-  args: {
-    mode: "listen",
-    client: client(book({ index: 3, ms: start(3) + 8000, mode: "listen" })),
-  },
-  play: async ({ canvasElement }) => {
+  args: (() => {
+    const savePosition = fn(async () => {});
+    const b = book({ index: 3, ms: start(3) + 8000, mode: "listen" });
+    return { mode: "listen" as const, client: { ...client(b), savePosition } };
+  })(),
+  play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
+    const saved = () =>
+      (args.client.savePosition as ReturnType<typeof fn>).mock.lastCall?.[1];
     // Playing from where it was left, before the pause.
     await expectPlayhead(start(3) + 8000);
     await userEvent.click(canvas.getByRole("button", { name: "Pause" }));
+    await waitFor(
+      () => expect(saved()?.pausedAt).toBeGreaterThan(Date.now() - 10_000),
+      { timeout: 4000 },
+    );
     const now = Date.now;
     Date.now = () => now() + 2 * 3_600_000;
     try {
@@ -1425,6 +1440,29 @@ export const ResumeAfterAPauseHere: Story = {
     } finally {
       Date.now = now;
     }
+    await waitFor(() => expect(saved()?.pausedAt).toBeNull(), {
+      timeout: 4000,
+    });
+  },
+};
+
+/** An ebook alone has no speed to save: the one stored from listening stays. */
+export const NoSpeedWithoutAudio: Story = {
+  args: (() => {
+    const savePosition = fn(async () => {});
+    const b = book({ index: 2 });
+    return {
+      client: {
+        ...client({ ...b, detail: { ...b.detail, audioMs: [] }, map: null }),
+        savePosition,
+      },
+    };
+  })(),
+  play: async ({ args, canvasElement }) => {
+    await within(canvasElement).findByRole("article", { name: "Book text" });
+    const save = args.client.savePosition as ReturnType<typeof fn>;
+    await waitFor(() => expect(save).toHaveBeenCalled(), { timeout: 4000 });
+    await expect(save.mock.calls[0]?.[1].rate).toBeUndefined();
   },
 };
 

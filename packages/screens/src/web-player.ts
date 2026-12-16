@@ -36,9 +36,11 @@ export function webPlayer(
   const session = globalThis.navigator?.mediaSession;
   const totalMs = audioMs.reduce((x, y) => x + y, 0);
   let chapters: number[] = [];
-  // Set while shown: the system extrapolates the position from these, so no update per tick.
+  // Whether this player is on the system's controls: a closed one's late events stay off.
+  let shown = false;
+  // The system extrapolates the position from these, so no update per tick.
   const showPosition = () => {
-    if (!session?.metadata || !totalMs) return;
+    if (!session || !shown || !totalMs) return;
     session.setPositionState({
       duration: totalMs / 1000,
       position: Math.min(ms, totalMs) / 1000,
@@ -46,13 +48,23 @@ export function webPlayer(
     });
   };
   const setHandlers = (on: boolean) => {
-    for (const [action, handler] of Object.entries(handlers))
+    for (const [action, handler] of Object.entries(handlers)) {
+      // With one chapter, the system shows its seek buttons instead.
+      const track = action === "previoustrack" || action === "nexttrack";
       try {
         session?.setActionHandler(
           action as MediaSessionAction,
-          on ? handler : null,
+          on && (!track || chapters.length > 1) ? handler : null,
         );
       } catch {} // An action this browser doesn't know.
+    }
+  };
+  const hide = () => {
+    if (!session || !shown) return;
+    shown = false;
+    session.metadata = null;
+    session.setPositionState();
+    setHandlers(false);
   };
   const tryPlay = () =>
     a.play().catch((e: unknown) => {
@@ -98,6 +110,7 @@ export function webPlayer(
   a.addEventListener("pause", emit);
   a.addEventListener("ended", () => {
     if (file < audioMs.length - 1) seek(globalMs(audioMs, file + 1, 0), true);
+    else hide();
   });
   a.addEventListener("error", () => {
     // A src removed by release() isn't an error.
@@ -157,14 +170,12 @@ export function webPlayer(
           sizes: `${i.width}x${i.width}`,
         })),
       });
+      shown = true;
       setHandlers(true);
       showPosition();
     },
     release() {
-      if (session) {
-        session.metadata = null;
-        setHandlers(false);
-      }
+      hide();
       pending = null;
       a.pause();
       a.removeAttribute("src");
@@ -186,10 +197,13 @@ export function webPlayer(
     seekforward: (d) =>
       skip(player, d.seekOffset != null ? d.seekOffset * 1000 : FORWARD_MS),
     seekto: (d) => d.seekTime != null && seek(d.seekTime * 1000),
-    previoustrack: () => seek(previousChapter(chapters, ms)),
+    previoustrack: () => {
+      const to = previousChapter(chapters, ms);
+      if (to !== undefined) seek(to);
+    },
     nexttrack: () => {
-      const next = nextChapter(chapters, ms);
-      if (next !== undefined) seek(next);
+      const to = nextChapter(chapters, ms);
+      if (to !== undefined) seek(to);
     },
   };
   return player;

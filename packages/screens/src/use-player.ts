@@ -55,9 +55,12 @@ export const skip = (player: Player, by: number) =>
 /** Previous chapter within this long of a chapter's start goes to the one before. */
 const RESTART_MS = 3000;
 
-/** Where previous chapter goes from `ms`: this chapter's start, early in it the one before's. */
+/**
+ * Where previous chapter goes from `ms`: this chapter's start, early in it the one before's;
+ * none before the first.
+ */
 export const previousChapter = (chapters: number[], ms: number) =>
-  chapters.filter((c) => c <= ms - RESTART_MS).at(-1) ?? 0;
+  chapters.filter((c) => c <= ms - RESTART_MS).at(-1);
 
 /** Where next chapter goes from `ms`; none in the last chapter. */
 export const nextChapter = (chapters: number[], ms: number) =>
