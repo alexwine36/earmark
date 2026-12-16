@@ -1,4 +1,5 @@
-import { BookPage } from "@repo/screens/book-page";
+import { BookPage, type OpenAt } from "@repo/screens/book-page";
+import type { Mode } from "@repo/screens/client";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { httpClient } from "../api";
 
@@ -13,6 +14,12 @@ export const Route = createFileRoute("/books/$id/")({
   component: Book,
 });
 
+/** The reader route's search for opening in `mode`, at `at` if given. */
+export const openSearch = (mode: Mode, at?: OpenAt) => ({
+  ...(mode === "listen" && { mode }),
+  ...at,
+});
+
 function Book() {
   const { id } = Route.useParams();
   const navigate = Route.useNavigate();
@@ -25,7 +32,7 @@ function Book() {
         navigate({
           to: "/books/$id/read",
           params: { id },
-          search: { ...(mode === "listen" && { mode }), ...at },
+          search: openSearch(mode, at),
         })
       }
       onBook={(to) =>

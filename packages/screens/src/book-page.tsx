@@ -2,8 +2,14 @@ import type { Mode, PairedBy, State } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, ChevronDown, Headphones } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useAuth } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
@@ -22,7 +28,10 @@ import { coverProgress, formats, shortPaths } from "./library-state";
 /** Where to open the book instead of the saved position: a chapter's start. */
 export type OpenAt = { block?: string; ms?: number };
 
-/** The book page (docs/ux.md): cover and title, Read / Listen, review, sync map, chapters. */
+/**
+ * The book page (docs/ux.md): cover and title, Read / Listen, synopsis, review, sync map,
+ * chapters.
+ */
 export function BookPage({
   client,
   bookId,
@@ -209,6 +218,10 @@ export function BookPage({
           />
         </section>
 
+        {book.description && (
+          <Synopsis key={book.description} text={book.description} />
+        )}
+
         {admin && book.match.state === "needsReview" && (
           <ReviewPanel book={book} client={client} onReview={review} />
         )}
@@ -256,10 +269,16 @@ export function BookPage({
         )}
 
         {rows.length > 0 && (
-          <section aria-labelledby="chapters">
-            <h2 id="chapters" className="mb-1 text-sm font-semibold">
-              Chapters
-            </h2>
+          // Folded under the synopsis; open once started, to show where the book is up to.
+          <details open={here >= 0} className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+              <h2 className="font-semibold">Chapters</h2>
+              <span className="text-muted-foreground">{rows.length}</span>
+              <ChevronDown
+                aria-hidden
+                className="ml-auto size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+              />
+            </summary>
             <ol>
               {rows.map((c, k) => (
                 <li
@@ -289,10 +308,47 @@ export function BookPage({
                 </li>
               ))}
             </ol>
-          </section>
+          </details>
         )}
       </div>
     </main>
+  );
+}
+
+/** What the book is about: a few lines, and "More" for the rest when there's more. */
+function Synopsis({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  // shortcut: measured once (keyed by the text), not on resize; observe it if a rotation
+  // leaves More wrong.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, []);
+  return (
+    <section aria-label="About this book">
+      <p
+        ref={ref}
+        className={cn(
+          "font-reading leading-relaxed whitespace-pre-line",
+          !open && "line-clamp-4",
+        )}
+      >
+        {text}
+      </p>
+      {long && (
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto px-0"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Less" : "More"}
+        </Button>
+      )}
+    </section>
   );
 }
 

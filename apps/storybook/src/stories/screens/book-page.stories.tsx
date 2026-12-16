@@ -60,6 +60,12 @@ export const WithCover: Story = {
     ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("listen");
+    // The synopsis, a few lines of it until More.
+    const about = canvas.getByRole("region", { name: "About this book" });
+    await expect(about).toHaveTextContent(/^Meet little Mole/);
+    const more = within(about).getByRole("button", { name: "More" });
+    await userEvent.click(more);
+    await expect(more).toHaveTextContent("Less");
     await expect(
       canvas.queryByRole("region", { name: "Needs review" }),
     ).toBeNull();
@@ -188,18 +194,35 @@ export const AudiobookOnlyDark: Story = {
 
 export const WithCoverDark: Story = { globals: { theme: "dark" } };
 
-/** No cover in the files: the generated one, on a neutral header. */
+/**
+ * No cover and no synopsis in the files: the generated cover, on a neutral header. Not
+ * started, so the chapters are folded away, with their count.
+ */
 export const WithoutCover: Story = {
   args: {
     client: mockClient(
       undefined,
-      as({ title: "Frankenstein", author: "Mary Shelley" }, false),
+      as(
+        { title: "Frankenstein", author: "Mary Shelley", description: null },
+        false,
+      ),
     ),
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Not started")).toBeInTheDocument();
     await expect(
-      await within(canvasElement).findByText("Not started"),
-    ).toBeInTheDocument();
+      canvas.queryByRole("region", { name: "About this book" }),
+    ).toBeNull();
+    const chapters = canvas.getByRole("group");
+    await expect(chapters).not.toHaveAttribute("open");
+    await userEvent.click(canvas.getByText("Chapters"));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /II\. The Open Road/ }),
+    );
+    await expect(args.onOpen).toHaveBeenCalledWith("read", {
+      block: mockBook.content.find((b) => b.text === "II. The Open Road")?.id,
+    });
   },
 };
 
