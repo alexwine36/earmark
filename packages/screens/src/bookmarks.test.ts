@@ -16,12 +16,11 @@ const at = (i: number) => blocks[i]?.id ?? "";
 
 test("a place is marked once per block, whatever the playhead; without text, per 10 s", () => {
   const list = [mark(at(3), 12_000)];
-  expect(bookmarkAt(list, { blockId: at(3) })).toBe(list[0]);
-  expect(bookmarkAt(list, { blockId: at(3), ms: 99_000 })).toBe(list[0]);
-  expect(bookmarkAt(list, { blockId: at(4) })).toBeUndefined();
+  expect(bookmarkAt(list, blocks, map, 3, 0)).toBe(list[0]);
+  expect(bookmarkAt(list, blocks, map, 4, 0)).toBeUndefined();
   const audio = [mark("", 12_000)];
-  expect(bookmarkAt(audio, { blockId: "", ms: 19_999 })).toBe(audio[0]);
-  expect(bookmarkAt(audio, { blockId: "", ms: 20_000 })).toBeUndefined();
+  expect(bookmarkAt(audio, [], null, -1, 1)).toBe(audio[0]);
+  expect(bookmarkAt(audio, [], null, -1, 2)).toBeUndefined();
 });
 
 test("a bookmark opens at its block when reading, and at its time when listening", () => {
@@ -51,4 +50,7 @@ test("a bookmark set in the audiobook before pairing finds its block through the
     block: at(6),
   });
   expect(bookmarkIndex(blocks, null, mark("", t))).toBe(-1);
+  // So the reader shows its block as marked, and a tap there unmarks it.
+  const paired = [mark("", t)];
+  expect(bookmarkAt(paired, blocks, map, 6, 0)).toBe(paired[0]);
 });

@@ -626,15 +626,19 @@ export const BookmarkedPlace: Story = {
   },
 };
 
-const added = fn(async (_: string, b: object) => ({
-  id: "9",
-  blockId: "",
-  ms: null,
-  note: null,
-  createdAt: 0,
-  ...b,
-}));
-/** In the player, the bookmark keeps the playhead with its block. */
+// Answers after 100 ms, as over the network.
+const added = fn(async (_: string, b: object) => {
+  await new Promise((r) => setTimeout(r, 100));
+  return {
+    id: "9",
+    blockId: "",
+    ms: null,
+    note: null,
+    createdAt: 0,
+    ...b,
+  };
+});
+/** In the player, the bookmark keeps the playhead with its block; a double tap marks it once. */
 export const BookmarkWhileListening: Story = {
   args: {
     mode: "listen",
@@ -651,8 +655,10 @@ export const BookmarkWhileListening: Story = {
     const mark = await canvas.findByRole("button", { name: "Bookmark" });
     await expect(mark).toHaveAttribute("aria-pressed", "false");
     await expectPlayhead(start(2) + 500);
-    await userEvent.click(mark);
+    // A double tap marks it once.
+    await userEvent.dblClick(mark);
     await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "true"));
+    await expect(added).toHaveBeenCalledOnce();
     const [, sent] = added.mock.calls[0] ?? [];
     await expect(sent).toEqual({
       blockId: id(2),

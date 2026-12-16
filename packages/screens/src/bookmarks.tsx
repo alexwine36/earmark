@@ -5,7 +5,7 @@ import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { cn } from "@repo/ui/lib/utils";
 import { Bookmark as BookmarkIcon, Pencil, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "./account";
 import type { OpenAt } from "./book-page";
 import { placeOf } from "./chapters";
@@ -16,14 +16,21 @@ import { blockAt } from "./sync";
 /** Without text, a place is a stretch of audio this long. */
 export const TICK_MS = 10_000;
 
-/** What makes two bookmarks the same place: the block, or without text the audio stretch. */
-const placeKey = (blockId: string, ms?: number | null) =>
-  blockId || `${Math.floor((ms ?? 0) / TICK_MS)}`;
-
-/** The bookmark at a place, if there is one. */
-export const bookmarkAt = (list: Bookmark[], here: NewBookmark) =>
-  list.find(
-    (b) => placeKey(b.blockId, b.ms) === placeKey(here.blockId, here.ms),
+/**
+ * The bookmark at block `i`, if there is one; without text, in the audio stretch `tick`
+ * (the playhead over `TICK_MS`).
+ */
+export const bookmarkAt = (
+  list: Bookmark[],
+  blocks: ContentBlock[],
+  map: BlockMap | null,
+  i: number,
+  tick: number,
+) =>
+  list.find((b) =>
+    blocks.length
+      ? bookmarkIndex(blocks, map, b) === i
+      : Math.floor((b.ms ?? 0) / TICK_MS) === tick,
   );
 
 /**
@@ -60,12 +67,13 @@ export function useBookmarks(
   initial: Bookmark[],
 ) {
   const [list, setList] = useState(initial);
-  const [busy, setBusy] = useState(false);
+  // A ref, not state: two taps before the next render must still see the first.
+  const busy = useRef(false);
   const [error, setError] = useState<string>();
   /** Runs one change at a time, so a second tap can't act on what's no longer shown. */
   const change = async (f: () => Promise<(l: Bookmark[]) => Bookmark[]>) => {
-    if (busy) return;
-    setBusy(true);
+    if (busy.current) return;
+    busy.current = true;
     try {
       const next = await f();
       setList(next);
@@ -73,7 +81,7 @@ export function useBookmarks(
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      busy.current = false;
     }
   };
   const remove = (id: string) =>
@@ -84,16 +92,14 @@ export function useBookmarks(
   return {
     list,
     error,
-    /** Marks `here`, or unmarks it when it's marked. */
-    toggle: (here: NewBookmark) => {
-      const on = bookmarkAt(list, here);
-      return on
+    /** Unmarks the place when `on` is its bookmark (`bookmarkAt`), else marks `here`. */
+    toggle: (here: NewBookmark, on: Bookmark | undefined) =>
+      on
         ? remove(on.id)
         : change(async () => {
             const made = await client.addBookmark(bookId, here);
             return (l) => [...l, made];
-          });
-    },
+          }),
     setNote: (id: string, note: string) =>
       change(async () => {
         const changed = await client.setBookmarkNote(bookId, id, note);
@@ -221,7 +227,12 @@ export function BookmarkList({
                   placeholder="A note, then Enter"
                   defaultValue={b.note ?? ""}
                   autoFocus
-                  onKeyDown={(e) => e.key === "Escape" && setEditing(undefined)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape") return;
+                    // A blur on the way out saves the note as it was.
+                    e.currentTarget.value = b.note ?? "";
+                    setEditing(undefined);
+                  }}
                   onBlur={(e) =>
                     e.currentTarget.isConnected &&
                     e.currentTarget.form?.requestSubmit()

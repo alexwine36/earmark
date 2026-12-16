@@ -293,10 +293,11 @@ function Book({
     blockId: blocks[at]?.id ?? "",
     ms: mode === "listen" ? Math.round(player.ms) : null,
   });
+  const marked = bookmarkAt(bookmarks.list, blocks, map, at, tick);
   const bookmark = (
     <BookmarkButton
-      on={!!bookmarkAt(bookmarks.list, { ...here(), ms: tick * TICK_MS })}
-      onToggle={() => bookmarks.toggle(here())}
+      on={!!marked}
+      onToggle={() => bookmarks.toggle(here(), marked)}
     />
   );
 
