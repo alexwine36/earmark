@@ -465,9 +465,13 @@ pub async fn split(
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
     review(s, id, r, |_, m, r| {
-        let d = Decision::split(m, key(r)?)
-            .ok_or_else(|| conflict("that copy isn't part of this book, or is all of it"))?;
-        Ok(vec![d])
+        let d = Decision::split(m, key(r)?);
+        if d.is_empty() {
+            return Err(conflict(
+                "that copy isn't part of this book, or is all of it",
+            ));
+        }
+        Ok(d)
     })
     .await
 }

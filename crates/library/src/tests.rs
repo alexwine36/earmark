@@ -914,10 +914,10 @@ fn review_actions_become_decisions() {
         by: None,
     };
     assert_eq!(Decision::confirm(&m), [pair(e, a), keep(a, &[dup])]);
-    assert_eq!(Decision::split(&m, a), Some(split(e, a)));
-    assert_eq!(Decision::split(&m, e), Some(split(a, e)));
-    assert_eq!(Decision::split(&m, dup), Some(split(a, dup)));
-    assert_eq!(Decision::split(&m, "/nope"), None);
+    assert_eq!(Decision::split(&m, a), [split(e, a)]);
+    assert_eq!(Decision::split(&m, e), [split(a, e)]);
+    assert_eq!(Decision::split(&m, dup), [split(a, dup)]);
+    assert_eq!(Decision::split(&m, "/nope"), []);
     assert_eq!(Decision::choose(&m, dup), Some(keep(dup, &[a])));
     assert_eq!(Decision::choose(&m, e), None, "no other ebook copy");
 
@@ -932,7 +932,7 @@ fn review_actions_become_decisions() {
     assert_eq!(Decision::pair(&au, &eb), Some(pair(e, a)));
     assert_eq!(Decision::pair(&eb, &eb), None);
     assert_eq!(Decision::pair(&m, &eb), None, "already has both formats");
-    assert_eq!(Decision::split(&eb, e), None);
+    assert_eq!(Decision::split(&eb, e), []);
 
     // Joining: a format both have is joined, else the two are paired.
     let e2 = single(source("/e2.epub", Format::Ebook, true));
@@ -948,6 +948,39 @@ fn review_actions_become_decisions() {
     assert_eq!(
         Decision::join(&m, &both),
         Some(vec![join(e, "/e2.epub"), join(a, "/a2.m4b")])
+    );
+}
+
+/// Three copies joined into one, the last chosen: taking out the middle one takes out
+/// that one, whatever order the paths sort in.
+#[test]
+fn a_joined_copy_split_off_leaves_alone() {
+    let (a, b, c) = ("/e/1.epub", "/e/2.epub", "/e/3.epub");
+    let found = scan(
+        &[(a, 1), (b, 1), (c, 1)],
+        &[
+            (a, "Wonder", "R. J. Palacio"),
+            (b, "Wonderland", "Jane Doe"),
+            (c, "Dune", "Frank Herbert"),
+        ],
+    );
+    let mut decisions = vec![join(a, b), join(a, c), keep(c, &[a, b])];
+    let m = match_books(&found, &decisions, &HashSet::new())[0]
+        .matched
+        .clone();
+    let split = Decision::split(&m, b);
+    decisions.retain(|old| !split.iter().any(|n| n.replaces(old)));
+    decisions.extend(split);
+    let got: Vec<String> = match_books(&found, &decisions, &HashSet::new())
+        .iter()
+        .map(summary)
+        .collect();
+    assert_eq!(
+        got,
+        [
+            format!("Dune | Frank Herbert | e:{c} | a:- |  | +{a}"),
+            format!("Wonderland | Jane Doe | e:{b} | a:- | "),
+        ]
     );
 }
 

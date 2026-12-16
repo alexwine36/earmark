@@ -172,16 +172,25 @@ impl Decision {
         out
     }
 
-    /// Takes copy `key` out of the book: its other format if it's in use, else (an unused
-    /// copy) the copy in use of its format. `None` if there's nothing to split it from.
+    /// Takes copy `key` out of the book: from its other format if it's in use, else (an
+    /// unused copy) from every other copy of its format, so no join holds it in. Empty if
+    /// there's nothing to split it from.
     #[must_use]
-    pub fn split(m: &Match, key: &str) -> Option<Self> {
-        let s = m.sources.iter().find(|s| s.key == key)?;
-        let format = if s.in_use { other(s.format) } else { s.format };
-        Some(Self::Split {
-            a: in_use(m, format)?.key.clone(),
-            b: key.into(),
-        })
+    pub fn split(m: &Match, key: &str) -> Vec<Self> {
+        let Some(s) = m.sources.iter().find(|s| s.key == key) else {
+            return Vec::new();
+        };
+        let from = if s.in_use {
+            in_use(m, other(s.format))
+                .map(|x| x.key.clone())
+                .into_iter()
+                .collect()
+        } else {
+            others(m, s.format, key)
+        };
+        from.into_iter()
+            .map(|a| Self::Split { a, b: key.into() })
+            .collect()
     }
 
     /// Uses copy `key` over the book's other copies of its format.
