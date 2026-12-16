@@ -40,7 +40,9 @@ export function clock(ms: number) {
 /** "12 min" or "less than a minute". */
 export function minutes(ms: number) {
   const m = Math.round(ms / 60_000);
-  return m < 1 ? "less than a minute" : `${m} min`;
+  if (m < 1) return "less than a minute";
+  const h = Math.floor(m / 60);
+  return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
 }
 
 /** Real time from audio time `ms` to `end`, at playback `rate`. */

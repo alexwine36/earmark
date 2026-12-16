@@ -71,7 +71,7 @@ const SECTION = /^(chapter|part)\s+\S+\.?$/i;
 const UNNARRATED =
   /^(index|bibliography|(selected )?sources|acknowledge?ments|glossary|(illustration|photo(graph)?|picture|image) credits|((main|principal) )?characters|list of characters)\b/i;
 
-/** Not in the audio, by its name or as a section of the notes: left out of the synced count. */
+/** Not in the audio, by its name or as a section of the notes: left out of the synced share. */
 export const unnarrated = (c: TocEntry) =>
   !!c.nested || NOTES.test(c.title) || UNNARRATED.test(c.title);
 

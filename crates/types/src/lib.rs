@@ -219,7 +219,7 @@ pub struct MappedBlock {
 
 impl BlockMap {
     /// Share of blocks that have a time (anchored or guessed), 0–100.
-    // Whole-book progress, shown while processing; the book page counts narrated chapters.
+    // Whole-book progress, shown while processing; the book page weighs only the narrated chapters.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
         let synced = self.blocks.iter().filter(|b| b.start_ms.is_some()).count();

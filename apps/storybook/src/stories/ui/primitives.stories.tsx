@@ -46,7 +46,9 @@ export const BookSheet: Story = {
       <SheetContent>
         <SheetHeader>
           <SheetTitle>Middlemarch</SheetTitle>
-          <SheetDescription>Synced through chapter 35 of 86.</SheetDescription>
+          <SheetDescription>
+            About 41% synced (9 h 50 min of 24 h).
+          </SheetDescription>
         </SheetHeader>
       </SheetContent>
     </Sheet>

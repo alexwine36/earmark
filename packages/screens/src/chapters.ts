@@ -33,22 +33,32 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
 }
 
 /**
- * The book page's sync line: of the narrated chapters (not `unnarrated`), how many from the
- * start are synced, closely or surely, without a gap; and when notes are left out of that
- * count, a note saying so. Nothing narrated synced (no map, no match) isn't synced yet.
+ * The book page's sync bar and line, which agree: the narrated chapters (not `unnarrated`),
+ * each weighing its block count, and the share of them synced, closely or surely, with the
+ * audio time it stands for; and when notes are left out, a note saying so. Nothing narrated
+ * synced (no map, no match) isn't synced yet.
  */
-export function syncWords(list: Chapter[]): { line: string; note?: string } {
-  const narrated = list.filter((c) => !unnarrated(c));
-  const synced = (c: Chapter) =>
-    c.state === "anchored" || c.state === "guessed";
-  if (!narrated.some(synced)) return { line: "Not synced yet" };
-  const gap = narrated.findIndex((c) => !synced(c));
-  return {
-    line: `Synced through chapter ${gap === -1 ? narrated.length : gap} of ${narrated.length}`,
-    note: list.some((c) => NOTES.test(c.title))
-      ? "Notes and sources aren't narrated, so they aren't counted."
-      : undefined,
-  };
+export function syncOf(list: Chapter[], totalMs: number) {
+  const bar = list
+    .filter((c) => !unnarrated(c))
+    .map((c) => ({ state: c.state, size: c.last - c.first + 1 }));
+  const sum = (s: typeof bar) => s.reduce((n, c) => n + c.size, 0);
+  const done = sum(
+    bar.filter((c) => c.state === "anchored" || c.state === "guessed"),
+  );
+  const all = sum(bar);
+  if (!done) return { bar, line: "Not synced yet" };
+  // Never "about 100%" short of it, nor "about 0%" past nothing.
+  const pct = Math.min(99, Math.max(1, Math.round((100 * done) / all)));
+  const time = (of: string) => (totalMs ? ` (${of})` : "");
+  const line =
+    done === all
+      ? `Fully synced${time(minutes(totalMs))}`
+      : `About ${pct}% synced${time(`${minutes((totalMs * done) / all)} of ${minutes(totalMs)}`)}`;
+  const note = list.some((c) => NOTES.test(c.title))
+    ? "Notes and sources aren't narrated, so they aren't counted."
+    : undefined;
+  return { bar, line, note };
 }
 
 /** The audio chapter playing at `ms`: its index, -1 before the first. */

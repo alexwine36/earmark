@@ -53,7 +53,7 @@ export const WithCover: Story = {
       await canvas.findByText(/^I\. The River Bank · .* left in the chapter$/),
     ).toBeInTheDocument();
     await expect(
-      canvas.getByText("Synced through chapter 2 of 3"),
+      canvas.getByText("About 74% synced (6 min of 8 min)"),
     ).toBeInTheDocument();
     await expect(
       canvas.getByText("Paired by title and author"),
@@ -162,15 +162,15 @@ const withNotes = (): MockBook => {
 };
 
 /**
- * Endnotes: their sections sit inside Notes, not among the chapters, and the synced count
- * leaves them out, saying so.
+ * Endnotes: their sections sit inside Notes, not among the chapters, and the synced share
+ * and the bar leave them out, saying so.
  */
 export const WithNotes: Story = {
   args: { client: mockClient(undefined, withNotes()) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      await canvas.findByText("Synced through chapter 2 of 3"),
+      await canvas.findByText("About 74% synced (6 min of 8 min)"),
     ).toBeInTheDocument();
     await expect(
       canvas.getByText(
