@@ -417,8 +417,8 @@ export function Reader(p: ReaderProps) {
   const onClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
     const link = t.closest<HTMLElement>("[data-link]")?.dataset.link;
-    const to = blocks.findIndex((b) => b.id === link);
-    if (link && !endsSwipe() && to >= 0) return go(to);
+    const to = link ? blocks.findIndex((b) => b.id === link) : -1;
+    if (to >= 0 && !endsSwipe()) return go(to);
     if (t.closest("button, a")) return;
     if (endsSwipe() || getSelection()?.isCollapsed === false) return;
     const hit = t.closest<HTMLElement>("[data-i]");

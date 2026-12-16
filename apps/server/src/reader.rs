@@ -42,6 +42,12 @@ pub struct Content {
 }
 
 impl Content {
+    /// An image's tag: the file's, not the text's, since an image can change while the text
+    /// doesn't.
+    fn asset_etag(&self, href: &str) -> String {
+        etag_of((&self.epub, self.modified, href))
+    }
+
     fn read(epub: String, modified: Option<SystemTime>) -> anyhow::Result<Self> {
         let path = Path::new(&epub);
         let book = text::read_epub(path).with_context(|| format!("reading {epub}"))?;
@@ -70,14 +76,6 @@ impl Content {
             epub,
             modified,
         })
-    }
-}
-
-impl Content {
-    /// An image's tag: the file's, not the text's, since an image can change while the text
-    /// doesn't.
-    fn asset_etag(&self, href: &str) -> String {
-        etag_of((&self.epub, self.modified, href))
     }
 }
 

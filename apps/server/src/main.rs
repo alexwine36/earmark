@@ -714,7 +714,6 @@ mod tests {
         z.finish().unwrap();
     }
 
-    /// A two-chapter EPUB with a heading, a paragraph and an image.
     /// An EPUB of two chapters: a heading and `words`, then an image whose bytes are `png`.
     pub fn tiny_epub(path: &Path, words: &str, png: &[u8]) {
         let c1 = format!("<html><body><h1>One</h1><p>{words}</p></body></html>");

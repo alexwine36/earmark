@@ -318,7 +318,7 @@ fn link_target(spine: &[String], blocks: &[Block], b: &Block) -> Option<String> 
     let to = u32::try_from(spine.iter().position(|p| *p == file)?).ok()?;
     let mut there = blocks.iter().filter(|t| t.id.spine == to);
     let first = there.clone().next()?;
-    let held = there.find(|t| !fragment.is_empty() && t.ids.iter().any(|i| *i == fragment));
+    let held = there.find(|t| !fragment.is_empty() && t.ids.contains(&fragment));
     Some(held.unwrap_or(first).id.to_string())
 }
 
@@ -498,8 +498,8 @@ fn walk(
                             .as_element()
                             .is_some_and(|e| BLOCK_TAGS.contains(&e.name()))
                     });
+                pending.extend(e.id().map(String::from));
                 if is_img(name) {
-                    pending.extend(e.id().map(String::from));
                     push(out, pending, image_block(child, child_path, spine, *pos));
                 } else if is_leaf_block {
                     let start = *pos;
@@ -516,25 +516,22 @@ fn walk(
                     // shortcut: only a paragraph that is one link (contents pages); links inside
                     // prose stay text until a book needs them. Not a heading, whose link is
                     // usually back to the contents.
-                    let mut links = child.descendants().filter(|d| {
-                        d.value()
-                            .as_element()
-                            .is_some_and(|e| e.name() == "a" && e.attr("href").is_some())
+                    let mut links = child.descendants().filter_map(|d| {
+                        let e = d.value().as_element().filter(|e| e.name() == "a")?;
+                        Some((d, e.attr("href")?))
                     });
                     let link = match (links.next(), links.next()) {
-                        (Some(a), None) if !heading => {
+                        (Some((a, href)), None) if !heading => {
                             let mut said = String::new();
                             spoken_text(a, &mut said);
-                            (collapse(&said) == text).then(|| {
-                                let e = a.value().as_element().expect("filtered to elements");
-                                e.attr("href").unwrap_or_default().to_string()
-                            })
+                            (collapse(&said) == text).then(|| href.to_string())
                         }
                         _ => None,
                     };
                     pending.extend(
                         child
                             .descendants()
+                            .skip(1)
                             .filter_map(|d| d.value().as_element()?.id())
                             .map(String::from),
                     );
@@ -565,7 +562,6 @@ fn walk(
                         push(out, pending, image_block(img, path, spine, *pos));
                     }
                 } else {
-                    pending.extend(e.id().map(String::from));
                     walk(child, &child_path, spine, pos, out, pending);
                 }
             }

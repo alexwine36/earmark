@@ -326,21 +326,23 @@ function Synopsis({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
-  const opened = useRef(open);
-  opened.current = open;
   // Measured while clamped (open, nothing overflows), again on a resize (rotation) and once
   // the reading font has loaded: it swaps in after the first layout.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (open || !el) return;
+    let live = true;
     const measure = () =>
-      opened.current || setLong(el.scrollHeight > el.clientHeight + 1);
+      live && setLong(el.scrollHeight > el.clientHeight + 1);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     document.fonts?.ready.then(measure);
-    return () => ro.disconnect();
-  }, []);
+    return () => {
+      live = false;
+      ro.disconnect();
+    };
+  }, [open]);
   return (
     <section aria-label="About this book">
       <p
