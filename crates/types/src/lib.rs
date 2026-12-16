@@ -390,7 +390,7 @@ pub struct LibraryBook {
     pub series: Option<String>,
     /// The book's number in the series ("2", "2.5"), when known.
     pub series_number: Option<String>,
-    /// Who reads the audiobook, as its tags say ("Ray Porter").
+    /// Who reads the audiobook, from its tags or the EPUB ("Ray Porter").
     pub narrator: Option<String>,
     /// Reading position, 0–100.
     pub progress: u8,

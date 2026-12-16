@@ -474,8 +474,7 @@ fn strip_brackets(s: &str) -> String {
 }
 
 /// A number in a series as stored: "1.0" is "1", "2/7" is "2"; `None` if it isn't one.
-#[must_use]
-pub fn index(n: &str) -> Option<String> {
+fn index(n: &str) -> Option<String> {
     let n: f64 = n.split('/').next()?.trim().parse().ok()?;
     (n.is_finite() && n >= 0.0).then(|| n.to_string())
 }

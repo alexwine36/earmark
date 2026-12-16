@@ -220,7 +220,7 @@ export type LibraryBook = {
 	series?: string | null,
 	/**  The book's number in the series ("2", "2.5"), when known. */
 	seriesNumber?: string | null,
-	/**  Who reads the audiobook, as its tags say ("Ray Porter"). */
+	/**  Who reads the audiobook, from its tags or the EPUB ("Ray Porter"). */
 	narrator?: string | null,
 	/**  Reading position, 0–100. */
 	progress: number,
