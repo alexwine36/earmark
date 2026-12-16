@@ -1,7 +1,7 @@
 // The book page's chapters, sync map and position line, as pure functions of the book's text,
 // map and position (docs/ux.md, "Confidence" and "Core flows").
 import type { AudioChapter, Place, State } from "@repo/bindings";
-import { chapterKeys, NOTES, type TocEntry, toc, tocAt } from "./book-state";
+import { chapterKeys, type TocEntry, toc, tocAt } from "./book-state";
 import type { BlockMap, ContentBlock } from "./client";
 import { minutes } from "./player";
 import { chapterSpan } from "./sync";
@@ -19,7 +19,8 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
   return toc(blocks).map((c): Chapter => {
     if (!map) return c;
     const count = { anchored: 0, guessed: 0, unresolved: 0 };
-    for (const b of map.blocks.slice(c.first, c.last + 1)) count[b.state]++;
+    const [first, last] = c.whole ?? [c.first, c.last];
+    for (const b of map.blocks.slice(first, last + 1)) count[b.state]++;
     const { anchored: a, guessed: g, unresolved: u } = count;
     // Synced or not first, so 35 anchored and 30 guessed outweigh 35 unresolved.
     const state: State =
@@ -30,14 +31,17 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
 
 /**
  * The book page's sync bar and line, which agree: the narrated chapters (not `unnarrated`),
- * each weighing its block count, and the share of them synced, closely or surely, with the
+ * each weighing its block count (a chapter the book's contents splits counts once, whole), and the share of them synced, closely or surely, with the
  * audio time it stands for; and when notes are left out, a note saying so. Nothing narrated
  * synced (no map, no match) isn't synced yet.
  */
 export function syncOf(list: Chapter[], totalMs: number) {
   const bar = list
-    .filter((c) => !c.unnarrated)
-    .map((c) => ({ state: c.state, size: c.last - c.first + 1 }));
+    .filter((c) => !c.unnarrated && (c.whole?.[0] ?? c.first) === c.first)
+    .map((c) => {
+      const [first, last] = c.whole ?? [c.first, c.last];
+      return { state: c.state, size: last - first + 1 };
+    });
   const sum = (s: typeof bar) => s.reduce((n, c) => n + c.size, 0);
   const done = sum(
     bar.filter((c) => c.state === "anchored" || c.state === "guessed"),
@@ -53,7 +57,7 @@ export function syncOf(list: Chapter[], totalMs: number) {
       ? `Fully synced${totalMs ? ` (${total})` : ""}`
       : // No "(8 min of 8 min)" when the synced time rounds to the whole.
         `About ${pct}% synced${totalMs && synced !== total ? ` (${synced} of ${total})` : ""}`;
-  const note = list.some((c) => NOTES.test(c.title))
+  const note = list.some((c) => c.notes)
     ? "Notes and sources aren't narrated, so they aren't counted."
     : undefined;
   return { bar, line, note };

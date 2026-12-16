@@ -359,27 +359,46 @@ fn read_toc<R: Read + Seek>(
         return Vec::new();
     };
     let mut out: Vec<TocEntry> = Vec::new();
-    for (title, depth, href) in entries {
-        let Some((block, true)) = target(spine, blocks, &path, &href) else {
-            continue;
+    // The entries the next one may be inside: its depth in the file, and its depth as listed
+    // (`None`: left out, so what's inside it is top-level).
+    let mut open: Vec<(u32, Option<u32>)> = Vec::new();
+    for (title, raw, href) in entries {
+        while open.last().is_some_and(|&(d, _)| d >= raw) {
+            open.pop();
+        }
+        let depth = match open.last() {
+            Some(&(_, Some(d))) => d + 1,
+            _ => 0,
+        };
+        let block = match target(spine, blocks, &path, &href) {
+            Some((block, true)) if !title.is_empty() => block,
+            _ => {
+                open.push((raw, None));
+                continue;
+            }
         };
         match out.last_mut() {
-            _ if title.is_empty() => {}
             // Entries that start at one block (a part and its first chapter) are one.
-            Some(last) if last.block == block => last.title = format!("{}: {title}", last.title),
-            _ => out.push(TocEntry {
-                title,
-                depth,
-                block,
-            }),
+            Some(last) if last.block == block => {
+                last.title = format!("{}: {title}", last.title);
+                open.push((raw, Some(last.depth)));
+            }
+            _ => {
+                out.push(TocEntry {
+                    title,
+                    depth,
+                    block,
+                });
+                open.push((raw, Some(depth)));
+            }
         }
     }
     out
 }
 
-/// (title, depth, href) of each linked entry of a `nav.xhtml`'s contents (`epub:type="toc"`
-/// or `role="doc-toc"`, never its landmarks or page list); an entry without a link (a
-/// `<span>` heading) is left out, and its entries keep their depth.
+/// (title, depth, href) of each entry of a `nav.xhtml`'s contents (`epub:type="toc"` or
+/// `role="doc-toc"`, never its landmarks or page list); an entry without a link (a `<span>`
+/// heading) has an empty href.
 fn nav_xhtml(html: &str) -> Vec<(String, u32, String)> {
     let doc = Html::parse_document(html);
     let navs: Vec<NodeRef> = doc
@@ -400,17 +419,15 @@ fn nav_xhtml(html: &str) -> Vec<(String, u32, String)> {
     };
     let is = |n: NodeRef, name: &str| n.value().as_element().is_some_and(|e| e.name() == name);
     nav.descendants()
-        .filter_map(|a| {
-            let href = a
-                .value()
-                .as_element()
-                .filter(|e| e.name() == "a")?
-                .attr("href")?;
+        .filter(|n| is(*n, "li"))
+        .filter_map(|li| {
+            let label = li.children().find(|c| is(*c, "a") || is(*c, "span"))?;
+            let href = label.value().as_element()?.attr("href").unwrap_or_default();
             let mut text = String::new();
-            spoken_text(a, &mut text);
-            let lis = a.ancestors().take_while(|n| n.id() != nav.id());
+            spoken_text(label, &mut text);
+            let lis = li.ancestors().take_while(|n| n.id() != nav.id());
             let depth = u32::try_from(lis.filter(|n| is(*n, "li")).count()).ok()?;
-            Some((collapse(&text), depth.saturating_sub(1), href.to_string()))
+            Some((collapse(&text), depth, href.to_string()))
         })
         .collect()
 }
@@ -1167,7 +1184,8 @@ mod tests {
               <li><a href="/OEBPS/text/ch.xhtml#two"> Two
                 </a></li>
               <li><a href="text/ch.xhtml#gone">Lost</a></li>
-              <li><a href="text/notes.xhtml">Notes</a><a href="text/notes.xhtml">Endnotes</a><ol>
+              <li><a href="text/notes.xhtml">Notes</a></li>
+              <li><a href="text/notes.xhtml">Endnotes</a><ol>
                 <li><a href="text/notes.xhtml#n1">Chapter 1</a></li>
                 <li><span>Unlinked</span><ol><li><a href="text/notes.xhtml#n2">Chapter 2</a></li></ol></li>
               </ol></li>
@@ -1202,9 +1220,9 @@ mod tests {
             r#" toc="ncx""#,
         );
         let landmarks = r#"<html><body><nav epub:type="landmarks"><ol><li><a href="text/notes.xhtml">Notes</a></li></ol></nav></body></html>"#;
-        // The nav's unlinked <span> entry is left out; its entry keeps its depth.
+        // The nav's unlinked <span> entry is left out, and what's inside it is top-level.
         for (name, opf, nav_text, ncx_text, deepest) in [
-            ("nav.epub", &epub3, nav, "", 2),
+            ("nav.epub", &epub3, nav, "", 0),
             ("ncx.epub", &epub2, "", ncx, 1),
             ("both.epub", &both, landmarks, ncx, 1),
         ] {

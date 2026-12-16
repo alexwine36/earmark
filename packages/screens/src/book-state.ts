@@ -62,7 +62,7 @@ const FRONT =
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 /** The endnotes' heading. */
-export const NOTES =
+const NOTES =
   /^(((end|reference|source) ?)?notes( (and|on) sources)?|a note on (the )?sources)\.?$/i;
 /** A part of the book: "Part One", "Book II: The Return". */
 const PART = /^(part|book)\s/i;
@@ -131,22 +131,46 @@ export type TocEntry = {
   last: number;
   nested?: true;
   unnarrated?: true;
+  /** It's the notes, by its heading: the sync line says they aren't counted. */
+  notes?: true;
+  /**
+   * The chapter it's a part of, by its headings, when the book's own contents splits that:
+   * its sync state and its share of the sync are the whole chapter's.
+   */
+  whole?: [number, number];
 };
+
+/** A table of contents' name for where to start reading, not a chapter's. */
+const START = /^(begin reading|start( reading| here)?)$/i;
 
 /**
  * The book's chapters, named one way for the book page and the reader's Contents. Their
  * headings decide where chapters run and which are narrated (`headingToc`). The book's own
  * table of contents (`ContentBlock.nav`), where it has one, only names and nests them: an
  * entry on a chapter's opening (up to its first paragraph) names it, and one further in starts
- * a chapter there, with the same narration. An entry outside every chapter (front or back
- * matter) is left out, and one is nested only inside another that's listed.
+ * a part of it there, to name and open. An entry outside every chapter (front or back matter)
+ * is left out, and one is nested only inside another that's listed.
  */
 export function toc(blocks: ContentBlock[]) {
   const out: TocEntry[] = [];
-  // The depths of the listed entries the next one may be inside.
-  const open: number[] = [];
+  // The entries the next one may be inside: their depths, and whether they're listed.
+  const open: { depth: number; listed: boolean }[] = [];
+  /** Puts an entry at `depth` in `open`: whether it's inside a listed one. */
+  const place = (depth: number, listed: boolean) => {
+    while ((open.at(-1)?.depth ?? -1) >= depth) open.pop();
+    const inside = !!open.at(-1)?.listed;
+    open.push({ depth, listed });
+    return inside;
+  };
+  let from = 0;
   for (const c of headingToc(blocks)) {
-    let at: TocEntry = { ...c };
+    for (let i = from; i < c.first; i++) {
+      const nav = blocks[i]?.nav;
+      if (nav) place(nav.depth, false);
+    }
+    from = c.last + 1;
+    const head: TocEntry = { ...c };
+    let at = head;
     out.push(at);
     const k = blocks
       .slice(c.first, c.last + 1)
@@ -155,10 +179,10 @@ export function toc(blocks: ContentBlock[]) {
     let named = false;
     for (let i = c.first; i <= c.last; i++) {
       const nav = blocks[i]?.nav;
-      if (!nav) continue;
-      while ((open.at(-1) ?? -1) >= nav.depth) open.pop();
-      const nested = (c.nested || open.length > 0) && { nested: true as const };
-      open.push(nav.depth);
+      if (!nav || START.test(nav.title)) continue;
+      const nested = (place(nav.depth, true) || c.nested) && {
+        nested: true as const,
+      };
       if (!named && i <= opening) {
         named = true;
         at.title = nav.title;
@@ -166,10 +190,12 @@ export function toc(blocks: ContentBlock[]) {
         continue;
       }
       at.last = i - 1;
+      head.whole = [c.first, c.last];
       at = {
         title: nav.title,
         first: i,
         last: c.last,
+        whole: head.whole,
         ...nested,
         ...(c.unnarrated && { unnarrated: true as const }),
       };
@@ -252,8 +278,10 @@ function headingToc(blocks: ContentBlock[]) {
     c.nested = true;
     c.unnarrated = true;
   }
-  for (const c of out)
-    if (NOTES.test(c.title) || UNNARRATED.test(c.title)) c.unnarrated = true;
+  for (const c of out) {
+    if (NOTES.test(c.title)) c.notes = true;
+    if (c.notes || UNNARRATED.test(c.title)) c.unnarrated = true;
+  }
   return out;
 }
 

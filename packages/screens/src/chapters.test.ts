@@ -425,6 +425,50 @@ test("a table of contents names chapters, and starts one partway through a file"
   );
 });
 
+test("a chapter the contents splits keeps the sync of the whole", () => {
+  // One chapter of ten blocks; the contents starts a "Coda" at its eighth.
+  const long = () => {
+    const b = book("One");
+    for (let n = 0; n < 8; n++)
+      b.push({ id: `0:p${n}`, spine: 0, kind: "paragraph", text: "Text." });
+    return b;
+  };
+  for (const unsynced of [
+    [7, 8, 9],
+    [0, 1, 2, 3, 4, 5, 6],
+  ]) {
+    const plain = long();
+    const split = withNav(long(), [0, "One"], [7, "Coda"]);
+    expect(toc(split).map((c) => c.title)).toEqual(["One", "Coda"]);
+    expect(syncOf(chapters(split, mapOf(split, unsynced)), HOUR)).toEqual(
+      syncOf(chapters(plain, mapOf(plain, unsynced)), HOUR),
+    );
+  }
+});
+
+test("an entry is nested only inside a listed one", () => {
+  // "Also by Me" is back matter, left out: what's inside it isn't inside Chapter 10.
+  const b = withNav(
+    book("Chapter 10", "Also by Me", "Book A"),
+    [0, "Chapter 10"],
+    [2, "Also by Me"],
+    [4, "Book A", 1],
+  );
+  expect(toc(b).map((c) => [c.title, c.nested ?? false])).toEqual([
+    ["Chapter 10", false],
+    ["Book A", false],
+  ]);
+});
+
+test("renamed by the contents, the notes still say they aren't counted", () => {
+  const b = withNav(book("One", "Notes"), [2, "Endnotes and Further Reading"]);
+  expect(toc(b).at(-1)?.title).toBe("Endnotes and Further Reading");
+  expect(syncOf(chapters(b, mapOf(b)), HOUR).note).toBeDefined();
+  // A name for where to start reading doesn't rename a chapter.
+  const start = withNav(book("One", "Two"), [0, "Begin Reading"]);
+  expect(toc(start).map((c) => c.title)).toEqual(["One", "Two"]);
+});
+
 test("a Notes heading mid-book, or a chapter named Notes, nests nothing", () => {
   const none = (...titles: string[]) =>
     toc(book(...titles)).every((c) => !c.nested);
