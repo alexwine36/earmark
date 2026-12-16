@@ -15,6 +15,7 @@ import type {
   LibraryBook,
   LibraryStatus,
   Me,
+  MobilePending,
   Mode,
   NewBookmark,
   NewUser,
@@ -44,6 +45,7 @@ export type {
   Health,
   LibraryBook,
   Me,
+  MobilePending,
   Mode,
   OidcSignIn,
   Position,
@@ -71,6 +73,10 @@ export interface DataClient {
    * The sign-in page's password form for a sign-in the app started (`mobile`: its id):
    * where the browser goes back to the app. The browser stays signed out.
    */
+  /** A sign-in the app started (`mobile`: its id), for the page to ask about first. */
+  mobilePending(mobile: string): Promise<MobilePending>;
+  /** The user said yes to it: this browser may finish it. */
+  confirmMobile(mobile: string): Promise<void>;
   mobileSignIn(
     mobile: string,
     username: string,

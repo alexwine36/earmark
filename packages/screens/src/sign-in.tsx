@@ -107,10 +107,20 @@ export function SignInScreen({
 }) {
   const { client, onProvider, error } = props;
   const oidc = useAuth(client)?.oidc;
-  const launch = oidc?.autoLaunch && !local && !error;
+  const [confirmed, setConfirmed] = useState(false);
+  // Never for the app: the user says yes on this page first.
+  const launch = oidc?.autoLaunch && !local && !error && !mobile;
   useEffect(() => {
     if (launch) onProvider();
   }, [launch, onProvider]);
+  if (mobile && !confirmed)
+    return (
+      <ConfirmApp
+        client={client}
+        mobile={mobile}
+        onYes={() => setConfirmed(true)}
+      />
+    );
   return (
     <AccountForm
       title="Sign in"
@@ -137,6 +147,59 @@ export function SignInScreen({
         autoComplete="current-password"
       />
     </AccountForm>
+  );
+}
+
+/**
+ * Before a sign-in the app started: anyone can start one and send its link, so the page
+ * names the device the app gave and asks whether to go on. Continue lets this browser finish
+ * it; Cancel leaves it.
+ */
+function ConfirmApp({
+  client,
+  mobile,
+  onYes,
+}: {
+  client: DataClient;
+  mobile: string;
+  onYes: () => void;
+}) {
+  const [device, setDevice] = useState<string>();
+  const [gone, setGone] = useState<string>();
+  const [cancelled, setCancelled] = useState(false);
+  useEffect(() => {
+    client.mobilePending(mobile).then(
+      (p) => setDevice(p.device),
+      (e) => setGone(errorMessage(e)),
+    );
+  }, [client, mobile]);
+  if (cancelled)
+    return (
+      <Page
+        title="Not signed in"
+        intro="The app stays signed out. You can close this page."
+      />
+    );
+  return (
+    <AccountForm
+      title={
+        device
+          ? `Sign in the Earmark app on ${device}?`
+          : "Sign in the Earmark app?"
+      }
+      intro={
+        gone ??
+        "Continue only if you started this in the app on that device yourself."
+      }
+      submit="Continue"
+      onSubmit={() => client.confirmMobile(mobile)}
+      onDone={onYes}
+      after={
+        <Button variant="ghost" size="lg" onClick={() => setCancelled(true)}>
+          Cancel
+        </Button>
+      }
+    />
   );
 }
 
@@ -241,7 +304,7 @@ function AccountForm<T>({
   error?: string;
   /** Below the form: another way in. */
   after?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const [error, setError] = useState(shown);
   const [busy, setBusy] = useState(false);
@@ -259,11 +322,7 @@ function AccountForm<T>({
     }
   };
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {intro && <p className="text-muted-foreground">{intro}</p>}
-      </div>
+    <Page title={title} intro={intro}>
       <form className="space-y-4" onSubmit={send}>
         {children}
         {error && (
@@ -276,6 +335,27 @@ function AccountForm<T>({
         </Button>
       </form>
       {after}
+    </Page>
+  );
+}
+
+/** The account pages' frame: a title, a line under it, and what follows. */
+function Page({
+  title,
+  intro,
+  children,
+}: {
+  title: string;
+  intro?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {intro && <p className="text-muted-foreground">{intro}</p>}
+      </div>
+      {children}
     </main>
   );
 }

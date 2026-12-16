@@ -54,6 +54,12 @@ export function httpClient(base: string, onSignedOut: () => void) {
       (
         await send("POST", "/api/auth/setup", { code, username, password })
       ).json(),
+    mobilePending: (mobile) =>
+      get(`/api/auth/mobile/pending/${encodeURIComponent(mobile)}`),
+    confirmMobile: async (mobile) => {
+      const url = `/api/auth/mobile/pending/${encodeURIComponent(mobile)}`;
+      await send("POST", url, null);
+    },
     mobileSignIn: async (mobile, username, password) =>
       (
         await send("POST", "/api/auth/mobile/sign-in", {

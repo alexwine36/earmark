@@ -428,6 +428,8 @@ export function mockClient(
         );
       return mockMe;
     },
+    mobilePending: async () => ({ device: "Ada's iPhone" }),
+    confirmMobile: async () => {},
     mobileSignIn: async (_, __, password) => {
       if (password !== MOCK_PASSWORD)
         throw new Error("Wrong username or password.");

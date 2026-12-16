@@ -179,6 +179,7 @@ CREATE TABLE sessions (
   device TEXT,                                  -- the name the app gave; NULL: a browser
   refresh_family TEXT UNIQUE,                   -- SHA-256 of the refresh token's lasting part
   refresh_hash TEXT,                            -- SHA-256 of the current refresh token
+  previous_hash TEXT,                           -- the one before: works for 30 s after a refresh
   expires_at INTEGER,                           -- the access token's expiry
   ip TEXT                                       -- where the device last refreshed from
 );
@@ -317,7 +318,7 @@ Not configurable, on purpose: argon2 parameters (the crate's defaults, which fol
 | `POST /api/auth/sign-in` | Local sign-in. |
 | `POST /api/auth/sign-out` | Ends the session if there is one. |
 | `GET /api/auth/oidc/start`, `GET /api/auth/oidc/callback` | OIDC. |
-| `GET /api/auth/mobile/start`, `POST /api/auth/mobile/sign-in`, `POST /api/auth/mobile/token` | The app's sign-in (see *Mobile sign-in*). |
+| `GET /api/auth/mobile/start`, `GET`/`POST /api/auth/mobile/pending/{id}`, `POST /api/auth/mobile/sign-in`, `POST /api/auth/mobile/token` | The app's sign-in (see *Mobile sign-in*). |
 | the web app's files and SPA shell | They hold no data. |
 
 Behind the auth layer: the other 14 routes of today, plus `/api/me/*` (own account: `PUT /api/me/preferences/{key}`, API keys, connecting an identity) and `/api/admin/*`. The `/api/{*rest}` 404 stays last, after the auth layer, so an unknown path signed out is `401`, not a hint about which paths exist.
@@ -474,10 +475,16 @@ The app signs in through the system browser, on the normal sign-in page, with a 
    - The challenge must be S256 (`code_challenge`); `plain` or none is refused.
 
    Each refusal is `400 {code, message}` and never redirects. Starts count against the per-IP limit that `/api/auth/oidc/start` uses (`429 rate_limited`). The start is kept in memory for 10 minutes under a random id, and the browser goes to `/sign-in?mobile=<id>`.
-2. The sign-in page shows the usual form and the provider's button, with "This browser stays signed out." A browser already signed in still sees the form: it signs in the app, whoever the browser is.
+2. The sign-in page first asks: "Sign in the Earmark app on <device>?", with **Continue** and **Cancel**. The device name comes from the server (`GET /api/auth/mobile/pending/{id}` → `MobilePending {device}`), not from the link, and is shown as text. Anyone can start a sign-in and send someone its link, so nothing goes on without this yes:
+   - **Continue** posts to `POST /api/auth/mobile/pending/{id}`, which `check_origin` guards like every `/api` POST, so another site can't send it. It keeps the hash of a new random secret with the start, and gives the browser the secret as the `earmark_app_sign_in` cookie (HttpOnly, SameSite=Lax, `Path=/api/auth`, 10 minutes).
+   - **Enforcement:** the password form, `/api/auth/oidc/start?mobile=` and the code all need that cookie, compared in constant time. Whoever started the sign-in can say yes in their own browser, but that doesn't help them in someone else's.
+   - **Unconfirmed starts:** an unconfirmed provider start goes back to the page that asks. A password or provider sign-in that ends without the yes uses the start up (`mobile_expired`).
+   - **No auto-launch:** `OIDC_AUTO_LAUNCH` never applies to these sign-ins.
+
+   After Continue comes the usual form and the provider's button, with "This browser stays signed out." A browser already signed in still sees the form: it signs in the app, whoever the browser is.
    - **Password:** the form posts `{mobile, username, password}` to `POST /api/auth/mobile/sign-in`. It goes through the same checks, limits and audit rows as `POST /api/auth/sign-in`. It answers `{url}` and sets no cookie.
    - **Provider:** the button goes to `/api/auth/oidc/start?mobile=<id>`. The callback ends in a redirect to the app's URI instead of a session. A refusal comes back to `/sign-in?mobile=<id>&error=…`, so the user can try again for the app.
-3. The browser goes to `earmark://auth?code=<code>&state=<state>`. The code is 32 random bytes, kept hashed in memory for one minute, and works once. The start it came from is used up too. If the start was older than 10 minutes, the sign-in is refused with `mobile_expired`.
+3. The browser goes to `earmark://auth?code=<code>&state=<state>`. The code is 32 random bytes, kept hashed in memory for one minute, and works once. The start it came from is used up too. If the start was older than 10 minutes, the sign-in is refused with `mobile_expired`. If 10,000 codes are already waiting, it is refused with `503 oidc_busy`.
 4. The app exchanges the code:
 
    ```
@@ -486,8 +493,8 @@ The app signs in through the system browser, on the normal sign-in page, with a 
    → 200 {"accessToken": "…", "refreshToken": "…", "expiresIn": 3600}
    ```
 
-   The code is taken before it is checked, so a wrong `state` or verifier uses it up. An account turned off since step 2 gets no tokens.
-5. The app sends `Authorization: Bearer <accessToken>` on every request, media included, since it fetches audio itself. No token goes in a URL. `GET /api/auth` tells it who it is.
+   The code is taken before it is checked, so a wrong `state` or verifier uses it up. The verifier must be 43 to 128 of `A-Z a-z 0-9 - . _ ~` ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636#section-4.1)). An account turned off since step 2 gets no tokens. The `redirect_uri` isn't sent again here: with PKCE required, the verifier already binds the exchange to the app that started it, as in OAuth 2.1.
+5. The app sends `Authorization: Bearer <accessToken>` on every request (access tokens start with `ea_`, API keys with `ek_`), media included, since it fetches audio itself. No token goes in a URL. `GET /api/auth` tells it who it is.
 6. Before `expiresIn` runs out (or on a `401`), it refreshes:
 
    ```
@@ -501,19 +508,21 @@ The app signs in through the system browser, on the normal sign-in page, with a 
 
 Every refused grant is `401 {code: "signed_out"}`; the reason is in the server's log only. The app's answer is always the same: sign in again. A private route with an expired or revoked access token answers `401 signed_out` as well (an API key answers `bad_key`).
 
-**Refresh token reuse.** A refresh token is `<family>.<secret>`. The family stays the same for the device's life, and the secret changes at every refresh. The server keeps hashes of both: the family's, to know the device, and the whole current token's. A refresh token whose family is known but isn't the current one is an old one. Someone else may hold it, so the device is signed out (`device_reuse_revoked` in the audit log), and every token it has stops working. Two refreshes at once with the same token count as a reuse too, so the app must refresh one at a time. A made-up token with an unknown family signs nobody out.
+**Refresh token reuse.** A refresh token is `<family>.<secret>`. The family stays the same for the device's life, and the secret changes at every refresh. The server keeps hashes of both: the family's, to know the device, and the whole current token's. A refresh token whose family is known but isn't the current one is an old one. Someone else may hold it, so the device is signed out (`device_reuse_revoked` in the audit log), and every token it has stops working. One exception: an answer can get lost. For 30 seconds after a refresh, the token it replaced works once more and gets new tokens; the ones in the lost answer then stop working. The 30 seconds don't restart. Any older token, or the one before after that, is a reuse. The app should still refresh one at a time. A made-up token with an unknown family signs nobody out.
 
-**Why PKCE as well as `state`.** Custom URI schemes aren't exclusive: another app can register `earmark://`, and the code and `state` travel in the same URL. The verifier never leaves the app ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-8.1)).
+**Why PKCE as well as `state`.** Custom URI schemes aren't exclusive: another app can register `earmark://`, and the code and `state` travel in the same URL. The verifier never leaves the app ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-8.1)). That stops a hostile app from using a code it catches from a sign-in the real app started. It doesn't stop a sign-in the hostile app started, which is why the page asks first and the user sees the device name. The lasting fix is a universal link: an `https://` redirect URI that only the real app can open (Apple's associated domains). `MOBILE_REDIRECT_URIS` already takes one.
 
 **The browser.** No Earmark cookie is set, and a session the browser already had is left as it was. After a provider sign-in, the browser may still be signed in *at the provider*, as for any site using it: the next sign-in there, for the app or the web, may skip its password page. On iOS, an ephemeral `ASWebAuthenticationSession` avoids that if wanted.
 
-**Devices.** Each app sign-in is a session (`device` set; see the v23 data model): Settings › Account › Devices lists them for their user, with the name the app gave, when it signed in, and when and from where (`TRUSTED_PROXIES` applies) it last got tokens. Revoke ends one at once. An admin's Users list shows each user's count with **Sign out N devices**. Devices end with the user's other sessions: at a password reset, when the user is turned off (and stay ended when they're turned back on) or deleted, and, for a device signed in through the provider, when the identity is unlinked. Like an API key, an access token can't make or revoke API keys or connect an identity (`403 session_required`). It can list and revoke devices.
+**Devices.** Each app sign-in is a session (`device` set; see the v23 data model): Settings › Account › Devices lists them for their user, with the name the app gave, when it signed in, and when and from where (`TRUSTED_PROXIES` applies) it last got tokens. Revoke ends one at once. An admin's Users list shows each user's count with **Sign out N devices**, which asks for a second click. Devices end with the user's other sessions: at a password reset, when the user is turned off (and stay ended when they're turned back on) or deleted, and, for a device signed in through the provider, when the identity is unlinked. Like an API key, an access token can't make or revoke API keys or connect an identity (`403 session_required`). It can list and revoke devices.
 
 Routes and their shapes (types in `crates/types`, so `@repo/bindings` has them):
 
 | Route | Body → answer |
 |---|---|
 | `GET /api/auth/mobile/start` | query as above → `303` to `/sign-in?mobile=<id>` |
+| `GET /api/auth/mobile/pending/{id}` | → `MobilePending {device}`, or `400 mobile_expired` |
+| `POST /api/auth/mobile/pending/{id}` | the user's yes → `204` and the `earmark_app_sign_in` cookie, or `400 mobile_expired` |
 | `POST /api/auth/mobile/sign-in` | `MobileSignIn {mobile, username, password}` → `MobileSignedIn {url}` |
 | `POST /api/auth/mobile/token` | `MobileGrant` (`{grant: "code", code, state, codeVerifier}` or `{grant: "refresh", refreshToken}`) → `MobileTokens {accessToken, refreshToken, expiresIn}` |
 | `GET /api/me/devices` | → `Device[]` `{id, name, createdAt, lastUsedAt, ip}` |

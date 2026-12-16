@@ -49,12 +49,17 @@ export const Users: Story = {
   },
 };
 
-/** An admin signs out every device the app is signed in on for a user. */
+/** An admin signs out every device the app is signed in on for a user, after a second click. */
 export const SignOutDevices: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
       await canvas.findByRole("button", { name: "Sign out 2 devices" }),
+    );
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Sign ada out of the app on all 2 devices",
+      }),
     );
     await waitFor(() =>
       expect(

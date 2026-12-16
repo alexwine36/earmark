@@ -5,7 +5,7 @@ import type { DataClient } from "./client";
 
 /**
  * Settings › Account › Devices: where the app is signed in, by the name it gave, with when
- * and where from it was last used. Revoking one signs it out at once.
+ * and where from it last signed in or got new tokens. Revoking one signs it out at once.
  */
 export function Devices({ client }: { client: DataClient }) {
   const [devices, reload] = useLoaded(
@@ -29,7 +29,7 @@ export function Devices({ client }: { client: DataClient }) {
         facts={(d) =>
           [
             `Signed in ${dateTime(d.createdAt)}`,
-            `Last used ${dateTime(d.lastUsedAt)}`,
+            `Last signed in or refreshed ${dateTime(d.lastUsedAt)}`,
             d.ip && `from ${d.ip}`,
           ]
             .filter(Boolean)
