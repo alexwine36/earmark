@@ -549,7 +549,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
-  author_sort, description
+  author_sort
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
 
 /// Nullable stored JSON.
@@ -667,20 +667,23 @@ pub fn library(conn: &Connection, user: i64) -> rusqlite::Result<Vec<LibraryBook
 }
 
 pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option<BookDetail>> {
-    let Some((book, error, audio, audio_chapters, description)) = conn
+    let Some((book, error, audio, audio_chapters)) = conn
         .query_row(&format!("{BOOKS} WHERE id = ?2"), params![user, id], |r| {
             Ok((
                 library_book(r)?,
                 r.get(7)?,
                 json_opt::<Vec<AudioFile>>(r, 8)?,
                 json_opt(r, 17)?,
-                r.get(19)?,
             ))
         })
         .optional()?
     else {
         return Ok(None);
     };
+    // Not in BOOKS: the library list would read every synopsis to drop it.
+    let description = conn.query_row("SELECT description FROM books WHERE id = ?1", [id], |r| {
+        r.get(0)
+    })?;
     let (round, jobs) = conn.query_row(
         "SELECT max(round),
            count(*) FILTER (WHERE state = 'queued'),
