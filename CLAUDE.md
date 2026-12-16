@@ -23,6 +23,7 @@ bun run test:bindings-drift
 ```
 
 Single tests:
+
 - Rust: `cargo nextest run -p <crate> -E 'test(<name>)'` (e.g. `-p library`, `-p server`)
 - TS: `cd packages/screens && bun test src/sync.test.ts` (or `-t '<name>'`)
 - Storybook: `cd apps/storybook && bunx vitest run <file>`; needs `bun x playwright install chromium-headless-shell` once
