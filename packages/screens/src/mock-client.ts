@@ -3,6 +3,7 @@ import type {
   AdminUser,
   ApiKey,
   AuditEntry,
+  AuthStatus,
   BlockMap,
   BookDetail,
   ContentBlock,
@@ -441,3 +442,20 @@ export function mockClient(
     coverUrl: () => COVER_SVG,
   };
 }
+
+/** bob, a reader: not an admin. */
+export const mockReader: Me = {
+  id: "2",
+  username: "bob",
+  role: "user",
+  oidcLinked: false,
+  preferences: {},
+};
+
+/** The mock, signed in as `status`'s user (and with its provider, if any). */
+export const mockSignedIn = (
+  status: Partial<AuthStatus> & Pick<AuthStatus, "user">,
+): DataClient => ({
+  ...mockClient(),
+  auth: async () => ({ setup: false, disabled: false, ...status }),
+});

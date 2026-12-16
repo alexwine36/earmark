@@ -13,7 +13,7 @@ const EXPIRES = [
   ["365", "1 year"],
 ] as const;
 
-/** Settings › API keys: the caller's keys, for scripts. A new one is shown once. */
+/** Settings › Account › API keys: the caller's keys, for scripts. A new one is shown once. */
 export function ApiKeys({ client }: { client: DataClient }) {
   const [keys, reload] = useLoaded(
     useCallback(() => client.apiKeys(), [client]),

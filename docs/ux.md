@@ -274,6 +274,8 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 - **Chapter names** are the same on the book page and in the reader's Contents. Front matter is dropped by its heading (cover, title page, copyright, contents, dedication, praise…, also by…, about the author). An untitled file continues the chapter before it. "Chapter N" appears only in a book without headings.
 - **The needs-review panel** shows each copy's path from the folder the copies share, not the full server path.
 
+**Settings** is a short list, each entry its own page and route (`/settings/<page>`): **Appearance**; **Account** (who is signed in, sign out, the sign-in provider, API keys); and for admins **Server** (Users, Activity, and later anything server-wide). A non-admin never sees Server, and opening its route lands on the list. New settings join the page they belong to, not the list.
+
 **Appearance settings** (Settings › Appearance). These are the only app settings; everything else is one fixed design. Reading settings live in the reader's Aa sheet (below).
 
 | Setting | Options | Default |

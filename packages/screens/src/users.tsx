@@ -9,7 +9,7 @@ import { Field, MIN_PASSWORD } from "./sign-in";
 type Act = ReturnType<typeof useAct>[0];
 
 /**
- * Settings › Users, for admins: every account, what can be done to it, a form to add one,
+ * Settings › Server › Users, for admins: every account, what can be done to it, a form to add one,
  * and the URIs to register at the sign-in provider. The server keeps the last admin.
  */
 export function Users({ client }: { client: DataClient }) {
@@ -217,7 +217,7 @@ const EVENTS: Record<string, string> = {
   password_reset: "set the password of",
 };
 
-/** Settings › Activity, for admins: the audit log, newest first. */
+/** Settings › Server › Activity, for admins: the audit log, newest first. */
 export function Activity({ client }: { client: DataClient }) {
   const [log] = useLoaded(useCallback(() => client.auditLog(), [client]));
   return (
