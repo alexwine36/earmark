@@ -600,7 +600,7 @@ function openBook(k) {
   const canRead = b.state !== "wanted", canListen = ["ready", "processing", "error"].includes(b.state);
   let status = "";
   if (b.state === "ready") status = `<div class="text-sm mb-3"><span class="font-semibold">Fully synced.</span> <span class="text-muted-foreground">Switch anywhere.</span></div>${syncMap(b)}`;
-  if (b.state === "processing") status = `<div class="text-sm mb-3"><span class="font-semibold">Synced through chapter 35 of 86.</span> <span class="text-muted-foreground">You can read and listen now; later chapters switch to the chapter start until they're done.</span></div>${syncMap(b)}
+  if (b.state === "processing") status = `<div class="text-sm mb-3"><span class="font-semibold">About 41% synced (9 h 50 min of 24 h).</span> <span class="text-muted-foreground">You can read and listen now; later chapters switch to the chapter start until they're done.</span></div>${syncMap(b)}
       <div class="mt-4">${steps(3, "41% · about 25 min left")}</div>`;
   if (b.state === "error") status = `<div class="issue">
         <div class="flex items-center gap-2 font-semibold text-destructive"><svg class="i !w-5 !h-5"><use href="#i-alert"/></svg>These look like different editions</div>

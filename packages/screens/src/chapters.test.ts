@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import type { State } from "@repo/bindings";
 import { chapterTitle, toc } from "./book-state";
 import { chapters, placeOf, placeWords, syncOf } from "./chapters";
 import type { BlockMap, ContentBlock } from "./client";
 import { mockBook } from "./mock-client";
+import { minutes } from "./player";
 
 const { content, map } = mockBook;
 
@@ -186,6 +188,47 @@ test("sync is a share of the narrated text, the bar's", () => {
   expect(syncOf(chapters(long, mapOf(long, tiny)), 0).line).toBe(
     "About 91% synced",
   );
+});
+
+test("a chapter mostly synced, closely or surely, is synced", () => {
+  const one = book("One");
+  one.push(
+    ...Array.from({ length: 98 }, (_, n) => ({
+      id: `0:p${n}`,
+      spine: 0,
+      kind: "paragraph" as const,
+      text: "Text.",
+    })),
+  );
+  const state = (n: number): State =>
+    n < 35 ? "anchored" : n < 65 ? "guessed" : "unresolved";
+  const map: BlockMap = {
+    blocks: one.map((b, n) => ({ id: b.id, state: state(n), startMs: null })),
+    anchors: [],
+  };
+  // 35 anchored and 30 guessed outweigh 35 unresolved; of those, anchored wins.
+  expect(chapters(one, map)[0]?.state).toBe("anchored");
+});
+
+test("the share rounds without claiming all or nothing", () => {
+  const of = (done: number, all: number, totalMs: number) =>
+    syncOf(
+      [
+        { title: "A", first: 0, last: done - 1, state: "anchored" },
+        { title: "B", first: done, last: all - 1, state: "unresolved" },
+      ],
+      totalMs,
+    ).line;
+  expect(of(1, 1000, 0)).toBe("About 1% synced");
+  expect(of(999, 1000, 0)).toBe("About 99% synced");
+  // No "(8 min of 8 min)": the time is left out when it rounds to the whole.
+  expect(of(97, 100, 8 * 60_000)).toBe("About 97% synced");
+});
+
+test("times of an hour or more read in hours", () => {
+  expect(minutes(2 * HOUR)).toBe("2 h");
+  expect(minutes(59.6 * 60_000)).toBe("1 h");
+  expect(minutes(75 * 60_000)).toBe("1 h 15 min");
 });
 
 test("a contents page under another name is front matter", () => {

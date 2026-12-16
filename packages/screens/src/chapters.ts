@@ -14,7 +14,10 @@ import { minutes } from "./player";
 import { chapterSpan } from "./sync";
 
 type Chapter = TocEntry & {
-  /** Its blocks' most common sync state, the weaker on a tie; none without a map. */
+  /**
+   * Synced if most of its blocks are (anchored if most of those are), the weaker on a tie;
+   * none without a map.
+   */
   state?: State;
 };
 
@@ -24,10 +27,10 @@ export function chapters(blocks: ContentBlock[], map: BlockMap | null) {
     if (!map) return c;
     const count = { anchored: 0, guessed: 0, unresolved: 0 };
     for (const b of map.blocks.slice(c.first, c.last + 1)) count[b.state]++;
-    // A tie goes to the weaker state (keys run strongest first), and no blocks to unresolved.
-    const state = (Object.keys(count) as State[]).reduce((a, b) =>
-      count[b] >= count[a] ? b : a,
-    );
+    const { anchored: a, guessed: g, unresolved: u } = count;
+    // Synced or not first, so 35 anchored and 30 guessed outweigh 35 unresolved.
+    const state: State =
+      a + g > u ? (a > g ? "anchored" : "guessed") : "unresolved";
     return { ...c, state };
   });
 }
@@ -50,11 +53,13 @@ export function syncOf(list: Chapter[], totalMs: number) {
   if (!done) return { bar, line: "Not synced yet" };
   // Never "about 100%" short of it, nor "about 0%" past nothing.
   const pct = Math.min(99, Math.max(1, Math.round((100 * done) / all)));
-  const time = (of: string) => (totalMs ? ` (${of})` : "");
+  const total = minutes(totalMs);
+  const synced = minutes((totalMs * done) / all);
   const line =
     done === all
-      ? `Fully synced${time(minutes(totalMs))}`
-      : `About ${pct}% synced${time(`${minutes((totalMs * done) / all)} of ${minutes(totalMs)}`)}`;
+      ? `Fully synced${totalMs ? ` (${total})` : ""}`
+      : // No "(8 min of 8 min)" when the synced time rounds to the whole.
+        `About ${pct}% synced${totalMs && synced !== total ? ` (${synced} of ${total})` : ""}`;
   const note = list.some((c) => NOTES.test(c.title))
     ? "Notes and sources aren't narrated, so they aren't counted."
     : undefined;

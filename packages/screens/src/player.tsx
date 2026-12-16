@@ -37,7 +37,7 @@ export function clock(ms: number) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
-/** "12 min" or "less than a minute". */
+/** "12 min", "1 h 15 min", "2 h" or "less than a minute". */
 export function minutes(ms: number) {
   const m = Math.round(ms / 60_000);
   if (m < 1) return "less than a minute";
