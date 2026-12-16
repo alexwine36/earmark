@@ -33,7 +33,9 @@ try {
   });
   for (const [name, id] of Object.entries(shots)) {
     await page.goto(`${server.url}iframe.html?id=${id}&viewMode=story`);
-    await page.waitForSelector("#storybook-root > *");
+    // Attached, not visible: the reader and the player are a fixed full-screen layer, so the
+    // story's own wrapper has no size.
+    await page.waitForSelector("#storybook-root > *", { state: "attached" });
     // Covers and fonts in, before the picture.
     await page.waitForFunction(
       async () =>
