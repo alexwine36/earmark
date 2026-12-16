@@ -99,6 +99,10 @@ fn ids_hash<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
     h.finish()
 }
 
+/// Books kept parsed: a few people reading (and searching) different books don't make each
+/// other parse again. A long book is some tens of MB parsed.
+const PARSED: usize = 4;
+
 /// The book's parsed text, from the cache unless the EPUB changed.
 async fn content_of(s: &Shared, id: db::BookId) -> Result<Arc<Content>, ApiError> {
     let epub = db::epub(&s.db(), id)
@@ -110,18 +114,24 @@ async fn content_of(s: &Shared, id: db::BookId) -> Result<Arc<Content>, ApiError
         .ok();
     // Held while parsing, so concurrent requests wait for one parse.
     let mut cache = s.content.lock().await;
-    if let Some(c) = cache
-        .as_ref()
-        .filter(|c| c.epub == epub && c.modified == modified)
-    {
-        return Ok(c.clone());
-    }
-    let c = tokio::task::spawn_blocking(move || Content::read(epub, modified))
-        .await
-        .map_err(internal)?
-        .map_err(internal)?;
-    let c = Arc::new(c);
-    *cache = Some(c.clone());
+    let c = match cache.iter().position(|c| c.epub == epub) {
+        Some(k) if cache[k].modified == modified => cache.remove(k),
+        found => {
+            // A changed EPUB is parsed again; the old text goes.
+            if let Some(k) = found {
+                cache.remove(k);
+            }
+            let c = tokio::task::spawn_blocking(move || Content::read(epub, modified))
+                .await
+                .map_err(internal)?
+                .map_err(internal)?;
+            if cache.len() == PARSED {
+                cache.remove(0);
+            }
+            Arc::new(c)
+        }
+    };
+    cache.push(c.clone());
     Ok(c)
 }
 
@@ -447,10 +457,8 @@ pub async fn position(
 /// never parses an EPUB or waits on a parse. `None` leaves the stored value as it was.
 fn text_pct(s: &Shared, id: db::BookId, block_id: &str) -> Option<u8> {
     let cache = s.content.try_lock().ok()?;
-    let c = cache.as_ref()?;
-    if db::epub(&s.db(), id).ok()?? != c.epub {
-        return None;
-    }
+    let epub = db::epub(&s.db(), id).ok()??;
+    let c = cache.iter().find(|c| c.epub == epub)?;
     let i = *c.order.get(block_id)?;
     u8::try_from((i + 1) * 100 / c.order.len()).ok()
 }
@@ -627,6 +635,42 @@ mod tests {
         assert_eq!(hits, ["art", "art"], "not inside start, restart or smart");
         assert_eq!(c.search("10").len(), 1, "ten, not often");
         assert_eq!(c.search("cafe")[0].hit, "Cafe\u{301}");
+    }
+
+    #[tokio::test]
+    async fn a_few_books_stay_parsed_the_least_recent_goes() {
+        let dir = std::env::temp_dir().join(format!("earmark-parsed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let books: Vec<_> = (0..=PARSED)
+            .map(|n| {
+                let path = dir.join(format!("{n}.epub"));
+                crate::tests::tiny_epub(&path, "Words.", b"PNG");
+                path.to_str().unwrap().to_owned()
+            })
+            .collect();
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        let library: Vec<_> = books
+            .iter()
+            .enumerate()
+            .map(|(n, p)| db::test_book(&format!("b{n}"), &[p], &[]))
+            .collect();
+        db::replace_library(&mut conn, &library).unwrap();
+        let s = crate::AppState::new(conn, std::path::PathBuf::new(), crate::auth::Config::off());
+        let parsed = |n: i64| content_of(&s, db::BookId(n));
+        let first = parsed(1).await.unwrap();
+        let second = parsed(2).await.unwrap();
+        for n in 3..=PARSED as i64 {
+            parsed(n).await.unwrap();
+        }
+        assert!(Arc::ptr_eq(&first, &parsed(1).await.unwrap()), "still kept");
+        // One more book: the least recently read (book 2) goes, not book 1.
+        parsed(PARSED as i64 + 1).await.unwrap();
+        assert!(Arc::ptr_eq(&first, &parsed(1).await.unwrap()));
+        assert!(
+            !Arc::ptr_eq(&second, &parsed(2).await.unwrap()),
+            "parsed again"
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

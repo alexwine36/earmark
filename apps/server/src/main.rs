@@ -109,9 +109,8 @@ struct AppState {
     trigger: Notify,
     /// Set once the server is shutting down: the workers take no more work.
     stop: tokio::sync::watch::Sender<bool>,
-    /// shortcut: only the last book opened is kept parsed (one user reads one book at a
-    /// time); keep a few once several readers share a server.
-    content: tokio::sync::Mutex<Option<Arc<reader::Content>>>,
+    /// The last few books read, parsed, least recently used first (`reader::PARSED`).
+    content: tokio::sync::Mutex<Vec<Arc<reader::Content>>>,
     /// `DATA_DIR/covers`: the covers' resized images, one folder per book.
     covers: PathBuf,
     /// Held while covers are updated, so a review's update and the scan's don't overlap.
