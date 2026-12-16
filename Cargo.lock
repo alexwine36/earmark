@@ -540,7 +540,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cli"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "audio",
@@ -2202,7 +2202,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "library"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "audio",
  "strsim",
@@ -2799,7 +2799,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pipeline"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "audio",
@@ -3293,7 +3293,7 @@ dependencies = [
 
 [[package]]
 name = "resolver"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "types",
 ]
@@ -3733,7 +3733,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4425,7 +4425,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "types"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
