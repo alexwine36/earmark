@@ -516,6 +516,13 @@ Every refused grant is `401 {code: "signed_out"}`; the reason is in the server's
 
 **Devices.** Each app sign-in is a session (`device` set; see the v23 data model): Settings › Account › Devices lists them for their user, with the name the app gave, when it signed in, and when and from where (`TRUSTED_PROXIES` applies) it last got tokens. Revoke ends one at once. An admin's Users list shows each user's count with **Sign out N devices**, which asks for a second click. Devices end with the user's other sessions: at a password reset, when the user is turned off (and stay ended when they're turned back on) or deleted, and, for a device signed in through the provider, when the identity is unlinked. Like an API key, an access token can't make or revoke API keys or connect an identity (`403 session_required`). It can list and revoke devices.
 
+**What the app must handle** (for the app and QR pairing, #93 and #99):
+- Access tokens start with `ea_`. Anything else sent as `Bearer` is looked up as an API key (`ek_`).
+- `503 {code: "oidc_busy"}`: too many sign-ins are waiting (the start, or the code at the end). Try again in a minute.
+- `401 {code: "signed_out"}`: from the token endpoint or any private route. Sign in again.
+- **Refreshes:** one at a time. A retry with the same refresh token within 30 seconds is fine.
+- **Token request:** it carries no `redirect_uri`, only the verifier.
+
 Routes and their shapes (types in `crates/types`, so `@repo/bindings` has them):
 
 | Route | Body → answer |

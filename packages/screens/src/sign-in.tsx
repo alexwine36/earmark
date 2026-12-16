@@ -189,7 +189,7 @@ function ConfirmApp({
       }
       intro={
         gone ??
-        "Continue only if you started this in the app on that device yourself."
+        "Only continue if you just started signing in on this device. Anyone can start a sign-in and send you its link, and name the device anything."
       }
       submit="Continue"
       onSubmit={() => client.confirmMobile(mobile)}
