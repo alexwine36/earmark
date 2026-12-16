@@ -10,20 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SettingsIndexRouteImport } from './routes/settings/index'
+import { Route as SettingsAccountRouteImport } from './routes/settings/account'
+import { Route as SettingsAppearanceRouteImport } from './routes/settings/appearance'
+import { Route as SettingsServerRouteImport } from './routes/settings/server'
 import { Route as BooksIdIndexRouteImport } from './routes/books.$id.index'
 import { Route as BooksIdReadRouteImport } from './routes/books.$id.read'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetupRoute = SetupRouteImport.update({
@@ -34,6 +32,26 @@ const SetupRoute = SetupRouteImport.update({
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsIndexRoute = SettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsAccountRoute = SettingsAccountRouteImport.update({
+  id: '/settings/account',
+  path: '/settings/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
+  id: '/settings/appearance',
+  path: '/settings/appearance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsServerRoute = SettingsServerRouteImport.update({
+  id: '/settings/server',
+  path: '/settings/server',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BooksIdIndexRoute = BooksIdIndexRouteImport.update({
@@ -49,26 +67,35 @@ const BooksIdReadRoute = BooksIdReadRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/settings/account': typeof SettingsAccountRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/server': typeof SettingsServerRoute
+  '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/settings/account': typeof SettingsAccountRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/server': typeof SettingsServerRoute
+  '/settings': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
   '/books/$id': typeof BooksIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/settings/account': typeof SettingsAccountRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/server': typeof SettingsServerRoute
+  '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
@@ -76,29 +103,46 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/settings'
     | '/setup'
     | '/sign-in'
+    | '/settings/account'
+    | '/settings/appearance'
+    | '/settings/server'
+    | '/settings/'
     | '/books/$id/read'
     | '/books/$id/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/settings' | '/setup' | '/sign-in' | '/books/$id/read' | '/books/$id'
+    | '/'
+    | '/setup'
+    | '/sign-in'
+    | '/settings/account'
+    | '/settings/appearance'
+    | '/settings/server'
+    | '/settings'
+    | '/books/$id/read'
+    | '/books/$id'
   id:
     | '__root__'
     | '/'
-    | '/settings'
     | '/setup'
     | '/sign-in'
+    | '/settings/account'
+    | '/settings/appearance'
+    | '/settings/server'
+    | '/settings/'
     | '/books/$id/read'
     | '/books/$id/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
+  SettingsAccountRoute: typeof SettingsAccountRoute
+  SettingsAppearanceRoute: typeof SettingsAppearanceRoute
+  SettingsServerRoute: typeof SettingsServerRoute
+  SettingsIndexRoute: typeof SettingsIndexRoute
   BooksIdReadRoute: typeof BooksIdReadRoute
   BooksIdIndexRoute: typeof BooksIdIndexRoute
 }
@@ -110,13 +154,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/setup': {
@@ -131,6 +168,34 @@ declare module '@tanstack/react-router' {
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/': {
+      id: '/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/account': {
+      id: '/settings/account'
+      path: '/settings/account'
+      fullPath: '/settings/account'
+      preLoaderRoute: typeof SettingsAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/appearance': {
+      id: '/settings/appearance'
+      path: '/settings/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof SettingsAppearanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/server': {
+      id: '/settings/server'
+      path: '/settings/server'
+      fullPath: '/settings/server'
+      preLoaderRoute: typeof SettingsServerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/books/$id/': {
@@ -152,9 +217,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
+  SettingsAccountRoute: SettingsAccountRoute,
+  SettingsAppearanceRoute: SettingsAppearanceRoute,
+  SettingsServerRoute: SettingsServerRoute,
+  SettingsIndexRoute: SettingsIndexRoute,
   BooksIdReadRoute: BooksIdReadRoute,
   BooksIdIndexRoute: BooksIdIndexRoute,
 }

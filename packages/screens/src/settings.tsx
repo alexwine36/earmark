@@ -1,16 +1,134 @@
 import { Button } from "@repo/ui/components/button";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { forgetPreferences, useAuth } from "./account";
+import { forgetPreferences, isAdmin, useAuth } from "./account";
 import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
 import { signInError } from "./sign-in";
 import { Activity, Users } from "./users";
 
+/** Settings' pages, each at `/settings/<page>`, by title. */
+const PAGES = {
+  appearance: "Appearance",
+  account: "Account",
+  server: "Server",
+};
+export type SettingsPage = keyof typeof PAGES;
+
+/** Settings: a list of its pages, and the server's version. */
 export function SettingsScreen({
+  client,
+  onBack,
+  onOpen,
+}: {
+  client: DataClient;
+  onBack: () => void;
+  onOpen: (page: SettingsPage) => void;
+}) {
+  const auth = useAuth(client);
+  const [version, setVersion] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    // Without the server's version the line is left out; nothing else depends on it.
+    client.health().then(
+      (h) => live && setVersion(h.version),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  const pages = (Object.keys(PAGES) as SettingsPage[]).filter(
+    (p) => p !== "server" || isAdmin(auth),
+  );
+  return (
+    <Page title="Settings" onBack={onBack}>
+      <nav aria-label="Settings">
+        <ul className="divide-y rounded-lg border">
+          {pages.map((page) => (
+            <li key={page}>
+              <button
+                type="button"
+                onClick={() => onOpen(page)}
+                className="flex w-full items-center justify-between px-4 py-3 text-left font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {PAGES[page]}
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {version && (
+        <p className="text-sm text-muted-foreground">Earmark {version}</p>
+      )}
+    </Page>
+  );
+}
+
+/** Settings › Appearance: theme, tint from cover and library size. */
+export function AppearanceSettings({ onBack }: { onBack: () => void }) {
+  const [appearance, update] = useAppearance();
+  return (
+    <Page title={PAGES.appearance} onBack={onBack}>
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">Theme</legend>
+        <ToggleGroup
+          type="single"
+          aria-label="Theme"
+          value={appearance.theme}
+          onValueChange={(v) =>
+            v && update({ theme: v as Appearance["theme"] })
+          }
+        >
+          <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
+          <ToggleGroupItem value="light">Light</ToggleGroupItem>
+          <ToggleGroupItem value="system">System</ToggleGroupItem>
+        </ToggleGroup>
+      </fieldset>
+      <div className="flex items-start gap-3">
+        <Switch
+          id="tint-from-cover"
+          checked={appearance.tint}
+          onCheckedChange={(tint) => update({ tint })}
+          aria-describedby="tint-from-cover-detail"
+          className="mt-0.5"
+        />
+        <label htmlFor="tint-from-cover">
+          <span className="block font-medium">Tint from cover</span>
+          <span
+            id="tint-from-cover-detail"
+            className="block text-sm text-muted-foreground"
+          >
+            Colours the Continue header, the book page and the player from the
+            book's cover.
+          </span>
+        </label>
+      </div>
+      <fieldset>
+        <legend className="mb-2 text-sm font-semibold">Library size</legend>
+        <ToggleGroup
+          type="single"
+          aria-label="Library size"
+          value={appearance.librarySize}
+          onValueChange={(v) =>
+            v && update({ librarySize: v as Appearance["librarySize"] })
+          }
+        >
+          <ToggleGroupItem value="compact">Compact</ToggleGroupItem>
+          <ToggleGroupItem value="large">Large</ToggleGroupItem>
+          <ToggleGroupItem value="list">List</ToggleGroupItem>
+        </ToggleGroup>
+      </fieldset>
+    </Page>
+  );
+}
+
+/** Settings › Account: who is signed in, the sign-in provider, and their API keys. */
+export function AccountSettings({
   client,
   onBack,
   onSignedOut,
@@ -26,89 +144,11 @@ export function SettingsScreen({
   /** Why connecting the provider failed: the server's `?error=` and `?detail=`. */
   error?: { code: string; detail?: string };
 }) {
-  const [appearance, update] = useAppearance();
   const auth = useAuth(client);
-  const [version, setVersion] = useState<string>();
-  useEffect(() => {
-    let live = true;
-    // Without the server's version the line is left out; nothing else depends on it.
-    client.health().then(
-      (h) => live && setVersion(h.version),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [client]);
   return (
-    <main className="mx-auto max-w-xl space-y-6 p-5">
-      <div className="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Back"
-          onClick={onBack}
-        >
-          <ArrowLeft />
-        </Button>
-        <h1 className="text-xl font-semibold">Settings</h1>
-      </div>
-      <section aria-labelledby="appearance" className="space-y-5">
-        <h2 id="appearance" className="text-lg font-semibold">
-          Appearance
-        </h2>
-        <fieldset>
-          <legend className="mb-2 text-sm font-semibold">Theme</legend>
-          <ToggleGroup
-            type="single"
-            aria-label="Theme"
-            value={appearance.theme}
-            onValueChange={(v) =>
-              v && update({ theme: v as Appearance["theme"] })
-            }
-          >
-            <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
-            <ToggleGroupItem value="light">Light</ToggleGroupItem>
-            <ToggleGroupItem value="system">System</ToggleGroupItem>
-          </ToggleGroup>
-        </fieldset>
-        <div className="flex items-start gap-3">
-          <Switch
-            id="tint-from-cover"
-            checked={appearance.tint}
-            onCheckedChange={(tint) => update({ tint })}
-            aria-describedby="tint-from-cover-detail"
-            className="mt-0.5"
-          />
-          <label htmlFor="tint-from-cover">
-            <span className="block font-medium">Tint from cover</span>
-            <span
-              id="tint-from-cover-detail"
-              className="block text-sm text-muted-foreground"
-            >
-              Colours the Continue header, the book page and the player from the
-              book's cover.
-            </span>
-          </label>
-        </div>
-        <fieldset>
-          <legend className="mb-2 text-sm font-semibold">Library size</legend>
-          <ToggleGroup
-            type="single"
-            aria-label="Library size"
-            value={appearance.librarySize}
-            onValueChange={(v) =>
-              v && update({ librarySize: v as Appearance["librarySize"] })
-            }
-          >
-            <ToggleGroupItem value="compact">Compact</ToggleGroupItem>
-            <ToggleGroupItem value="large">Large</ToggleGroupItem>
-            <ToggleGroupItem value="list">List</ToggleGroupItem>
-          </ToggleGroup>
-        </fieldset>
-      </section>
+    <Page title={PAGES.account} onBack={onBack}>
       {auth && (
-        <Section id="account" title="Account">
+        <>
           {auth.disabled ? (
             <p className="text-muted-foreground">
               Sign-in is off: anyone who can reach the server can use it.
@@ -149,14 +189,32 @@ export function SettingsScreen({
               {signInError(error.code, error.detail)}
             </p>
           )}
-        </Section>
+        </>
       )}
       {auth?.user && !auth.disabled && (
         <Section id="api-keys" title="API keys">
           <ApiKeys client={client} />
         </Section>
       )}
-      {auth?.user?.role === "admin" && !auth.disabled && (
+    </Page>
+  );
+}
+
+/**
+ * Settings › Server, for admins: Users and Activity. The app sends anyone else to the list
+ * (`redirect`), and the server refuses them anyway.
+ */
+export function ServerSettings({
+  client,
+  onBack,
+}: {
+  client: DataClient;
+  onBack: () => void;
+}) {
+  const auth = useAuth(client);
+  return (
+    <Page title={PAGES.server} onBack={onBack}>
+      {isAdmin(auth) && (
         <>
           <Section id="users" title="Users">
             <Users client={client} />
@@ -166,9 +224,34 @@ export function SettingsScreen({
           </Section>
         </>
       )}
-      {version && (
-        <p className="text-sm text-muted-foreground">Earmark {version}</p>
-      )}
+    </Page>
+  );
+}
+
+/** A settings page: Back, its title, and what it holds. */
+function Page({
+  title,
+  onBack,
+  children,
+}: {
+  title: string;
+  onBack: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <main className="mx-auto max-w-xl space-y-6 p-5">
+      <div className="flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Back"
+          onClick={onBack}
+        >
+          <ArrowLeft />
+        </Button>
+        <h1 className="text-xl font-semibold">{title}</h1>
+      </div>
+      {children}
     </main>
   );
 }

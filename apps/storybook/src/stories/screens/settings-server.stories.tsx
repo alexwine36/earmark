@@ -1,0 +1,57 @@
+import { mockClient } from "@repo/screens/mock-client";
+import { ServerSettings } from "@repo/screens/settings";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+const meta = {
+  title: "Screens/Settings/Server",
+  component: ServerSettings,
+  parameters: { layout: "fullscreen" },
+  args: { client: mockClient(), onBack: fn() },
+} satisfies Meta<typeof ServerSettings>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/**
+ * An admin sees every user and the URIs to register; the last admin can't be made a reader,
+ * a new user is added, and deleting asks once more.
+ */
+export const Users: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "https://earmark.example.com/api/auth/oidc/callback",
+      ),
+    ).toBeInTheDocument();
+    // Only ada is an admin.
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Make reader" }),
+    );
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      /last admin/,
+    );
+    const form = within(canvas.getByRole("form", { name: "Add a user" }));
+    await userEvent.type(form.getByLabelText("Username"), "cy");
+    await userEvent.click(form.getByRole("button", { name: "Add user" }));
+    await expect(await canvas.findByText("cy")).toBeInTheDocument();
+    const cy = canvas.getByText("cy").closest("li") as HTMLElement;
+    await userEvent.click(within(cy).getByRole("button", { name: "Delete" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Delete cy and their/ }),
+    );
+    await expect(canvas.queryByText("cy")).toBeNull();
+  },
+};
+
+/** The audit log: a failed sign-in with why. */
+export const Activity: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByText(
+        /failed to sign in: bad_credentials/,
+      ),
+    ).toBeInTheDocument();
+  },
+};

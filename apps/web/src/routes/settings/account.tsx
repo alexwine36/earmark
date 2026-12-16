@@ -1,21 +1,21 @@
-import { SettingsScreen } from "@repo/screens/settings";
+import { AccountSettings } from "@repo/screens/settings";
 import { createFileRoute } from "@tanstack/react-router";
-import { failedSearch, failure, httpClient } from "../api";
+import { failedSearch, failure, httpClient } from "../../api";
 
-export const Route = createFileRoute("/settings")({
+export const Route = createFileRoute("/settings/account")({
   validateSearch: failedSearch,
-  component: Settings,
+  component: Account,
 });
 
-function Settings() {
+function Account() {
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
   return (
-    <SettingsScreen
+    <AccountSettings
       client={httpClient}
       onConnect={() => location.assign("/api/me/oidc/connect")}
       error={failure(search)}
-      onBack={() => navigate({ to: "/" })}
+      onBack={() => navigate({ to: "/settings" })}
       onSignedOut={(logoutUrl) =>
         location.assign(logoutUrl ?? "/sign-in?local")
       }

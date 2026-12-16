@@ -89,7 +89,7 @@ Authentik sends `email_verified: false` unless a scope mapping says otherwise. T
 
 #### Connecting an identity
 
-A signed-in user whose account has no identity yet sees **Connect** (with `OIDC_BUTTON_TEXT`) in Settings, when OIDC is on. It opens `GET /api/me/oidc/connect`, behind the auth layer, which starts the same flow with the session's user and the session itself (its token's hash) stored in the pending sign-in (never taken from the URL). Only a cookie session starts it: an API key gets `403 session_required`, since a key that connected an identity would leave a sign-in behind that outlives it. Being a GET, it also refuses a `Sec-Fetch-Site` other than `same-origin` or `none` (`origin`), so another site can't start one. At the callback, the session must still exist and still be that user's (`signed_out` otherwise: a shared browser signed out, or signed in as someone else, links nothing). Then the identity (issuer, `sub`) is linked to that user, and the browser goes back to Settings; no new session is made. An identity already linked to another account is refused (`oidc_already_linked`), as is an account that has one already (`oidc_has_link`: unlink first); nothing changes. Refusals at the start (`rate_limited`, `oidc_busy`, `oidc_provider`) come back to Settings too. Both outcomes are in the audit log. A refusal comes back to `/settings?error=<code>`, which shows the message.
+A signed-in user whose account has no identity yet sees **Connect** (with `OIDC_BUTTON_TEXT`) in Settings › Account, when OIDC is on. It opens `GET /api/me/oidc/connect`, behind the auth layer, which starts the same flow with the session's user and the session itself (its token's hash) stored in the pending sign-in (never taken from the URL). Only a cookie session starts it: an API key gets `403 session_required`, since a key that connected an identity would leave a sign-in behind that outlives it. Being a GET, it also refuses a `Sec-Fetch-Site` other than `same-origin` or `none` (`origin`), so another site can't start one. At the callback, the session must still exist and still be that user's (`signed_out` otherwise: a shared browser signed out, or signed in as someone else, links nothing). Then the identity (issuer, `sub`) is linked to that user, and the browser goes back to Settings › Account; no new session is made. An identity already linked to another account is refused (`oidc_already_linked`), as is an account that has one already (`oidc_has_link`: unlink first); nothing changes. Refusals at the start (`rate_limited`, `oidc_busy`, `oidc_provider`) come back to Settings › Account too. Both outcomes are in the audit log. A refusal comes back to `/settings/account?error=<code>`, which shows the message.
 
 This is how admins and `OIDC_LINK_BY=none` installs link accounts: providers such as Authentik don't show people their `sub`, so typing one in isn't asked of anyone. An admin can *unlink* any user's identity in the admin UI.
 
@@ -101,7 +101,7 @@ This is how admins and `OIDC_LINK_BY=none` installs link accounts: providers suc
 
 For scripts and integrations, such as a downloader telling Earmark to rescan.
 
-- Created in Settings by any user, for themselves: a name and an optional expiry. Shown once, as `ek_` plus 32 random bytes in base64url.
+- Created in Settings › Account by any user, for themselves: a name and an optional expiry. Shown once, as `ek_` plus 32 random bytes in base64url.
 - Stored as a SHA-256 hash (the key is random and long, so a slow hash adds nothing). The list shows name, first 8 characters, created, last used, expiry.
 - Sent as `Authorization: Bearer ek_…`. A key acts as its user, with the user's role. Revoking deletes it. A request with `Bearer` uses the key alone (never the cookie): an unknown, revoked or expired key, or one whose user is turned off, is `401 {code: "bad_key"}`. Turning the user back on brings their keys back; deleting the user deletes them, and so does a password reset (by an admin or `reset-password`): whoever had the old password may have made one.
 - A key can't make or revoke keys, or connect an identity: those need a cookie session (`403 session_required`). Otherwise it does what its user can, admin routes included.
@@ -109,7 +109,7 @@ For scripts and integrations, such as a downloader telling Earmark to rescan.
 
 ### Admin (phase W)
 
-Settings › Users, for admins: every account with its role, last sign-in and whether it has a password or a connected identity; and, with OIDC on, the redirect URIs to register at the provider.
+Settings › Server › Users, for admins: every account with its role, last sign-in and whether it has a password or a connected identity; and, with OIDC on, the redirect URIs to register at the provider.
 
 - **Create** a user: username, an optional email (for `OIDC_LINK_BY=email`), an optional password (without one, the account signs in only through the provider), and a role.
 - **Make admin / make user**, **turn off / on** (turning off ends their sessions), **delete** (with their positions, sessions and keys), **set a password** (ends their sessions and revokes their API keys; unlike `reset-password`, it doesn't turn the account on), and **unlink** their OIDC identity (ending the sessions it signed in). A change of role and on/off together is all or nothing.
@@ -118,7 +118,7 @@ Settings › Users, for admins: every account with its role, last sign-in and wh
 
 ### Audit log (phase W)
 
-Sign-ins (`sign_in`, with how: password, setup, oidc), failed ones (`sign_in_failed`, with the reason code), sign-outs, API keys made and revoked, identities connected (`oidc_linked`, `oidc_link_failed`), and every admin action, each with the user (for a failed sign-in, the account the typed name matches, else `(unknown)`: people type passwords there; the name at the time, so a row outlives its user), the client's IP and the time. Per-IP limits and the audit log's bound key an IPv6 client by its /64, which one client holds whole. Rows older than 90 days go as new ones are written. Settings › Activity shows admins the newest 500. Only tries a rate limit counts are recorded, so no one can write rows without bound: not the refusals a limit turns away (`rate_limited`), not a callback whose `state` this server never started, and not setup on a server already set up.
+Sign-ins (`sign_in`, with how: password, setup, oidc), failed ones (`sign_in_failed`, with the reason code), sign-outs, API keys made and revoked, identities connected (`oidc_linked`, `oidc_link_failed`), and every admin action, each with the user (for a failed sign-in, the account the typed name matches, else `(unknown)`: people type passwords there; the name at the time, so a row outlives its user), the client's IP and the time. Per-IP limits and the audit log's bound key an IPv6 client by its /64, which one client holds whole. Rows older than 90 days go as new ones are written. Settings › Server › Activity shows admins the newest 500. Only tries a rate limit counts are recorded, so no one can write rows without bound: not the refusals a limit turns away (`rate_limited`), not a callback whose `state` this server never started, and not setup on a server already set up.
 
 ### Recovery
 
@@ -275,7 +275,7 @@ Every setting is an environment variable. Secrets also read from `<NAME>_FILE` (
 | `SESSION_DAYS` | `30` | A session ends after this many days unused. |
 | `TRUSTED_PROXIES` | — | Comma-separated IPs or CIDRs whose `X-Forwarded-For` is believed, e.g. `172.16.0.0/12`. The client IP (for the audit log and the per-IP limits) is the TCP peer; when that is trusted, it is the nearest `X-Forwarded-For` hop that isn't (the ones left of it, the client could have written). Ports and brackets in a hop are dropped; a hop that isn't an address stands for the client. Use the proxy's own address or network, not a broad range. A request with `X-Forwarded-For` from a peer not listed logs a warning once per run: without it every client shares the proxy's address and its limits. |
 
-The redirect URI to register at the provider is `PUBLIC_URL` + `/api/auth/oidc/callback`, and the post-logout URI is `PUBLIC_URL` + `/sign-in`. The server logs both at start when OIDC is on; Settings › Users shows them to admins.
+The redirect URI to register at the provider is `PUBLIC_URL` + `/api/auth/oidc/callback`, and the post-logout URI is `PUBLIC_URL` + `/sign-in`. The server logs both at start when OIDC is on; Settings › Server › Users shows them to admins.
 
 `.env.example` and `compose.yaml` gain the variables, commented out, with `OIDC_CLIENT_SECRET_FILE` shown against a compose `secrets:` entry. The README's Docker section says what to set for each case.
 

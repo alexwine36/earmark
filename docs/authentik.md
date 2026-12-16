@@ -18,7 +18,7 @@ In Authentik, **Applications › Applications › New Application**. Name it Ear
 | Grant types | Authorization code and refresh token only, where your version of Authentik offers the choice. Earmark uses only the authorization code flow. |
 | Include claims in id_token | **On.** Earmark reads `email_verified` and `groups` from the ID token, not from the userinfo endpoint. |
 
-Earmark logs both URIs at start, and Settings › Users shows them to admins. They are `PUBLIC_URL` + `/api/auth/oidc/callback` and `PUBLIC_URL` + `/sign-in`.
+Earmark logs both URIs at start, and Settings › Server › Users shows them to admins. They are `PUBLIC_URL` + `/api/auth/oidc/callback` and `PUBLIC_URL` + `/sign-in`.
 
 The issuer is the application's URL with the slug and a trailing slash: `https://auth.example.com/application/o/earmark/`. That is `OIDC_ISSUER`. Earmark finds the rest through discovery.
 
@@ -45,7 +45,7 @@ If Authentik's emails are ones you trust (you, not your users, set them), add a 
 
 In the provider's **Scopes**, replace the default `email` mapping with this one. Don't assign both.
 
-This tells Earmark that every Authentik user's current email is theirs. If your users can change their own email in Authentik, don't do this. Use `OIDC_LINK_BY=none` instead, and have each person connect their sign-in from Settings (**Connect**), signed in with their password.
+This tells Earmark that every Authentik user's current email is theirs. If your users can change their own email in Authentik, don't do this. Use `OIDC_LINK_BY=none` instead, and have each person connect their sign-in from Settings › Account (**Connect**), signed in with their password.
 
 ### `groups`
 
@@ -128,8 +128,8 @@ If Authentik's certificate is from a private CA, mount the CA's certificate into
 ## 5. Check it
 
 1. `docker compose logs earmark` shows `OIDC: register the redirect URI https://earmark.example.com/api/auth/oidc/callback …`, and no warning that the provider can't be reached.
-2. The sign-in page shows **Sign in with Authentik**. Sign in as a member of `earmark-admins`: you are an admin (Settings shows **Users**).
-3. Settings › Activity shows the sign-in with your own address, not Traefik's. If it shows Traefik's, `TRUSTED_PROXIES` doesn't cover it.
+2. The sign-in page shows **Sign in with Authentik**. Sign in as a member of `earmark-admins`: you are an admin (Settings shows **Server**, with Users).
+3. Settings › Server › Activity shows the sign-in with your own address, not Traefik's. If it shows Traefik's, `TRUSTED_PROXIES` doesn't cover it.
 4. Sign out: you come back to Earmark's sign-in page, signed out of Authentik's session for Earmark too.
 
 When a sign-in is refused, the page says why and the log says more. The reasons are in [auth.md, Failure cases](auth.md#failure-cases).

@@ -1,0 +1,104 @@
+import { APPEARANCE_KEY } from "@repo/screens/appearance";
+import {
+  mockClient,
+  mockReader,
+  mockSignedIn,
+} from "@repo/screens/mock-client";
+import { AccountSettings } from "@repo/screens/settings";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+const meta = {
+  title: "Screens/Settings/Account",
+  component: AccountSettings,
+  parameters: { layout: "fullscreen" },
+  args: {
+    client: mockClient(),
+    onBack: fn(),
+    onSignedOut: fn(),
+    onConnect: fn(),
+  },
+} satisfies Meta<typeof AccountSettings>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** Who is signed in; Sign out ends the session and forgets this device's settings. */
+export const Account: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("ada")).toBeInTheDocument();
+    localStorage.setItem(APPEARANCE_KEY, '{"theme":"dark"}');
+    await userEvent.click(canvas.getByRole("button", { name: "Sign out" }));
+    await expect(args.onSignedOut).toHaveBeenCalled();
+    await expect(localStorage.getItem(APPEARANCE_KEY)).toBeNull();
+  },
+};
+
+/** With AUTH_DISABLED, the page says so, and there are no keys. */
+export const SignInOff: Story = {
+  args: {
+    client: mockSignedIn({
+      user: { ...mockReader, username: null, role: "admin" },
+      disabled: true,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/Sign-in is off/)).toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Sign out" })).toBeNull();
+    await expect(
+      canvas.queryByRole("heading", { name: "API keys" }),
+    ).toBeNull();
+  },
+};
+
+/**
+ * A reader has their own keys. A new key is shown once; it is then listed by its first
+ * characters, and revoked.
+ */
+export const ApiKeys: Story = {
+  args: { client: mockSignedIn({ user: mockReader }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(await canvas.findByLabelText("Name"), "downloader");
+    await userEvent.click(canvas.getByRole("radio", { name: "90 days" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Create key" }));
+    const shown = await canvas.findByRole("status");
+    await expect(shown).toHaveTextContent(/won't be shown again/);
+    await expect(shown).toHaveTextContent(/ek_mock5K2p/);
+    await expect(
+      await canvas.findByText(/Last used.*Expires/),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Revoke downloader" }),
+    );
+    await expect(
+      canvas.queryByRole("button", { name: "Revoke downloader" }),
+    ).toBeNull();
+  },
+};
+
+/**
+ * With a provider, an account without an identity offers to connect one; why connecting
+ * failed comes back as `error`.
+ */
+export const Connect: Story = {
+  args: {
+    client: mockSignedIn({
+      user: mockReader,
+      oidc: { buttonText: "Sign in with Authentik", autoLaunch: false },
+    }),
+    error: { code: "oidc_already_linked" },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "That sign-in is already connected to another account.",
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Connect Sign in with Authentik" }),
+    );
+    await expect(args.onConnect).toHaveBeenCalled();
+  },
+};

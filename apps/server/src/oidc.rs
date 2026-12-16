@@ -357,7 +357,7 @@ fn safe_next(next: Option<&str>) -> String {
 const SIGN_IN: &str = "/sign-in";
 /// Where a connection's answer goes back to: the sign-in page would send a signed-in user
 /// on to the library, dropping why.
-const SETTINGS: &str = "/settings";
+const SETTINGS: &str = "/settings/account";
 
 /// Back to the sign-in page with why (`code`), logging `why` for whoever reads the log.
 /// `detail`: the provider's own words, for the screen.
@@ -1424,7 +1424,10 @@ mod tests {
             }
         };
         let taken = connect("bob-sub").await;
-        assert_eq!(location(&taken), "/settings?error=oidc_already_linked");
+        assert_eq!(
+            location(&taken),
+            "/settings/account?error=oidc_already_linked"
+        );
         assert_eq!(
             db::oidc_account(&t.s.db(), (&t.m.issuer, "bob-sub"))
                 .unwrap()
@@ -1437,7 +1440,7 @@ mod tests {
         assert_eq!(me.body["user"]["oidcLinked"], false);
 
         let done = connect("ada-sub").await;
-        assert_eq!(location(&done), "/settings");
+        assert_eq!(location(&done), "/settings/account");
         // No new session: the user was signed in already.
         assert!(
             !done
@@ -1513,12 +1516,15 @@ mod tests {
         let mut req = auth::tests::request("GET", "/api/me/oidc/connect", Some(&ada), None);
         req.headers_mut()
             .insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
-        assert_eq!(location(&send(&t.app, req).await), "/settings?error=origin");
+        assert_eq!(
+            location(&send(&t.app, req).await),
+            "/settings/account?error=origin"
+        );
 
         let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(&ada)).await;
         call(&t.app, "POST", "/api/auth/sign-out", Some(&ada), None).await;
         let late = t.answer(&to, &cookie, &key(1, "k1"), |_| {}).await;
-        assert_eq!(location(&late), "/settings?error=signed_out");
+        assert_eq!(location(&late), "/settings/account?error=signed_out");
         assert!(
             db::oidc_account(&t.s.db(), (&t.m.issuer, "ada-sub"))
                 .unwrap()
@@ -1530,12 +1536,12 @@ mod tests {
             .cookie();
         let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(&ada)).await;
         let done = t.answer(&to, &cookie, &key(1, "k1"), |_| {}).await;
-        assert_eq!(location(&done), "/settings");
+        assert_eq!(location(&done), "/settings/account");
         let (to, cookie) = t.start_at("/api/me/oidc/connect", Some(&ada)).await;
         let again = t
             .answer(&to, &cookie, &key(1, "k1"), |c| c["sub"] = json!("eve-sub"))
             .await;
-        assert_eq!(location(&again), "/settings?error=oidc_has_link");
+        assert_eq!(location(&again), "/settings/account?error=oidc_has_link");
         assert!(
             db::oidc_account(&t.s.db(), (&t.m.issuer, "ada-sub"))
                 .unwrap()
