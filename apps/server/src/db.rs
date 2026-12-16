@@ -288,6 +288,8 @@ const MIGRATIONS: &[&str] = &[
     // v14: what the book is about, as plain text (`library::Book::description`); NULL when
     // its files don't say, until the next scan reads them.
     "ALTER TABLE books ADD COLUMN description TEXT;",
+    // v15: the playback speed each reader last listened to the book at; NULL until then.
+    "ALTER TABLE positions ADD COLUMN rate REAL;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -407,12 +409,13 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
             // position there is newer.
             tx.prepare_cached(
                 // Not its place: the chapters are the merged book's now.
-                "INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at, text_pct)
-                 SELECT user_id, ?2, block_id, ms, mode, updated_at, text_pct FROM positions
+                "INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at, text_pct, rate)
+                 SELECT user_id, ?2, block_id, ms, mode, updated_at, text_pct, rate FROM positions
                  WHERE book_id = ?1
                  ON CONFLICT (user_id, book_id) DO UPDATE SET block_id = excluded.block_id,
                    ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
-                   text_pct = coalesce(excluded.text_pct, positions.text_pct), place = NULL
+                   text_pct = coalesce(excluded.text_pct, positions.text_pct), place = NULL,
+                   rate = coalesce(excluded.rate, positions.rate)
                  WHERE excluded.updated_at > positions.updated_at",
             )?
             .execute([id, into])?;
@@ -931,7 +934,7 @@ pub fn position(
     id: BookId,
 ) -> rusqlite::Result<Option<Option<Position>>> {
     conn.query_row(
-        "SELECT p.block_id, p.ms, p.mode, p.updated_at, p.place
+        "SELECT p.block_id, p.ms, p.mode, p.updated_at, p.place, p.rate
          FROM books b LEFT JOIN positions p ON p.book_id = b.id AND p.user_id = ?1
          WHERE b.id = ?2",
         params![user, id],
@@ -951,6 +954,7 @@ pub fn position(
                 mode,
                 updated_at: r.get(3)?,
                 place: json_opt(r, 4)?,
+                rate: r.get(5)?,
             }))
         },
     )
@@ -973,12 +977,12 @@ pub fn save_position(
     if exists {
         conn.execute(
             "INSERT INTO positions
-               (user_id, book_id, block_id, ms, mode, updated_at, text_pct, place)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+               (user_id, book_id, block_id, ms, mode, updated_at, text_pct, place, rate)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT (user_id, book_id) DO UPDATE SET block_id = excluded.block_id,
                ms = excluded.ms, mode = excluded.mode, updated_at = excluded.updated_at,
                text_pct = coalesce(excluded.text_pct, positions.text_pct),
-               place = excluded.place
+               place = excluded.place, rate = coalesce(excluded.rate, positions.rate)
              WHERE excluded.updated_at >= positions.updated_at",
             params![
                 user,
@@ -988,7 +992,8 @@ pub fn save_position(
                 mode_str(p.mode),
                 p.updated_at,
                 text_pct,
-                p.place.as_ref().map(to_json).transpose()?
+                p.place.as_ref().map(to_json).transpose()?,
+                p.rate
             ],
         )?;
     }
@@ -2185,6 +2190,7 @@ mod tests {
             mode,
             updated_at,
             place: None,
+            rate: None,
         };
         save_position(&conn, FIRST_ADMIN, e, &at("b1", Mode::Read, 1), None).unwrap();
         // Listened to later: the audiobook's position is the one to keep, with how far
@@ -2194,6 +2200,13 @@ mod tests {
         let other = test_user(&conn, "other");
         save_position(&conn, other, e, &at("b2", Mode::Read, 1), Some(10)).unwrap();
         save_position(&conn, other, a, &at("b7", Mode::Listen, 3), Some(70)).unwrap();
+        // A third only listened: theirs moves over, speed and all.
+        let third = test_user(&conn, "third");
+        let fast = Position {
+            rate: Some(2.0),
+            ..at("b3", Mode::Listen, 4)
+        };
+        save_position(&conn, third, a, &fast, None).unwrap();
         replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
         let id = id_of(&conn, "/p.m4b");
         assert_eq!(library(&conn, FIRST_ADMIN).unwrap().len(), 1);
@@ -2205,6 +2218,7 @@ mod tests {
             position(&conn, other, id).unwrap(),
             Some(Some(at("b7", Mode::Listen, 3)))
         );
+        assert_eq!(position(&conn, third, id).unwrap(), Some(Some(fast)));
         // No audio probed yet: progress is the carried text position, each reader's own.
         assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].progress, 30);
         assert_eq!(library(&conn, other).unwrap()[0].progress, 70);
@@ -2227,15 +2241,20 @@ mod tests {
             mode: Mode::Listen,
             updated_at: 42,
             place: None,
+            rate: Some(1.2),
         };
         // An ebook alone: progress is how far through the text, with no audio to time it. A
-        // later save that doesn't know (the text wasn't parsed) keeps it.
+        // later save that doesn't know (the text wasn't parsed) keeps it; one from a client
+        // that doesn't send the speed keeps that.
         save_position(&conn, FIRST_ADMIN, id_of(&conn, "/b.epub"), &p, Some(40)).unwrap();
         let later = Position {
             updated_at: 43,
+            rate: None,
             ..p.clone()
         };
         save_position(&conn, FIRST_ADMIN, id_of(&conn, "/b.epub"), &later, None).unwrap();
+        let kept = position(&conn, FIRST_ADMIN, id_of(&conn, "/b.epub")).unwrap();
+        assert_eq!(kept.flatten().and_then(|p| p.rate), Some(1.2));
         let opened: Vec<_> = library(&conn, FIRST_ADMIN)
             .unwrap()
             .into_iter()
@@ -2628,6 +2647,7 @@ mod tests {
             mode: Mode::Listen,
             updated_at,
             place: None,
+            rate: None,
         };
         assert!(save_position(&conn, FIRST_ADMIN, id, &at(30_000, 10), None).unwrap());
         assert!(!save_position(&conn, FIRST_ADMIN, BookId(9), &at(1, 10), None).unwrap());

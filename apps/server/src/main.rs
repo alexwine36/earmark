@@ -884,6 +884,7 @@ mod tests {
                 chapter: Some("One".into()),
                 chapter_left_ms: Some(60_000),
             }),
+            rate: Some(1.5),
         };
         let put = |uri: &str| {
             Request::put(uri)
@@ -1035,6 +1036,7 @@ mod tests {
             mode: types::Mode::Listen,
             updated_at: 1,
             place: None,
+            rate: None,
         };
         assert!(db::save_position(&state.db(), db::FIRST_ADMIN, b, &at, None).unwrap());
         let before = library();
@@ -1101,6 +1103,7 @@ mod tests {
             mode: types::Mode::Listen,
             updated_at: 1,
             place: None,
+            rate: None,
         };
         let book_id = id.parse().map(db::BookId).unwrap();
         assert!(db::save_position(&state.db(), db::FIRST_ADMIN, book_id, &at, None).unwrap());
