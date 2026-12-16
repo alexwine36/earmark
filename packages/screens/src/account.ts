@@ -97,7 +97,7 @@ export const isAdmin = (auth: AuthStatus | undefined) =>
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
  * setup page while the server is in setup, the sign-in page when signed out, on from those
- * pages once signed in, and to Settings from Settings › Server and its pages for anyone
+ * pages once signed in (but for a sign-in the app started), and to Settings from Settings › Server and its pages for anyone
  * but an admin.
  */
 export function redirect(
@@ -110,6 +110,12 @@ export function redirect(
   if (!page) {
     if (/^\/settings\/server(\/|$)/.test(pathname) && !isAdmin(auth))
       return "/settings";
+    // A sign-in the app started signs in the app, whoever this browser is signed in as.
+    if (
+      pathname === "/sign-in" &&
+      new URL(href, "http://earmark.invalid").searchParams.has("mobile")
+    )
+      return undefined;
     return onAccountPage ? "/" : undefined;
   }
   if (pathname === page) return undefined;

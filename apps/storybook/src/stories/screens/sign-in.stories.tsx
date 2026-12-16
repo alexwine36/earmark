@@ -39,6 +39,26 @@ export const SignIn: Story = {
   },
 };
 
+/**
+ * A sign-in the app started: it says so, and once signed in the browser goes back to the
+ * app (`onSignedIn` gets its URI), staying signed out itself.
+ */
+export const ForTheApp: Story = {
+  args: { mobile: "abc" },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(/This browser stays signed out/),
+    ).toBeInTheDocument();
+    await userEvent.type(canvas.getByLabelText("Username"), "ada");
+    await userEvent.type(canvas.getByLabelText("Password"), MOCK_PASSWORD);
+    await userEvent.click(canvas.getByRole("button", { name: "Sign in" }));
+    await expect(args.onSignedIn).toHaveBeenCalledWith(
+      "earmark://auth?code=mock&state=mock",
+    );
+  },
+};
+
 /** With a sign-in provider: its button, and why the last try there failed. */
 const withProvider = (autoLaunch: boolean) => ({
   ...mockClient(),

@@ -112,6 +112,15 @@ function UserRow({
             Unlink provider
           </Button>
         )}
+        {u.devices > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => act(() => client.revokeDevices(u.id))}
+          >
+            Sign out {u.devices === 1 ? "1 device" : `${u.devices} devices`}
+          </Button>
+        )}
         {deleting ? (
           <Button
             size="sm"

@@ -1,7 +1,13 @@
 import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
-import { type FormEvent, useCallback, useId, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useId,
+  useState,
+} from "react";
 import { dateTime, useAct, useLoaded } from "./account";
 import type { DataClient } from "./client";
 
@@ -87,38 +93,58 @@ export function ApiKeys({ client }: { client: DataClient }) {
           {error}
         </p>
       )}
-      {keys && keys.length > 0 && (
-        <ul className="divide-y rounded-md border">
-          {keys.map((k) => (
-            <li
-              key={k.id}
-              className="flex items-start justify-between gap-3 p-3"
-            >
-              <div className="min-w-0 text-sm">
-                <p className="font-medium">
-                  {k.name}{" "}
-                  <code className="text-muted-foreground">{k.prefix}…</code>
-                </p>
-                <p className="text-muted-foreground">
-                  Created {dateTime(k.createdAt)} · Last used{" "}
-                  {dateTime(k.lastUsedAt)} ·{" "}
-                  {k.expiresAt
-                    ? `Expires ${dateTime(k.expiresAt)}`
-                    : "Never expires"}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={`Revoke ${k.name}`}
-                onClick={() => act(() => client.revokeApiKey(k.id))}
-              >
-                Revoke
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <RevokeList
+        items={keys}
+        title={(k) => (
+          <>
+            {k.name} <code className="text-muted-foreground">{k.prefix}…</code>
+          </>
+        )}
+        facts={(k) =>
+          `Created ${dateTime(k.createdAt)} · Last used ${dateTime(k.lastUsedAt)} · ${
+            k.expiresAt ? `Expires ${dateTime(k.expiresAt)}` : "Never expires"
+          }`
+        }
+        onRevoke={(k) => act(() => client.revokeApiKey(k.id))}
+      />
     </div>
+  );
+}
+
+/** What the user can revoke (API keys, devices): each with its facts and Revoke. */
+export function RevokeList<T extends { id: string; name: string }>({
+  items,
+  title = (item) => item.name,
+  facts,
+  onRevoke,
+}: {
+  items: T[] | undefined;
+  title?: (item: T) => ReactNode;
+  facts: (item: T) => string;
+  onRevoke: (item: T) => void;
+}) {
+  if (!items?.length) return null;
+  return (
+    <ul className="divide-y rounded-md border">
+      {items.map((item) => (
+        <li
+          key={item.id}
+          className="flex items-start justify-between gap-3 p-3"
+        >
+          <div className="min-w-0 text-sm">
+            <p className="font-medium break-words">{title(item)}</p>
+            <p className="text-muted-foreground">{facts(item)}</p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={`Revoke ${item.name}`}
+            onClick={() => onRevoke(item)}
+          >
+            Revoke
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }

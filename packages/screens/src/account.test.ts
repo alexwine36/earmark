@@ -59,6 +59,8 @@ test("the root route sends the signed-out to sign in, and back after", () => {
   const signedIn = { ...out, user: me("1") };
   expect(redirect(signedIn, "/books/7", "/books/7")).toBeUndefined();
   expect(redirect(signedIn, "/sign-in", "/sign-in")).toBe("/");
+  // A sign-in the app started shows the form to a signed-in browser too.
+  expect(redirect(signedIn, "/sign-in", "/sign-in?mobile=abc")).toBeUndefined();
   expect(redirect({ ...signedIn, setup: true }, "/", "/")).toBeUndefined();
   // Settings › Server is an admin's, as everyone is with sign-in off.
   const server = "/settings/server";

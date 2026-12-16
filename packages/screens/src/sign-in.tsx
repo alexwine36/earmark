@@ -51,6 +51,8 @@ export function signInError(code: string, detail = "") {
       return "You were signed out before the provider answered. Sign in and connect again.";
     case "rate_limited":
       return "Too many tries. Wait 30 seconds and try again.";
+    case "mobile_expired":
+      return "The sign-in took too long. Start again in the app.";
     default:
       return "Signing in didn't work. Try again.";
   }
@@ -94,10 +96,14 @@ function provider(
 export function SignInScreen({
   onSignedIn,
   local = false,
+  mobile,
   ...props
 }: Provider & {
-  onSignedIn: () => void;
+  /** `appUrl`: for a sign-in the app started, where the browser goes back to it. */
+  onSignedIn: (appUrl?: string) => void;
   local?: boolean;
+  /** A sign-in the app started: its id. It signs the app in, not this browser. */
+  mobile?: string;
 }) {
   const { client, onProvider, error } = props;
   const oidc = useAuth(client)?.oidc;
@@ -105,12 +111,25 @@ export function SignInScreen({
   useEffect(() => {
     if (launch) onProvider();
   }, [launch, onProvider]);
+  let appUrl: string | undefined;
   return (
     <AccountForm
       title="Sign in"
+      intro={
+        mobile &&
+        "Sign in to use Earmark in the app. This browser stays signed out."
+      }
       submit="Sign in"
-      onSubmit={(f) => client.signIn(f("username"), f("password"))}
-      onDone={onSignedIn}
+      onSubmit={async (f) => {
+        if (!mobile) return client.signIn(f("username"), f("password"));
+        const answer = await client.mobileSignIn(
+          mobile,
+          f("username"),
+          f("password"),
+        );
+        appUrl = answer.url;
+      }}
+      onDone={() => onSignedIn(appUrl)}
       {...provider(oidc, props)}
     >
       <Field name="username" label="Username" autoComplete="username" />

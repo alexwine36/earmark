@@ -10,6 +10,7 @@ import type {
   ContentBlock,
   CoverSize,
   Decision,
+  Device,
   Health,
   LibraryBook,
   LibraryStatus,
@@ -39,6 +40,7 @@ export type {
   Bookmark,
   ContentBlock,
   Decision,
+  Device,
   Health,
   LibraryBook,
   Me,
@@ -65,6 +67,15 @@ export interface DataClient {
   setup(code: string, username: string, password: string): Promise<Me>;
   /** Ends the session; for an OIDC one, where to end the provider's too. */
   signOut(): Promise<SignedOut>;
+  /**
+   * The sign-in page's password form for a sign-in the app started (`mobile`: its id):
+   * where the browser goes back to the app. The browser stays signed out.
+   */
+  mobileSignIn(
+    mobile: string,
+    username: string,
+    password: string,
+  ): Promise<{ url: string }>;
   /** Replaces one of the user's preference stores (`earmark:appearance`, `earmark:reader`). */
   savePreference(key: string, value: unknown): Promise<void>;
   /** The caller's API keys, without the keys themselves. */
@@ -75,6 +86,10 @@ export interface DataClient {
     expiresAt: number | null,
   ): Promise<{ key: string; info: ApiKey }>;
   revokeApiKey(id: string): Promise<void>;
+  /** The devices the app is signed in on for the caller. */
+  devices(): Promise<Device[]>;
+  /** Signs one of them out: it stops working at once. */
+  revokeDevice(id: string): Promise<void>;
   /** Admins only, as are the rest: every user, and the URIs to register at the provider. */
   users(): Promise<Users>;
   createUser(user: NewUser): Promise<AdminUser>;
@@ -84,6 +99,8 @@ export interface DataClient {
   setPassword(id: string, password: string): Promise<void>;
   /** Forgets a user's OIDC identity. */
   unlinkOidc(id: string): Promise<void>;
+  /** Signs out every device the app is signed in on for a user. */
+  revokeDevices(id: string): Promise<void>;
   /** The audit log, newest first. */
   auditLog(): Promise<AuditEntry[]>;
   listBooks(): Promise<LibraryBook[]>;
