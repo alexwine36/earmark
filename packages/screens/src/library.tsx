@@ -85,8 +85,9 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
     );
 
   const shown = shelf(books, filter, sort, search);
-  const empty = search.trim()
-    ? `No books match “${search.trim()}”.`
+  const query = search.trim();
+  const empty = query
+    ? `No books match “${query}”.`
     : filter && FILTERS[filter].empty;
   return frame(
     <>

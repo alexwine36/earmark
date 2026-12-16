@@ -305,10 +305,10 @@ const MIGRATIONS: &[&str] = &[
        created_at INTEGER NOT NULL
      );
      CREATE INDEX bookmarks_by_book ON bookmarks (user_id, book_id);",
-    // v17: when the scan first saw the book (unix seconds), for the library's Added sort.
+    // v17: when the scan first saw the book (unix ms), for the library's Added sort.
     // Books already stored count as added now.
     "ALTER TABLE books ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0;
-     UPDATE books SET added_at = unixepoch();",
+     UPDATE books SET added_at = unixepoch() * 1000;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -491,7 +491,7 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                 tx.prepare_cached(
                     "INSERT INTO books
                        (title, author, files_sig, matched, author_sort, description, added_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch())",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch() * 1000)",
                 )?
                 .execute(params![
                     b.title,
@@ -590,7 +590,7 @@ SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, sync, error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
-  author_sort, added_at * 1000
+  author_sort, added_at
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
 
 /// Nullable stored JSON.
@@ -2340,7 +2340,7 @@ mod tests {
         let both = test_book("p", &["/p.epub"], &["/p.m4b"]);
         for _ in 0..2 {
             replace_library(&mut conn, std::slice::from_ref(&both)).unwrap();
-            assert_eq!(added(&conn), [100_000]);
+            assert_eq!(added(&conn), [100]);
         }
     }
 

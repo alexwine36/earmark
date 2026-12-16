@@ -109,15 +109,10 @@ const fold = (s: string) =>
 /** What a search looks in. */
 const searched = (b: LibraryBook) => [b.title, b.author];
 
-/** Whether every word of the search is in the book's title or author, in any order. */
-function matches(b: LibraryBook, search: string) {
-  const text = fold(searched(b).join(" "));
-  return fold(search)
-    .split(/\s+/)
-    .every((word) => text.includes(word));
-}
-
-/** The books to show: searched, filtered and sorted. */
+/**
+ * The books to show: searched, filtered and sorted. A book matches when every word of the
+ * search is in its title or author, in any order.
+ */
 export function shelf(
   books: LibraryBook[],
   filter: Filter | "",
@@ -125,7 +120,12 @@ export function shelf(
   search = "",
 ) {
   const keep = filter ? FILTERS[filter].keep : () => true;
+  const words = fold(search).split(/\s+/).filter(Boolean);
+  const found = (b: LibraryBook) => {
+    const text = fold(searched(b).join(" "));
+    return words.every((w) => text.includes(w));
+  };
   return books
-    .filter((b) => keep(b) && matches(b, search))
+    .filter((b) => keep(b) && (!words.length || found(b)))
     .sort(SORTS[sort].compare);
 }
