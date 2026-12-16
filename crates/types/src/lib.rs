@@ -107,6 +107,10 @@ pub struct Review {
     /// For pair and join: the other book's id.
     #[serde(default)]
     pub with: Option<String>,
+    /// For pair and join: the keys of the other book's `match.sources`, as `seen` is for
+    /// this one.
+    #[serde(default)]
+    pub with_seen: Vec<String>,
 }
 
 /// Something the user decided about the library; the matcher never overrides it. Listed by
@@ -173,10 +177,12 @@ impl Decision {
     }
 
     /// Takes copy `key` out of the book: from its other format if it's in use, else (an
-    /// unused copy) from every other copy of its format, so no join holds it in. Empty if
-    /// there's nothing to split it from.
+    /// unused copy) from every other copy of its format, so no join holds it in. A join
+    /// that tied `key` to another copy (`decided`, the user's decisions) also tied that copy
+    /// into the book, so it's joined again, to the copy in use. Empty if there's nothing to
+    /// split `key` from.
     #[must_use]
-    pub fn split(m: &Match, key: &str) -> Vec<Self> {
+    pub fn split(m: &Match, key: &str, decided: &[Self]) -> Vec<Self> {
         let Some(s) = m.sources.iter().find(|s| s.key == key) else {
             return Vec::new();
         };
@@ -188,9 +194,26 @@ impl Decision {
         } else {
             others(m, s.format, key)
         };
-        from.into_iter()
+        let splits: Vec<Self> = from
+            .into_iter()
             .map(|a| Self::Split { a, b: key.into() })
-            .collect()
+            .collect();
+        let stays = in_use(m, s.format).filter(|x| x.key != key);
+        let rejoins: Vec<Self> = decided
+            .iter()
+            .filter(|d| splits.iter().any(|n| n.replaces(d)))
+            .filter_map(|d| match (d, stays) {
+                (Self::Join { a, b }, Some(stays)) => {
+                    let held = if a == key { b } else { a };
+                    (*held != stays.key).then(|| Self::Join {
+                        a: stays.key.clone(),
+                        b: held.clone(),
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        splits.into_iter().chain(rejoins).collect()
     }
 
     /// Uses copy `key` over the book's other copies of its format.
@@ -219,24 +242,50 @@ impl Decision {
         })
     }
 
-    /// Makes two books one: each format both have becomes one book's copies (the copy used
-    /// is chosen like any copy's), and books with no format in common are paired.
+    /// Makes book `b` part of book `a`: every copy of a format both have is joined to every
+    /// copy of it in the other (so no older split keeps one out), the copies `a` uses stay
+    /// in use, and its ebook and audiobook are paired. Empty if neither has a copy.
     #[must_use]
-    pub fn join(a: &Match, b: &Match) -> Option<Vec<Self>> {
-        let joins: Vec<Self> = [Format::Ebook, Format::Audiobook]
-            .into_iter()
-            .filter_map(|f| {
-                Some(Self::Join {
-                    a: in_use(a, f)?.key.clone(),
-                    b: in_use(b, f)?.key.clone(),
+    pub fn join(a: &Match, b: &Match) -> Vec<Self> {
+        let mut out = Vec::new();
+        let mut used = Vec::new();
+        for f in [Format::Ebook, Format::Audiobook] {
+            let (xs, ys) = (copies(a, f), copies(b, f));
+            out.extend(xs.iter().flat_map(|x| {
+                ys.iter().map(|y| Self::Join {
+                    a: (*x).into(),
+                    b: (*y).into(),
                 })
-            })
-            .collect();
-        if joins.is_empty() {
-            Self::pair(a, b).map(|d| vec![d])
-        } else {
-            Some(joins)
+            }));
+            let Some(keep) = in_use(a, f).or_else(|| in_use(b, f)) else {
+                continue;
+            };
+            if !xs.is_empty() && !ys.is_empty() {
+                out.push(Self::Keep {
+                    keep: keep.key.clone(),
+                    over: xs
+                        .iter()
+                        .chain(&ys)
+                        .filter(|k| **k != keep.key)
+                        .map(|k| (*k).into())
+                        .collect(),
+                });
+            }
+            used.push(keep.key.clone());
         }
+        if let [ebook, audiobook] = &used[..] {
+            out.push(Self::Pair {
+                ebook: ebook.clone(),
+                audiobook: audiobook.clone(),
+            });
+        }
+        out
+    }
+
+    /// Adds `new` to the user's decisions (oldest first), dropping the older ones it replaces.
+    pub fn record(decisions: &mut Vec<Self>, new: Vec<Self>) {
+        decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
+        decisions.extend(new);
     }
 }
 
@@ -253,11 +302,19 @@ fn in_use(m: &Match, format: Format) -> Option<&Source> {
     m.sources.iter().find(|s| s.in_use && s.format == format)
 }
 
-fn others(m: &Match, format: Format, key: &str) -> Vec<String> {
+fn copies(m: &Match, format: Format) -> Vec<&str> {
     m.sources
         .iter()
-        .filter(|s| s.format == format && s.key != key)
-        .map(|s| s.key.clone())
+        .filter(|s| s.format == format)
+        .map(|s| s.key.as_str())
+        .collect()
+}
+
+fn others(m: &Match, format: Format, key: &str) -> Vec<String> {
+    copies(m, format)
+        .into_iter()
+        .filter(|k| *k != key)
+        .map(String::from)
         .collect()
 }
 
@@ -779,6 +836,39 @@ mod tests {
         specta_typescript::Typescript::default()
             .export_to(path, &types, specta_serde::Format)
             .unwrap();
+    }
+
+    /// Decisions are stored as this JSON: it must stay loadable.
+    #[test]
+    fn stored_decisions_stay_loadable() {
+        let stored = r#"[
+            {"kind":"pair","ebook":"/e","audiobook":"/a"},
+            {"kind":"split","a":"/a","b":"/b"},
+            {"kind":"keep","keep":"/k","over":["/o"]},
+            {"kind":"join","a":"/x","b":"/y"}
+        ]"#;
+        let s = String::from;
+        assert_eq!(
+            serde_json::from_str::<Vec<Decision>>(stored).unwrap(),
+            [
+                Decision::Pair {
+                    ebook: s("/e"),
+                    audiobook: s("/a")
+                },
+                Decision::Split {
+                    a: s("/a"),
+                    b: s("/b")
+                },
+                Decision::Keep {
+                    keep: s("/k"),
+                    over: vec![s("/o")]
+                },
+                Decision::Join {
+                    a: s("/x"),
+                    b: s("/y")
+                },
+            ]
+        );
     }
 
     #[test]

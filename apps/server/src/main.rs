@@ -1206,6 +1206,14 @@ mod tests {
                 .unwrap()
         };
         let id = |file: &Path| db::BookId(find(file).id.parse().unwrap());
+        let keys = |file: &Path| -> Vec<String> {
+            find(file)
+                .matched
+                .sources
+                .into_iter()
+                .map(|x| x.key)
+                .collect()
+        };
         let act = |file: &Path, action: &str, extra: serde_json::Value| {
             let b = find(file);
             let mut body = extra;
@@ -1265,14 +1273,21 @@ mod tests {
                 .collect()
         };
 
-        // Joined: one book, the lower id, the newer place, both bookmarks once, added first.
-        let with = serde_json::json!({ "with": two.0.to_string() });
+        // Joining needs the other book as shown: a scan may have changed it since.
+        let stale = serde_json::json!({ "with": two.0.to_string(), "withSeen": [] });
+        let refused = act(&what_if, "join", stale).await;
+        assert_eq!(refused.status, StatusCode::CONFLICT);
+
+        // Joined: one book, the lower id, its own copy in use, the newer place, both
+        // bookmarks once, added first.
+        let with = serde_json::json!({ "with": two.0.to_string(), "withSeen": keys(&what_if_2) });
         let joined = act(&what_if, "join", with).await;
         assert_eq!(joined.status, StatusCode::OK);
         assert_eq!(joined.body, serde_json::json!(one.0.to_string()));
         assert_eq!(rescan(), 3, "and still joined after a rescan");
         let b = find(&what_if);
-        assert_eq!(b.matched.reasons, ["2 copies of the ebook"]);
+        assert!(b.matched.reasons.is_empty(), "{:?}", b.matched.reasons);
+        assert_eq!(b.matched.sources[0].key, s(&what_if));
         assert_eq!(marks(one), ["p1", "p2"]);
         assert_eq!(added(one), 10);
         let place = db::position(&state.db(), user, one)
@@ -1284,13 +1299,15 @@ mod tests {
         // Both decisions are listed, newest first.
         let listed = call(&app, "GET", "/api/library/decisions", None, None).await;
         let join = serde_json::json!({ "kind": "join", "a": s(&what_if), "b": s(&what_if_2) });
+        let keep =
+            serde_json::json!({ "kind": "keep", "keep": s(&what_if), "over": [s(&what_if_2)] });
         let split =
             serde_json::json!({ "kind": "split", "a": s(&franklin_a), "b": s(&franklin_e) });
-        assert_eq!(listed.body, serde_json::json!([join, split]));
+        assert_eq!(listed.body, serde_json::json!([keep, join, split]));
 
         // Undone, the matcher decides again: What If 2 is its own book, Franklin a pair.
         // What If keeps its id and every bookmark; nothing is doubled.
-        for d in [&join, &split] {
+        for d in [&keep, &join, &split] {
             let undone = call(
                 &app,
                 "POST",
@@ -1484,7 +1501,8 @@ mod tests {
         // the answer says so, so the client doesn't reload a book that's gone.
         assert!(audio.id.parse::<i64>().unwrap() > id.parse::<i64>().unwrap());
         let audio_seen: Vec<_> = audio.matched.sources.iter().map(|x| &x.key).collect();
-        let with = serde_json::json!({ "with": id, "seen": audio_seen });
+        let with =
+            serde_json::json!({ "with": id, "seen": audio_seen, "withSeen": seen(franklin) });
         assert_eq!(reviewed(url(&audio.id, "pair"), with).await, id);
         let pick = serde_json::json!({ "key": s(&franklin_loose), "seen": seen(franklin) });
         assert_eq!(reviewed(url(&id, "choose"), pick).await, id);

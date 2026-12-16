@@ -737,7 +737,12 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
     let apart = |x: usize, y: usize| splits.contains(&(&*items[x].key, &*items[y].key));
 
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    for (i, s) in sides.iter().enumerate() {
+    // Joined copies first, so a copy of the same book follows its joined group in any order.
+    let order = (0..items.len())
+        .filter(|&i| joined[root[i]] > 1)
+        .chain((0..items.len()).filter(|&i| joined[root[i]] == 1));
+    for i in order {
+        let s = &sides[i];
         let fits = |g: &Vec<usize>, with: &dyn Fn(usize) -> bool| {
             items[g[0]].format == s.item.format
                 && g.iter().any(|&j| with(j))

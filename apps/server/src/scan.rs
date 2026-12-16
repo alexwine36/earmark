@@ -366,7 +366,9 @@ async fn review(
     s: Shared,
     id: db::BookId,
     r: Review,
-    decide: impl FnOnce(&Shared, &Match, &Review) -> Result<Vec<Decision>, ApiError> + Send + 'static,
+    decide: impl FnOnce(&Shared, &Match, &Review, &[Decision]) -> Result<Vec<Decision>, ApiError>
+    + Send
+    + 'static,
 ) -> Result<Json<String>, ApiError> {
     tokio::task::spawn_blocking(move || {
         let items = s.items();
@@ -376,7 +378,8 @@ async fn review(
                 "the book changed since it was shown; load it again",
             ));
         }
-        let new = decide(&s, &m, &r)?;
+        let mut decisions = db::decisions(&s.db()).map_err(internal)?;
+        let new = decide(&s, &m, &r, &decisions)?;
         // The copy that stays with this book: what's kept, else the copy in use (for a
         // pairing, this book's only one).
         let stays = match new.first() {
@@ -385,9 +388,7 @@ async fn review(
             _ => m.sources.iter().find(|x| x.in_use).map(|x| &x.key),
         }
         .cloned();
-        let mut decisions = db::decisions(&s.db()).map_err(internal)?;
-        decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
-        decisions.extend(new);
+        Decision::record(&mut decisions, new);
         save(&s, items.as_deref(), &decisions)?;
         // Under the lock, so no scan rematches in between.
         let now = match stays {
@@ -454,7 +455,7 @@ pub async fn confirm(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |_, m, _| Ok(Decision::confirm(m))).await
+    review(s, id, r, |_, m, _, _| Ok(Decision::confirm(m))).await
 }
 
 /// Takes copy `key` out of the book.
@@ -464,8 +465,8 @@ pub async fn split(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |_, m, r| {
-        let d = Decision::split(m, key(r)?);
+    review(s, id, r, |_, m, r, decided| {
+        let d = Decision::split(m, key(r)?, decided);
         if d.is_empty() {
             return Err(conflict(
                 "that copy isn't part of this book, or is all of it",
@@ -483,7 +484,7 @@ pub async fn choose(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |_, m, r| {
+    review(s, id, r, |_, m, r, _| {
         let d = Decision::choose(m, key(r)?)
             .ok_or_else(|| conflict("that copy isn't one of several of this book"))?;
         Ok(vec![d])
@@ -498,40 +499,46 @@ pub async fn pair(
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, |s, m, r| {
-        let d = Decision::pair(m, &match_of(s, with(r)?)?)
+    review(s, id, r, move |s, m, r, _| {
+        let d = Decision::pair(m, &with(s, id, r)?)
             .ok_or_else(|| conflict("pairing needs an ebook-only and an audiobook-only book"))?;
         Ok(vec![d])
     })
     .await
 }
 
-/// Makes book `with` part of this one: the formats both have are joined (copies to choose
-/// from), else the two are paired.
+/// Makes book `with` part of this one (`Decision::join`): this book's copies stay in use.
 pub async fn join(
     _: crate::auth::Admin,
     State(s): State<Shared>,
     UrlPath(id): UrlPath<db::BookId>,
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
-    review(s, id, r, move |s, m, r| {
-        let with = with(r)?;
-        if with == id {
-            return Err((StatusCode::BAD_REQUEST, "a book can't join itself".into()));
-        }
-        Decision::join(m, &match_of(s, with)?)
-            .ok_or_else(|| conflict("those books can't be joined"))
+    review(s, id, r, move |s, m, r, _| {
+        Ok(Decision::join(m, &with(s, id, r)?))
     })
     .await
 }
 
-/// `Review::with`, the other book.
-fn with(r: &Review) -> Result<db::BookId, ApiError> {
-    r.with
+/// The match of `Review::with`, the other book, if it's still the one the client showed
+/// (`Review::with_seen`).
+fn with(s: &Shared, id: db::BookId, r: &Review) -> Result<Match, ApiError> {
+    let with = r
+        .with
         .as_deref()
         .and_then(|w| w.parse().ok())
         .map(db::BookId)
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "`with` must be a book id".into()))
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "`with` must be a book id".into()))?;
+    if with == id {
+        return Err((StatusCode::BAD_REQUEST, "a book can't join itself".into()));
+    }
+    let m = match_of(s, with)?;
+    if !m.sources.iter().map(|x| &x.key).eq(&r.with_seen) {
+        return Err(conflict(
+            "the other book changed since it was shown; load it again",
+        ));
+    }
+    Ok(m)
 }
 
 #[cfg(test)]

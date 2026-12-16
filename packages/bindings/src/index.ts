@@ -397,6 +397,11 @@ export type Review = {
 	key?: string | null,
 	/**  For pair and join: the other book's id. */
 	with?: string | null,
+	/**
+	 *  For pair and join: the keys of the other book's `match.sources`, as `seen` is for
+	 *  this one.
+	 */
+	withSeen?: string[],
 };
 
 export type Role = "admin" | "user";
