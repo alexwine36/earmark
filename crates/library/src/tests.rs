@@ -1319,8 +1319,11 @@ fn titles_differing_by_a_number_are_different_books() {
         ),
         ("Shogun, Part One", "Shogun, Part Two"),
         ("Mistborn: Book One", "Mistborn: Book Two"),
-        // Numbered volumes: a zero-padded number or a year on both sides still counts.
+        // Numbered volumes: a zero-padded number, a track or a year on both sides counts.
         ("Wheel of Time 01", "Wheel of Time 02"),
+        ("Wheel of Time - 01", "Wheel of Time - 02"),
+        // A series number after a word that isn't one.
+        ("Book of the New Sun Vol 1", "Book of the New Sun Vol 2"),
         (
             "Best American Science Writing 2019",
             "Best American Science Writing 2020",
@@ -1353,8 +1356,13 @@ fn titles_differing_by_a_number_are_different_books() {
     assert!(score("Dune", "Dune Messiah") < CANDIDATE);
     // A year on one side only, or a track after " - ", is no sequel's: the titles are
     // compared as words.
-    assert!(score("The Martian", "The Martian 2015") > 0.0);
-    assert!(score("Project Hail Mary", "Project Hail Mary - 01") >= CANDIDATE);
+    for (a, b) in [
+        ("The Martian", "The Martian 2015"),
+        ("Project Hail Mary", "Project Hail Mary - 01"),
+        ("1984", "1984 - 01"),
+    ] {
+        assert!(score(a, b) >= CONFIDENT, "{a} / {b}");
+    }
     // Nor is a lone number or an author's numeral before " - ".
     assert!(score("Dune Messiah", "2 - Dune Messiah") >= CANDIDATE);
     assert!(
@@ -1548,6 +1556,47 @@ fn series_numbers_confirm_a_pair_but_never_make_one() {
         ]
     );
 
+    // A main title that is the other's main title only: their numbers still keep them
+    // apart, as copies or as a pair.
+    let (one, two, two_audio, gun, tower) = (
+        "/e/x1.epub",
+        "/e/x2.epub",
+        "/a/x2.m4b",
+        "/e/gunslinger.epub",
+        "/a/tower.m4b",
+    );
+    let mut found = scan(
+        &[(one, 1), (two, 1), (two_audio, 1), (gun, 1), (tower, 1)],
+        &[
+            (one, "Mistborn", sanderson),
+            (two, "Mistborn: The Well of Ascension", sanderson),
+            (two_audio, "Mistborn: The Well of Ascension", sanderson),
+            (gun, "The Dark Tower: The Gunslinger", "Stephen King"),
+            (tower, "The Dark Tower", "Stephen King"),
+        ],
+    );
+    for (key, series, n) in [
+        (one, "Mistborn", "1"),
+        (two, "Mistborn", "2"),
+        (two_audio, "Mistborn", "2"),
+        (gun, "The Dark Tower", "1"),
+        (tower, "The Dark Tower", "7"),
+    ] {
+        tag(&mut found, key, Some((series, n)), None);
+    }
+    assert_eq!(
+        matched(&found, &[])
+            .into_iter()
+            .map(|b| b.0)
+            .collect::<Vec<_>>(),
+        [
+            format!("Mistborn | {sanderson} | e:{one} | a:- | "),
+            format!("Mistborn: The Well of Ascension | {sanderson} | e:{two} | a:{two_audio} | "),
+            format!("The Dark Tower: The Gunslinger | Stephen King | e:{gun} | a:- | "),
+            format!("The Dark Tower | Stephen King | e:- | a:{tower} | "),
+        ]
+    );
+
     // From the name alone.
     let found = scan(&[("/e/Dune (Dune Chronicles #2).epub", 1)], &[]);
     let b = &match_books(&found, &[], &HashSet::new())[0];
@@ -1603,37 +1652,43 @@ fn narrators_editions_are_not_copies() {
 
 #[test]
 fn narrator_editions_and_the_users_choices() {
-    let (e, brick, plain, vance) = (
-        "/e/dune.epub",
-        "/a/1/Dune.m4b",
-        "/a/2/Dune.m4b",
-        "/a/3/Dune.m4b",
-    );
     let herbert = "Frank Herbert";
-    let mut found = scan(
-        &[(e, 1), (brick, 3), (plain, 2), (vance, 1)],
-        &[
-            (e, "Dune", herbert),
-            (brick, "Dune", herbert),
-            (plain, "Dune", herbert),
-            (vance, "Dune", herbert),
-        ],
-    );
-    tag(&mut found, brick, None, Some("Read by Scott Brick"));
-    tag(&mut found, vance, None, Some("Simon Vance (Narrator)"));
-    // A copy without a narrator joins Brick's, but that group never takes Vance's.
-    assert_eq!(
-        matched(&found, &[])
-            .into_iter()
-            .map(|b| b.0)
-            .collect::<Vec<_>>(),
-        [
-            format!(
-                "Dune | {herbert} | e:{e} | a:{brick} | narrators differ: “Scott Brick” and “Simon Vance”; 2 copies of the audiobook | +{plain}"
-            ),
-            format!("Dune | {herbert} | e:- | a:{vance} | "),
-        ]
-    );
+    let e = "/e/dune.epub";
+    // A copy without a narrator joins Brick's, but that group never takes Vance's, and the
+    // ebook goes to review whichever copy names Brick's group.
+    let mut found = Vec::new();
+    for (brick, plain) in [
+        ("/a/1/Dune.m4b", "/a/2/Dune.m4b"),
+        ("/a/2/Dune.m4b", "/a/1/Dune.m4b"),
+    ] {
+        let vance = "/a/3/Dune.m4b";
+        found = scan(
+            // The untagged copy is the one in use.
+            &[(e, 1), (brick, 2), (plain, 3), (vance, 1)],
+            &[
+                (e, "Dune", herbert),
+                (brick, "Dune", herbert),
+                (plain, "Dune", herbert),
+                (vance, "Dune", herbert),
+            ],
+        );
+        tag(&mut found, brick, None, Some("Read by Scott Brick"));
+        tag(&mut found, vance, None, Some("Simon Vance (Narrator)"));
+        assert_eq!(
+            matched(&found, &[])
+                .into_iter()
+                .map(|b| b.0)
+                .collect::<Vec<_>>(),
+            [
+                format!(
+                    "Dune | {herbert} | e:{e} | a:{plain} | narrators differ: “Scott Brick” and “Simon Vance”; 2 copies of the audiobook | +{brick}"
+                ),
+                format!("Dune | {herbert} | e:- | a:{vance} | "),
+            ],
+            "{brick} {plain}"
+        );
+    }
+    let (brick, plain, vance) = ("/a/2/Dune.m4b", "/a/1/Dune.m4b", "/a/3/Dune.m4b");
     let b = &match_books(&found, &[], &HashSet::new())[0];
     assert_eq!(b.narrator.as_deref(), Some("Scott Brick"));
     // Chosen before narrators were read: Vance's stays the copy in use, paired.
@@ -1647,7 +1702,7 @@ fn narrator_editions_and_the_users_choices() {
             .map(|b| b.0)
             .collect::<Vec<_>>(),
         [format!(
-            "Dune | {herbert} | e:{e} | a:{vance} |  | +{brick} +{plain}"
+            "Dune | {herbert} | e:{e} | a:{vance} |  | +{plain} +{brick}"
         )]
     );
 
