@@ -5,6 +5,7 @@ mod admin;
 mod auth;
 mod covers;
 mod db;
+mod mobile;
 mod oidc;
 mod reader;
 mod scan;
@@ -174,7 +175,10 @@ fn router(state: Shared) -> Router {
         .route("/api/auth/sign-in", post(auth::sign_in))
         .route("/api/auth/sign-out", post(auth::sign_out))
         .route("/api/auth/oidc/start", get(oidc::start))
-        .route("/api/auth/oidc/callback", get(oidc::callback));
+        .route("/api/auth/oidc/callback", get(oidc::callback))
+        .route("/api/auth/mobile/start", get(mobile::start))
+        .route("/api/auth/mobile/sign-in", post(mobile::sign_in))
+        .route("/api/auth/mobile/token", post(mobile::token));
     let private = Router::new()
         .route("/api/library", get(library))
         .route("/api/library/scan", post(scan::trigger))
@@ -218,6 +222,8 @@ fn router(state: Shared) -> Router {
         )
         .route("/api/me/keys/{id}", delete(auth::revoke_api_key))
         .route("/api/me/oidc/connect", get(oidc::connect))
+        .route("/api/me/devices", get(mobile::devices))
+        .route("/api/me/devices/{id}", delete(mobile::revoke_device))
         .route("/api/admin/audit", get(admin::audit_log))
         .route(
             "/api/admin/users",
@@ -229,6 +235,10 @@ fn router(state: Shared) -> Router {
         )
         .route("/api/admin/users/{id}/password", put(admin::set_password))
         .route("/api/admin/users/{id}/oidc", delete(admin::unlink_oidc))
+        .route(
+            "/api/admin/users/{id}/devices",
+            delete(admin::revoke_devices),
+        )
         // Unknown API paths stay 404 instead of falling through to the web app; signed out,
         // 401, which says nothing about which paths exist.
         .route("/api/{*rest}", any(StatusCode::NOT_FOUND))

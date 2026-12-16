@@ -36,7 +36,7 @@ use crate::{
     Shared,
     auth::{self, ClientIp, Session, server_error},
     db::{self, LinkBy},
-    now, var,
+    mobile, now, var,
 };
 
 /// OIDC settings, from the environment only; `OIDC_ISSUER` turns it on.
@@ -184,7 +184,8 @@ struct Pending {
     next: String,
     /// Connecting the identity to a signed-in user (Settings), not signing in.
     link: Option<Link>,
-    at: Instant,
+    /// A sign-in the app started (`mobile::start`): its id. It ends with a code for the app.
+    mobile: Option<String>,
 }
 
 /// Who is connecting an identity: the user, and the session they started it in, which must
@@ -213,7 +214,7 @@ pub struct Oidc {
     /// Held while discovery runs, so only one runs at a time; with when and why it last
     /// failed.
     discovering: tokio::sync::Mutex<Option<(Instant, String)>>,
-    pending: Mutex<HashMap<String, Pending>>,
+    pending: auth::Expiring<Pending>,
 }
 
 impl Oidc {
@@ -230,7 +231,7 @@ impl Oidc {
             http,
             provider: Mutex::default(),
             discovering: tokio::sync::Mutex::default(),
-            pending: Mutex::default(),
+            pending: auth::Expiring::new(PENDING_FOR),
         }
     }
 
@@ -316,28 +317,6 @@ impl Oidc {
             .http_get_url();
         Some(url.into())
     }
-
-    fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<String, Pending>> {
-        self.pending.lock().expect("pending lock poisoned")
-    }
-
-    /// Keeps `p` until its sign-in comes back; false when `MAX_TRACKED` sign-ins are already
-    /// pending. None is dropped early: a flood of starts mustn't push out a real one.
-    fn pend(&self, state: String, p: Pending) -> bool {
-        let mut map = self.pending();
-        map.retain(|_, p| p.at.elapsed() < PENDING_FOR);
-        if map.len() >= auth::MAX_TRACKED {
-            return false;
-        }
-        map.insert(state, p);
-        true
-    }
-
-    /// Takes the pending sign-in for `state`: once only, and within `PENDING_FOR`.
-    fn take(&self, state: &str) -> Option<Pending> {
-        let p = self.pending().remove(state)?;
-        (p.at.elapsed() < PENDING_FOR).then_some(p)
-    }
 }
 
 /// `next` if it is a path on this site, else `/`: resolved as a browser would, and the path
@@ -355,24 +334,35 @@ fn safe_next(next: Option<&str>) -> String {
 
 /// Where a refused sign-in goes back to, to say why.
 const SIGN_IN: &str = "/sign-in";
+
+/// Where a refusal goes back to: Settings for a connection, the sign-in page otherwise (for
+/// a sign-in the app started, still for the app).
+fn back(link: bool, mobile: Option<&str>) -> String {
+    match (link, mobile) {
+        (true, _) => SETTINGS.into(),
+        (false, Some(m)) => {
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("mobile", m)
+                .finish();
+            format!("{SIGN_IN}?{query}")
+        }
+        (false, None) => SIGN_IN.into(),
+    }
+}
 /// Where a connection's answer goes back to: the sign-in page would send a signed-in user
 /// on to the library, dropping why.
 const SETTINGS: &str = "/settings/account";
 
-/// Back to the sign-in page with why (`code`), logging `why` for whoever reads the log.
+/// Back to the page `back` with why (`code`), logging `why` for whoever reads the log.
 /// `detail`: the provider's own words, for the screen.
-fn refuse(code: &'static str, detail: Option<&str>, why: &str) -> Response {
-    refuse_to(SIGN_IN, code, detail, why)
-}
-
-/// `refuse`, back to the page `back`.
 fn refuse_to(back: &str, code: &'static str, detail: Option<&str>, why: &str) -> Response {
     eprintln!("OIDC sign-in refused ({code}): {why}");
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("error", code)
         .extend_pairs(detail.map(|d| ("detail", d)))
         .finish();
-    let mut res = Redirect::to(&format!("{back}?{query}")).into_response();
+    let sep = if back.contains('?') { '&' } else { '?' };
+    let mut res = Redirect::to(&format!("{back}{sep}{query}")).into_response();
     res.extensions_mut().insert(auth::Outcome::Refused(code));
     res
 }
@@ -380,6 +370,8 @@ fn refuse_to(back: &str, code: &'static str, detail: Option<&str>, why: &str) ->
 #[derive(Deserialize)]
 pub struct Start {
     next: Option<String>,
+    /// A sign-in the app started (`mobile::start`): its id.
+    mobile: Option<String>,
 }
 
 /// The provider is down, or discovery found it unusable; back to `back`.
@@ -390,7 +382,7 @@ fn unreachable(back: &str, e: impl std::fmt::Display) -> Response {
 
 /// Sends the browser to the provider to sign in.
 pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>) -> Response {
-    begin(&s, &ip, safe_next(q.next.as_deref()), None).await
+    begin(&s, &ip, safe_next(q.next.as_deref()), None, q.mobile).await
 }
 
 /// Sends the signed-in user to the provider to connect their identity to their account
@@ -412,15 +404,22 @@ pub async fn connect(
         user: user.id,
         session,
     };
-    begin(&s, &ip, SETTINGS.into(), Some(link)).await
+    begin(&s, &ip, SETTINGS.into(), Some(link), None).await
 }
 
 /// Sends the browser to the provider, with a new `state`, `nonce` and PKCE challenge.
-async fn begin(s: &Shared, ip: &ClientIp, next: String, link: Option<Link>) -> Response {
+async fn begin(
+    s: &Shared,
+    ip: &ClientIp,
+    next: String,
+    link: Option<Link>,
+    mobile: Option<String>,
+) -> Response {
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let back = if link.is_some() { SETTINGS } else { SIGN_IN };
+    let back = back(link.is_some(), mobile.as_deref());
+    let back = back.as_str();
     if let Some(ip) = ip.key()
         && let Err((_, count)) = s.auth.start_limit.attempt(&ip, Instant::now())
     {
@@ -449,15 +448,16 @@ async fn begin(s: &Shared, ip: &ClientIp, next: String, link: Option<Link>) -> R
         state.secret(),
         PENDING_FOR.as_secs(),
     );
-    let pended = oidc.pend(
+    let pended = oidc.pending.put(
         state.into_secret(),
         Pending {
             nonce,
             verifier,
             next,
             link,
-            at: Instant::now(),
+            mobile,
         },
+        Instant::now(),
     );
     if !pended {
         let why = format!("{} sign-ins are already in progress", auth::MAX_TRACKED);
@@ -488,15 +488,19 @@ pub async fn callback(
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let pending = q.state.as_deref().and_then(|state| oidc.take(state));
+    let pending = q
+        .state
+        .as_deref()
+        .and_then(|state| oidc.pending.take(state, Instant::now()));
     // Only sign-ins this server started (each counted by the /start limit) are recorded:
     // anyone can call the callback with a made-up state.
     let started = pending.is_some();
     let link = pending
         .as_ref()
         .and_then(|p| p.link.as_ref().map(|l| l.user));
-    let back = if link.is_some() { SETTINGS } else { SIGN_IN };
-    let mut res = finish(&s, oidc, &headers, q, pending, back)
+    let mobile = pending.as_ref().and_then(|p| p.mobile.as_deref());
+    let back = back(link.is_some(), mobile);
+    let mut res = finish(&s, oidc, &headers, q, pending, &back)
         .await
         .unwrap_or_else(|e| e);
     match link {
@@ -592,8 +596,23 @@ async fn finish(
     if let Some(l) = pending.link {
         return link(s, l, &who);
     }
-    let user = account(s, config, &who)?;
-    signed_in(s, user, &id_token.to_string(), &pending.next)
+    let user = account(s, config, &who, back)?;
+    let id_token = id_token.to_string();
+    match pending.mobile {
+        Some(m) => {
+            let url = mobile::signed_in(s, &m, user, Some(&id_token)).ok_or_else(|| {
+                refuse(
+                    "mobile_expired",
+                    None,
+                    "the app's sign-in started too long ago",
+                )
+            })?;
+            let mut res = Redirect::to(&url).into_response();
+            res.extensions_mut().insert(auth::Outcome::SignedIn(user));
+            Ok(res)
+        }
+        None => signed_in(s, user, &id_token, &pending.next),
+    }
 }
 
 /// Connects `who` to the user who started it, if their session is still theirs, unless
@@ -647,8 +666,8 @@ fn connected(s: &Shared, ip: &ClientIp, user: i64, res: &Response) {
     }
 }
 
-/// How every OIDC sign-in ends: `user` signed in, on to `next`. (A mobile app's return, a
-/// one-time code for it, would be a second ending here.)
+/// How an OIDC sign-in in the browser ends: `user` signed in, on to `next`. One the app
+/// started ends in `mobile::signed_in` instead, with no session in the browser.
 fn signed_in(s: &Shared, user: i64, id_token: &str, next: &str) -> Result<Response, Response> {
     let cookie = auth::new_session(s, user, Some(id_token))?;
     let mut res = ([(header::SET_COOKIE, cookie)], Redirect::to(next)).into_response();
@@ -749,13 +768,13 @@ fn identity(
 
 /// The account `who` signs in to (linked before, linked now, or new), with their role from
 /// the groups claim; or a refusal.
-fn account(s: &Shared, config: &Config, who: &Identity) -> Result<i64, Response> {
+fn account(s: &Shared, config: &Config, who: &Identity, back: &str) -> Result<i64, Response> {
     let conn = s.db();
     let found = db::oidc_account(&conn, who.ids()).map_err(server_error)?;
     let account = match found {
         Some(a) => a,
         None => {
-            link_or_register(&conn, config, who)?;
+            link_or_register(&conn, config, who, back)?;
             db::oidc_account(&conn, who.ids())
                 .map_err(server_error)?
                 .expect("just linked")
@@ -766,7 +785,7 @@ fn account(s: &Shared, config: &Config, who: &Identity) -> Result<i64, Response>
     if account.disabled {
         let name = name().map_err(server_error)?;
         let why = format!("{name:?} is turned off");
-        return Err(refuse("disabled", None, &why));
+        return Err(refuse_to(back, "disabled", None, &why));
     }
     let role = match who.admin {
         Some(true) => Role::Admin,
@@ -786,6 +805,7 @@ fn link_or_register(
     conn: &rusqlite::Connection,
     config: &Config,
     who: &Identity,
+    back: &str,
 ) -> Result<(), Response> {
     let name = who
         .username
@@ -840,7 +860,7 @@ fn link_or_register(
         };
         if let Some(why) = refused {
             let why = format!("{why}; not linking {}", who.describe());
-            return Err(refuse("oidc_no_account", None, &why));
+            return Err(refuse_to(back, "oidc_no_account", None, &why));
         }
     }
     if config.auto_register {
@@ -854,13 +874,13 @@ fn link_or_register(
              matched to an account; OIDC_TRUST_UNVERIFIED_EMAIL=true allows it",
             who.email
         );
-        return Err(refuse("oidc_unverified_email", None, &why));
+        return Err(refuse_to(back, "oidc_unverified_email", None, &why));
     }
     let why = format!(
         "no account matches {}, and OIDC_AUTO_REGISTER is off",
         who.describe()
     );
-    Err(refuse("oidc_no_account", None, &why))
+    Err(refuse_to(back, "oidc_no_account", None, &why))
 }
 
 #[cfg(test)]
@@ -1386,6 +1406,33 @@ mod tests {
         );
     }
 
+    /// A sign-in the app started ends at the app's URI with a code, leaving no session in
+    /// the browser; a refusal goes back to the sign-in page still for the app.
+    #[tokio::test]
+    async fn a_sign_in_the_app_started_returns_to_it_with_a_code_and_no_session() {
+        use crate::mobile::tests::{returned, started};
+        let t = test(|_| {}).await;
+        let mobile = started(&t.app).await;
+        let uri = format!("/api/auth/oidc/start?mobile={mobile}");
+        let (to, cookie) = t.start_at(&uri, None).await;
+        let refused = t
+            .answer(&to, &cookie, &key(1, "k1"), |c| c["groups"] = json!([]))
+            .await;
+        assert_eq!(error(&refused), "oidc_no_account");
+        assert!(location(&refused).starts_with(&format!("/sign-in?mobile={mobile}&")));
+
+        t.linked("ada", "ada-sub", false);
+        let (to, cookie) = t.start_at(&uri, None).await;
+        let a = t.answer(&to, &cookie, &key(1, "k1"), |_| {}).await;
+        assert_eq!(returned(location(&a))["state"], "st8");
+        let session = a
+            .headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .any(|c| c.to_str().unwrap().starts_with("earmark_session="));
+        assert!(!session, "the browser stays signed out");
+    }
+
     /// A flood of starts can't push out a sign-in in progress: past the cap, new ones wait.
     #[tokio::test]
     async fn starts_past_the_cap_are_refused_not_the_ones_in_progress() {
@@ -1398,13 +1445,14 @@ mod tests {
                 verifier: PkceCodeVerifier::new(n.to_string()),
                 next: "/".into(),
                 link: None,
-                at: Instant::now(),
+                mobile: None,
             };
-            assert!(oidc.pend(n.to_string(), p));
+            assert!(oidc.pending.put(n.to_string(), p, Instant::now()));
         }
         let a = call(&t.app, "GET", "/api/auth/oidc/start", None, None).await;
         assert_eq!(error(&a), "oidc_busy");
-        assert!(oidc.take(&real["state"]).is_some());
+        let now = Instant::now();
+        assert!(oidc.pending.take(&real["state"], now).is_some());
     }
 
     /// A signed-in user connects their identity from Settings: it then signs in to their
@@ -1652,7 +1700,8 @@ mod tests {
     async fn next_is_only_a_path_on_this_site() {
         let t = test(|_| {}).await;
         let (to, _) = t.start("https://evil.example").await;
-        let pending = t.s.auth.oidc.as_ref().unwrap().take(&to["state"]).unwrap();
+        let pending = t.s.auth.oidc.as_ref().unwrap();
+        let pending = pending.pending.take(&to["state"], Instant::now()).unwrap();
         assert_eq!(pending.next, "/");
     }
 

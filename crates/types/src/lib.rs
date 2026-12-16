@@ -707,6 +707,67 @@ pub struct CreatedApiKey {
     pub info: ApiKey,
 }
 
+/// `POST /api/auth/mobile/sign-in`: the password form of a sign-in the app started at
+/// `/api/auth/mobile/start` (`mobile`: its id, from the sign-in page's `?mobile=`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MobileSignIn {
+    pub mobile: String,
+    pub username: String,
+    pub password: String,
+}
+
+/// Where the browser goes once the app's sign-in is done: the app's URI, with the code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MobileSignedIn {
+    pub url: String,
+}
+
+/// `POST /api/auth/mobile/token`: the one-time code (with the `state` and the PKCE verifier
+/// the app started with), or a refresh token, for new tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "grant", rename_all = "camelCase")]
+pub enum MobileGrant {
+    Code {
+        code: String,
+        state: String,
+        #[serde(rename = "codeVerifier")]
+        code_verifier: String,
+    },
+    Refresh {
+        #[serde(rename = "refreshToken")]
+        refresh_token: String,
+    },
+}
+
+/// The app's tokens: `access_token` goes in `Authorization: Bearer`; `refresh_token` gets
+/// new ones (once: it is replaced each time).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileTokens {
+    pub access_token: String,
+    pub refresh_token: String,
+    /// Seconds the access token lasts.
+    #[specta(type = f64)]
+    pub expires_in: u64,
+}
+
+/// A device the app is signed in on, as Settings lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: String,
+    /// What the app called it at sign-in.
+    pub name: String,
+    /// Unix seconds.
+    #[specta(type = f64)]
+    pub created_at: u64,
+    /// When it last got new tokens.
+    #[specta(type = f64)]
+    pub last_used_at: u64,
+    /// The address it last got them from, as `TRUSTED_PROXIES` lets the server see it.
+    pub ip: Option<String>,
+}
+
 /// A user as the admin's Users list shows them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -724,6 +785,8 @@ pub struct AdminUser {
     pub created_at: u64,
     #[specta(type = Option<f64>)]
     pub last_login_at: Option<u64>,
+    /// Devices the app is signed in on.
+    pub devices: u32,
 }
 
 /// `GET /api/admin/users`.
@@ -905,6 +968,11 @@ mod tests {
             .register::<NewApiKey>()
             .register::<CreatedApiKey>()
             .register::<AuditEntry>()
+            .register::<MobileSignIn>()
+            .register::<MobileSignedIn>()
+            .register::<MobileGrant>()
+            .register::<MobileTokens>()
+            .register::<Device>()
             .register::<Users>()
             .register::<NewUser>()
             .register::<UserChange>()
