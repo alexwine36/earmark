@@ -20,6 +20,7 @@
         "@astrojs/starlight": "^0.43.3",
         "@repo/ui": "workspace:*",
         "astro": "^7.5.2",
+        "lucide-react": "^1.89.0",
         "react": "^19",
         "react-dom": "^19",
       },
