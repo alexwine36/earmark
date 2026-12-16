@@ -65,10 +65,14 @@ jobs:
         run: |
           tag=$(git tag --list 'v*' --sort=-version:refname | head -n 1)
           if [ -n "$tag" ]; then gh release edit "$tag" --latest; fi
-      # prepare-release fails with no changesets, e.g. after a release or a docs-only merge.
+      # prepare-release fails when no changeset releases a package: none pending (after a release
+      # or a docs-only merge), or only `type: none` ones. `next` lists what would be released.
       - name: Open or update the release PR
-        if: hashFiles('.changeset/*.md') != ''
         run: |
+          if [ "$(monochange next --format json | jq '.packages | length')" = 0 ]; then
+            echo "::notice::No pending changeset releases a package: no release PR."
+            exit 0
+          fi
           monochange step prepare-release --format markdown
           monochange step commit-release --format markdown
           monochange step open-release-request --format markdown
