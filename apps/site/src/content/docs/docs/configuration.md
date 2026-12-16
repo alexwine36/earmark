@@ -98,6 +98,30 @@ A session ends after this many days unused (default: 30).
 SESSION_DAYS=30
 ```
 
+## `MOBILE_REDIRECT_URIS`
+
+The app's sign-in (docs/auth.md, Mobile sign-in): the addresses it may return to with its one-time code, comma-separated and matched exactly (default: earmark://auth).
+
+```sh
+MOBILE_REDIRECT_URIS=earmark://auth
+```
+
+## `MOBILE_ACCESS_MINUTES`
+
+The app's access token lasts this many minutes; it then gets a new one (default: 60).
+
+```sh
+MOBILE_ACCESS_MINUTES=60
+```
+
+## `MOBILE_REFRESH_DAYS`
+
+A device that hasn't used the app for this many days signs in again (default: 90). An idle limit: each time the app gets new tokens, it starts over.
+
+```sh
+MOBILE_REFRESH_DAYS=90
+```
+
 ## `TRUSTED_PROXIES`
 
 Behind a reverse proxy: the proxies whose X-Forwarded-For is believed (comma-separated IPs or CIDR ranges), so the audit log and the per-IP sign-in limits see the real client. Without it, every request seems to come from the proxy, and shares its limits. Use the proxy's network subnet (docker network inspect &lt;network>), not a broad range.

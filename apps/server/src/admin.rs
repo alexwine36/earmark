@@ -177,6 +177,20 @@ pub async fn unlink_oidc(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Signs all of a user's devices out: their access tokens stop working at once.
+pub async fn revoke_devices(
+    Admin(admin): Admin,
+    State(s): State<Shared>,
+    ip: ClientIp,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<StatusCode, Response> {
+    let user = target(&s, id)?;
+    let n = db::delete_devices(&s.db(), id).map_err(server_error)?;
+    let detail = format!("{}: {n} device(s)", user.username);
+    log(&s, &ip, admin, "devices_revoked", &detail);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};

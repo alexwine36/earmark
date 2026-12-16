@@ -22,6 +22,8 @@ export type AdminUser = {
 	/**  Unix seconds. */
 	createdAt: number | null,
 	lastLoginAt?: number | null,
+	/**  Devices the app is signed in on. */
+	devices: number,
 };
 
 /**  One of the caller's API keys, as Settings lists it: never the key itself. */
@@ -186,6 +188,19 @@ export type Decision =
 /**  These two copies of one format are one book, whatever the matcher thinks. */
 { kind: "join"; a: string; b: string };
 
+/**  A device the app is signed in on, as Settings lists it. */
+export type Device = {
+	id: string,
+	/**  What the app called it at sign-in. */
+	name: string,
+	/**  Unix seconds. */
+	createdAt: number | null,
+	/**  When it last got new tokens. */
+	lastUsedAt: number | null,
+	/**  The address it last got them from, as `TRUSTED_PROXIES` lets the server see it. */
+	ip?: string | null,
+};
+
 /**  A book's format. */
 export type Format = "ebook" | "audiobook";
 
@@ -325,6 +340,47 @@ export type Me = {
 	 *  Opaque here: the client checks every value it reads.
 	 */
 	preferences: { [key in string]: unknown },
+};
+
+/**
+ *  `POST /api/auth/mobile/token`: the one-time code (with the `state` and the PKCE verifier
+ *  the app started with), or a refresh token, for new tokens.
+ */
+export type MobileGrant = { grant: "code"; code: string; state: string; codeVerifier: string } | { grant: "refresh"; refreshToken: string };
+
+/**
+ *  `GET /api/auth/mobile/pending/{id}`: the sign-in the app started, for the page to ask
+ *  whether to go on with it.
+ */
+export type MobilePending = {
+	/**  The name the app gave its device. */
+	device: string,
+};
+
+/**
+ *  `POST /api/auth/mobile/sign-in`: the password form of a sign-in the app started at
+ *  `/api/auth/mobile/start` (`mobile`: its id, from the sign-in page's `?mobile=`).
+ */
+export type MobileSignIn = {
+	mobile: string,
+	username: string,
+	password: string,
+};
+
+/**  Where the browser goes once the app's sign-in is done: the app's URI, with the code. */
+export type MobileSignedIn = {
+	url: string,
+};
+
+/**
+ *  The app's tokens: `access_token` goes in `Authorization: Bearer`; `refresh_token` gets
+ *  new ones (once: it is replaced each time).
+ */
+export type MobileTokens = {
+	accessToken: string,
+	refreshToken: string,
+	/**  Seconds the access token lasts. */
+	expiresIn: number | null,
 };
 
 /**  Which view the reader was in. */

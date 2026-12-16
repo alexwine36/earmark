@@ -39,6 +39,35 @@ export const SignIn: Story = {
   },
 };
 
+/**
+ * A sign-in the app started: the page first names the device and asks; then it says so, and
+ * once signed in the browser goes back to the app (`onSignedIn` gets its URI), staying
+ * signed out itself.
+ */
+export const ForTheApp: Story = {
+  args: { mobile: "abc" },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("heading", {
+      name: "Sign in the Earmark app on Ada's iPhone?",
+    });
+    await expect(canvas.queryByLabelText("Password")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Continue" }));
+    await expect(
+      await canvas.findByText(/This browser stays signed out/),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByText(/This browser stays signed out/),
+    ).toBeInTheDocument();
+    await userEvent.type(canvas.getByLabelText("Username"), "ada");
+    await userEvent.type(canvas.getByLabelText("Password"), MOCK_PASSWORD);
+    await userEvent.click(canvas.getByRole("button", { name: "Sign in" }));
+    await expect(args.onSignedIn).toHaveBeenCalledWith(
+      "earmark://auth?code=mock&state=mock",
+    );
+  },
+};
+
 /** With a sign-in provider: its button, and why the last try there failed. */
 const withProvider = (autoLaunch: boolean) => ({
   ...mockClient(),
@@ -80,6 +109,34 @@ export const AutoLaunch: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole("button", { name: "Sign in with Authentik" });
     await expect(args.onProvider).toHaveBeenCalled();
+  },
+};
+
+/** Never for a sign-in the app started: the user says yes first, then picks the provider. */
+export const AutoLaunchForTheApp: Story = {
+  args: { client: withProvider(true), mobile: "abc" },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Continue" }),
+    );
+    await canvas.findByRole("button", { name: "Sign in with Authentik" });
+    await expect(args.onProvider).not.toHaveBeenCalled();
+  },
+};
+
+/** Cancel leaves the app's sign-in: nothing is sent. */
+export const CancelForTheApp: Story = {
+  args: { mobile: "abc" },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Cancel" }),
+    );
+    await expect(
+      canvas.getByRole("heading", { name: "Not signed in" }),
+    ).toBeInTheDocument();
+    await expect(args.onSignedIn).not.toHaveBeenCalled();
   },
 };
 

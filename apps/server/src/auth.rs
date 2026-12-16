@@ -27,7 +27,7 @@ use types::{ApiKey, AuthStatus, CreatedApiKey, NewApiKey, Role, Setup, SignIn, S
 use crate::{
     ApiError, Shared,
     db::{self, FIRST_ADMIN, User},
-    internal, now, oidc, var,
+    internal, mobile, now, oidc, var,
 };
 
 /// Auth settings, from the environment only.
@@ -45,6 +45,13 @@ pub struct Config {
     pub oidc: Option<oidc::Config>,
     /// `TRUSTED_PROXIES`: the peers whose `X-Forwarded-For` is believed.
     pub trusted_proxies: Vec<IpNet>,
+    /// `MOBILE_REDIRECT_URIS`: where a sign-in the app started may return to, exactly.
+    pub mobile_redirect_uris: Vec<String>,
+    /// The app's access tokens last this many seconds (`MOBILE_ACCESS_MINUTES`).
+    pub access_secs: u64,
+    /// A device that gets no new tokens for this many seconds signs in again
+    /// (`MOBILE_REFRESH_DAYS`).
+    pub refresh_secs: u64,
 }
 
 /// Passwords shorter than this are refused (setup, `ADMIN_PASSWORD`).
@@ -86,6 +93,23 @@ impl Config {
                     })
             })
             .collect::<Result<_>>()?;
+        let mobile_redirect_uris = var("MOBILE_REDIRECT_URIS")
+            .unwrap_or_else(|| "earmark://auth".into())
+            .split(',')
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(|u| {
+                url::Url::parse(u)
+                    .ok()
+                    .filter(|p| p.fragment().is_none())
+                    .map(|_| u.to_owned())
+                    .with_context(|| format!("MOBILE_REDIRECT_URIS: {u:?} isn't a URI"))
+            })
+            .collect::<Result<_>>()?;
+        let access_minutes: u64 = crate::num("MOBILE_ACCESS_MINUTES", 60)?;
+        let refresh_days: u64 = crate::num("MOBILE_REFRESH_DAYS", 90)?;
+        ensure!(access_minutes > 0, "MOBILE_ACCESS_MINUTES must be above 0");
+        ensure!(refresh_days > 0, "MOBILE_REFRESH_DAYS must be above 0");
         Ok(Self {
             disabled,
             origin,
@@ -93,6 +117,9 @@ impl Config {
             admin,
             oidc,
             trusted_proxies,
+            mobile_redirect_uris,
+            access_secs: access_minutes.saturating_mul(60),
+            refresh_secs: refresh_days.saturating_mul(86_400),
         })
     }
 
@@ -106,6 +133,9 @@ impl Config {
             admin: None,
             oidc: None,
             trusted_proxies: Vec::new(),
+            mobile_redirect_uris: vec!["earmark://auth".into()],
+            access_secs: 3600,
+            refresh_secs: 90 * 86_400,
         }
     }
 
@@ -167,6 +197,7 @@ pub struct Auth {
     /// OIDC sign-ins started per client IP: each holds a pending sign-in in memory.
     pub start_limit: Limit,
     pub oidc: Option<oidc::Oidc>,
+    pub mobile: mobile::Mobile,
 }
 
 impl Auth {
@@ -179,6 +210,7 @@ impl Auth {
             ip_limit: Limit::new(FREE_IP_TRIES),
             setup_tries: Limit::new(FREE_TRIES),
             start_limit: Limit::new(FREE_IP_TRIES),
+            mobile: mobile::Mobile::new(),
         }
     }
 }
@@ -232,6 +264,54 @@ pub fn make_room<V>(map: &mut HashMap<String, V>, at: impl Fn(&V) -> Instant) {
         map.remove(&oldest.expect("the map is full"));
     }
 }
+/// Things strangers start that wait a while in memory (pending sign-ins, the app's one-time
+/// codes), each taken once, within `ttl`. At most `MAX_TRACKED` wait at once; none is dropped
+/// early, so a flood of new ones can't push out a real one.
+pub struct Expiring<V> {
+    map: Mutex<HashMap<String, (Instant, V)>>,
+    ttl: Duration,
+}
+
+impl<V> Expiring<V> {
+    pub fn new(ttl: Duration) -> Self {
+        Self {
+            map: Mutex::default(),
+            ttl,
+        }
+    }
+
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Instant, V)>> {
+        self.map.lock().expect("expiring map lock poisoned")
+    }
+
+    /// Keeps `v` under `key`; false when `MAX_TRACKED` are already waiting.
+    pub fn put(&self, key: String, v: V, now: Instant) -> bool {
+        let mut map = self.map();
+        // Expired ones linger until there's no room (`take` refuses them meanwhile).
+        if map.len() >= MAX_TRACKED {
+            map.retain(|_, (at, _)| now - *at < self.ttl);
+        }
+        if map.len() >= MAX_TRACKED {
+            return false;
+        }
+        map.insert(key, (now, v));
+        true
+    }
+
+    /// Takes what waits under `key`: once only, and within the time it waits.
+    pub fn take(&self, key: &str, now: Instant) -> Option<V> {
+        let (at, v) = self.map().remove(key)?;
+        (now - at < self.ttl).then_some(v)
+    }
+
+    /// Runs `f` on what waits under `key`, leaving it there; `None` if nothing does in time.
+    pub fn with<R>(&self, key: &str, now: Instant, f: impl FnOnce(&mut V) -> R) -> Option<R> {
+        let mut map = self.map();
+        let (at, v) = map.get_mut(key)?;
+        (now - *at < self.ttl).then(|| f(v))
+    }
+}
+
 /// Longer usernames are refused before they are counted or looked up.
 const MAX_USERNAME: usize = 256;
 
@@ -446,26 +526,46 @@ pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
-fn token_hash(token: &str) -> String {
+pub fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
-/// The token of an `Authorization: Bearer` header: an API key, which a browser never sends
-/// by itself.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers
+/// Whether two secrets (or their hashes) are equal, in a time that doesn't tell how much of
+/// them is.
+pub fn same(a: &str, b: &str) -> bool {
+    subtle::ConstantTimeEq::ct_eq(a.as_bytes(), b.as_bytes()).into()
+}
+
+/// The token of an `Authorization: Bearer` header, which a browser never sends by itself.
+#[derive(Clone, Copy)]
+enum Bearer<'a> {
+    /// An API key (`ek_…`), or a token that is neither.
+    Key(&'a str),
+    /// The app's access token (`ea_…`, docs/auth.md, Mobile sign-in).
+    App(&'a str),
+}
+
+fn bearer(headers: &HeaderMap) -> Option<Bearer<'_>> {
+    let token = headers
         .get(header::AUTHORIZATION)?
         .to_str()
         .ok()?
-        .strip_prefix("Bearer ")
+        .strip_prefix("Bearer ")?;
+    Some(if token.starts_with(APP_PREFIX) {
+        Bearer::App(token)
+    } else {
+        Bearer::Key(token)
+    })
 }
 
 /// API keys start with this, so a leaked one is easy to recognise.
 const KEY_PREFIX: &str = "ek_";
+/// The app's access tokens start with this, so they are never looked up as keys.
+pub const APP_PREFIX: &str = "ea_";
 
-/// The caller: the first admin with `AUTH_DISABLED`, else their API key's user (with
-/// `Authorization: Bearer`) or their session's, and whether that session's last use was
-/// written now (its cookie is then sent again).
+/// The caller: the first admin with `AUTH_DISABLED`, else the user of their API key or the
+/// app's access token (with `Authorization: Bearer`) or of their session, and whether that
+/// session's last use was written now (its cookie is then sent again).
 pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User, bool)>> {
     if s.auth.config.disabled {
         let admin = User {
@@ -474,14 +574,17 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User,
         };
         return Ok(Some((admin, false)));
     }
-    if let Some(key) = bearer(headers) {
-        let user = db::key_user(&s.db(), &token_hash(key), now())?;
-        return Ok(user.map(|u| (u, false)));
-    }
-    let Some(token) = token(headers) else {
-        return Ok(None);
+    let user = match bearer(headers) {
+        Some(Bearer::Key(key)) => db::key_user(&s.db(), &token_hash(key), now())?,
+        Some(Bearer::App(token)) => db::device_user(&s.db(), &token_hash(token), now())?,
+        None => {
+            let Some(token) = token(headers) else {
+                return Ok(None);
+            };
+            return db::session_user(&s.db(), &token_hash(token), now(), s.auth.config.max_age());
+        }
     };
-    db::session_user(&s.db(), &token_hash(token), now(), s.auth.config.max_age())
+    Ok(user.map(|u| (u, false)))
 }
 
 /// The auth layer over every private route: the caller's `User` goes into the request's
@@ -507,7 +610,7 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
             }
             res
         }
-        Ok(None) if bearer(req.headers()).is_some() => failure(
+        Ok(None) if matches!(bearer(req.headers()), Some(Bearer::Key(_))) => failure(
             StatusCode::UNAUTHORIZED,
             "bad_key",
             "That API key was revoked or has expired.",
@@ -654,7 +757,7 @@ pub async fn hashing<T: Send + 'static>(
 }
 
 /// `n` random bytes as base64url: session tokens, recovery passwords.
-fn random(n: usize) -> String {
+pub fn random(n: usize) -> String {
     let mut bytes = vec![0u8; n];
     rand::rng().fill(&mut bytes[..]);
     URL_SAFE_NO_PAD.encode(bytes)
@@ -706,14 +809,29 @@ fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
 }
 
 pub async fn sign_in(State(s): State<Shared>, ip: ClientIp, Json(b): Json<SignIn>) -> Response {
+    with_password(&s, &ip, b, start_session).await
+}
+
+/// A password sign-in, recorded in the audit log: `end` answers once the user is known (a
+/// session for this browser, or a code for the app).
+pub async fn with_password(
+    s: &Shared,
+    ip: &ClientIp,
+    b: SignIn,
+    end: impl FnOnce(&Shared, i64) -> Result<Response, Response>,
+) -> Response {
     let typed = b.username.trim().to_owned();
-    let res = password_sign_in(&s, &ip, b).await.unwrap_or_else(|e| e);
+    let res = password_sign_in(s, ip, b)
+        .await
+        .and_then(|user| end(s, user))
+        .unwrap_or_else(|e| e);
     let typed = (typed.len() <= MAX_USERNAME).then_some(typed.as_str());
-    audit_sign_in(&s, &ip, "password", typed, &res);
+    audit_sign_in(s, ip, "password", typed, &res);
     res
 }
 
-async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<Response, Response> {
+/// The user whose username and password `b` holds, counted by the sign-in limits.
+async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<i64, Response> {
     // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
     let name = b.username.trim();
     let key = name.to_lowercase();
@@ -744,7 +862,7 @@ async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<Respon
     };
     let Some(account) = account.filter(|_| ok) else {
         eprintln!("sign-in failed for {name:?}: {why}");
-        return Ok(failure(
+        return Err(failure(
             StatusCode::UNAUTHORIZED,
             "bad_credentials",
             "Wrong username or password.",
@@ -752,7 +870,7 @@ async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<Respon
     };
     if account.disabled {
         eprintln!("sign-in refused for {name:?}: the account is turned off");
-        return Ok(failure(
+        return Err(failure(
             StatusCode::UNAUTHORIZED,
             "disabled",
             "This account is turned off. Ask an admin.",
@@ -762,11 +880,11 @@ async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<Respon
     if let Some(ip) = ip.key() {
         s.auth.ip_limit.took_back(&ip);
     }
-    start_session(s, account.user.id)
+    Ok(account.user.id)
 }
 
 /// `429` with when to try again.
-fn rate_limited(wait: Duration) -> Response {
+pub fn rate_limited(wait: Duration) -> Response {
     let mut res = failure(
         StatusCode::TOO_MANY_REQUESTS,
         "rate_limited",
@@ -859,14 +977,18 @@ async fn complete_setup(s: &Shared, b: Setup) -> Result<Response, Response> {
     start_session(s, FIRST_ADMIN)
 }
 
-/// Ends the session, if there is one, and clears its cookie. An OIDC session's answer says
-/// where to end the provider's session too.
+/// Ends the session, if there is one (the cookie's, or the app's with its access token), and
+/// clears its cookie. An OIDC session's answer says where to end the provider's session too.
 pub async fn sign_out(
     State(s): State<Shared>,
     ip: ClientIp,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let ended = match token(&headers) {
+    let app = match bearer(&headers) {
+        Some(Bearer::App(token)) => Some(token),
+        _ => None,
+    };
+    let ended = match app.or_else(|| token(&headers)) {
         Some(token) => db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?,
         None => None,
     };
@@ -938,8 +1060,22 @@ pub async fn api_keys(
     db::api_keys(&s.db(), user.id).map(Json).map_err(internal)
 }
 
-/// A key's name is at most this many characters.
-const MAX_KEY_NAME: usize = 100;
+/// A name someone gives (an API key's, the app's device's) is at most this many characters.
+pub const MAX_NAME: usize = 100;
+
+/// A name someone gives, trimmed: not blank, not too long, no control characters. `what`
+/// says what is named, for the message.
+pub fn valid_name(name: &str, code: &'static str, what: &str) -> Result<String, Response> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME || name.contains(char::is_control) {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            code,
+            &format!("Name {what}, in at most {MAX_NAME} characters."),
+        ));
+    }
+    Ok(name.to_owned())
+}
 
 /// A new API key for the caller, answered this once: only its hash is kept.
 pub async fn create_api_key(
@@ -949,14 +1085,7 @@ pub async fn create_api_key(
     axum::Extension(user): axum::Extension<User>,
     Json(b): Json<NewApiKey>,
 ) -> Result<Json<CreatedApiKey>, Response> {
-    let name = b.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_KEY_NAME {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "key_name",
-            &format!("Name the key, in at most {MAX_KEY_NAME} characters."),
-        ));
-    }
+    let name = &valid_name(&b.name, "key_name", "the key")?;
     let now = now();
     if b.expires_at.is_some_and(|at| at <= now) {
         return Err(failure(
@@ -1187,6 +1316,11 @@ pub(crate) mod tests {
             ("POST", "/api/auth/sign-out"),
             ("GET", "/api/auth/oidc/start"),
             ("GET", "/api/auth/oidc/callback"),
+            ("GET", "/api/auth/mobile/start"),
+            ("GET", "/api/auth/mobile/pending/{id}"),
+            ("POST", "/api/auth/mobile/pending/{id}"),
+            ("POST", "/api/auth/mobile/sign-in"),
+            ("POST", "/api/auth/mobile/token"),
         ];
         let private = [
             ("GET", "/api/library", "/api/library"),
@@ -1257,6 +1391,13 @@ pub(crate) mod tests {
             ("DELETE", "/api/me/keys/{id}", "/api/me/keys/1"),
             ("GET", "/api/admin/audit", "/api/admin/audit"),
             ("GET", "/api/me/oidc/connect", "/api/me/oidc/connect"),
+            ("GET", "/api/me/devices", "/api/me/devices"),
+            ("DELETE", "/api/me/devices/{id}", "/api/me/devices/1"),
+            (
+                "DELETE",
+                "/api/admin/users/{id}/devices",
+                "/api/admin/users/2/devices",
+            ),
             ("GET", "/api/admin/users", "/api/admin/users"),
             ("POST", "/api/admin/users", "/api/admin/users"),
             ("PATCH", "/api/admin/users/{id}", "/api/admin/users/2"),
@@ -2024,7 +2165,7 @@ pub(crate) mod tests {
     }
 
     /// A request from a script with `key` as `Authorization: Bearer`, and no `Origin`.
-    fn with_key(method: &str, uri: &str, key: &str) -> Request {
+    pub(crate) fn with_key(method: &str, uri: &str, key: &str) -> Request {
         let mut req = request(method, uri, None, None);
         req.headers_mut().remove(header::ORIGIN);
         let bearer = HeaderValue::from_str(&format!("Bearer {key}")).unwrap();

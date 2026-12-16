@@ -15,8 +15,9 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    Action, AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, JobCounts,
-    LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark, Position, Role, Tint,
+    Action, AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, Device,
+    JobCounts, LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark, Position,
+    Role, Tint,
 };
 
 /// A book's stable id.
@@ -359,6 +360,33 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE books ADD COLUMN series TEXT;
      ALTER TABLE books ADD COLUMN series_number TEXT;
      ALTER TABLE books ADD COLUMN narrator TEXT;",
+    // v23: the app's devices are sessions too (docs/auth.md, Mobile sign-in), with a stable
+    // id, since their tokens rotate. `token_hash` is then the access token's, `device` the
+    // name the app gave (NULL: a browser), `refresh_family` the hash of the part of the
+    // refresh token that stays the same across rotations (an old one is a reuse),
+    // `refresh_hash` the current one's, `expires_at` the access token's, `ip` where the
+    // device last refreshed from, `previous_hash` the refresh token before the current one
+    // (accepted again for a short while: the app may have lost the answer). Rebuilt, as
+    // SQLite can't add a primary key.
+    "CREATE TABLE sessions_v23 (
+       id INTEGER PRIMARY KEY,
+       token_hash TEXT NOT NULL UNIQUE,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       created_at INTEGER NOT NULL,
+       seen_at INTEGER NOT NULL,
+       id_token TEXT,
+       device TEXT,
+       refresh_family TEXT UNIQUE,
+       refresh_hash TEXT,
+       previous_hash TEXT,
+       expires_at INTEGER,
+       ip TEXT
+     );
+     INSERT INTO sessions_v23 (token_hash, user_id, created_at, seen_at, id_token)
+       SELECT token_hash, user_id, created_at, seen_at, id_token FROM sessions;
+     DROP TABLE sessions;
+     ALTER TABLE sessions_v23 RENAME TO sessions;
+     CREATE INDEX sessions_by_user ON sessions (user_id, device);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -1777,7 +1805,7 @@ pub fn create_session(
     max_age: u64,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "DELETE FROM sessions WHERE seen_at + ?2 <= ?1",
+        "DELETE FROM sessions WHERE device IS NULL AND seen_at + ?2 <= ?1",
         [now, max_age],
     )?;
     conn.execute(
@@ -1803,7 +1831,7 @@ pub fn session_user(
     let Some((user, seen_at)) = conn
         .query_row(
             "SELECT u.id, u.role, s.seen_at FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = ?1 AND s.seen_at + ?3 > ?2",
+             WHERE s.token_hash = ?1 AND s.device IS NULL AND s.seen_at + ?3 > ?2",
             params![token_hash, now, max_age],
             |r| {
                 let user = User {
@@ -2035,7 +2063,9 @@ pub fn role_str(role: Role) -> &'static str {
 }
 
 const ADMIN_USER: &str = "SELECT id, username, email, role, disabled, password_hash IS NOT NULL,
-     oidc_subject IS NOT NULL, created_at, last_login_at FROM users";
+     oidc_subject IS NOT NULL, created_at, last_login_at,
+     (SELECT count(*) FROM sessions s WHERE s.user_id = users.id AND s.device IS NOT NULL)
+     FROM users";
 
 fn admin_user_at(r: &Row) -> rusqlite::Result<AdminUser> {
     Ok(AdminUser {
@@ -2048,6 +2078,7 @@ fn admin_user_at(r: &Row) -> rusqlite::Result<AdminUser> {
         oidc_linked: r.get(6)?,
         created_at: r.get(7)?,
         last_login_at: r.get(8)?,
+        devices: r.get(9)?,
     })
 }
 
@@ -2246,6 +2277,178 @@ pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Opt
         )?;
     }
     Ok(user)
+}
+
+/// A device's tokens, hashed: the access token with its expiry, and the refresh token; and
+/// the address it asked for them from.
+pub struct DeviceTokens<'a> {
+    pub access: &'a str,
+    pub expires_at: u64,
+    pub refresh: &'a str,
+    pub ip: Option<&'a str>,
+}
+
+/// Signs the app in on a device named `name` for `user`, unless they are turned off now;
+/// whether it did. `family`: the hash of the part of the refresh token every rotation
+/// keeps. Devices that haven't refreshed in `max_age` seconds go first.
+pub fn create_device(
+    conn: &Connection,
+    user: i64,
+    name: &str,
+    family: &str,
+    t: &DeviceTokens,
+    id_token: Option<&str>,
+    (now, max_age): (u64, u64),
+) -> rusqlite::Result<bool> {
+    conn.execute(
+        "DELETE FROM sessions WHERE device IS NOT NULL AND seen_at + ?2 <= ?1",
+        [now, max_age],
+    )?;
+    let n = conn.execute(
+        "INSERT INTO sessions (token_hash, user_id, created_at, seen_at, id_token, device,
+           refresh_family, refresh_hash, expires_at, ip)
+         SELECT ?1, id, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM users WHERE id = ?2 AND disabled = 0",
+        params![
+            t.access,
+            user,
+            now,
+            id_token,
+            name,
+            family,
+            t.refresh,
+            t.expires_at,
+            t.ip
+        ],
+    )?;
+    conn.execute(
+        "UPDATE users SET last_login_at = ?2 WHERE id = ?1 AND ?3",
+        params![user, now, n == 1],
+    )?;
+    Ok(n == 1)
+}
+
+/// The user of a device's access token (its hash) that hasn't expired.
+pub fn device_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Option<User>> {
+    conn.query_row(
+        "SELECT u.id, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ?1 AND s.device IS NOT NULL AND s.expires_at > ?2",
+        params![hash, now],
+        |r| {
+            Ok(User {
+                id: r.get(0)?,
+                role: role_at(r, 1)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// What a refresh token did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refreshed {
+    /// The device's tokens are now `new`.
+    Done,
+    /// It was an old one of the device's: someone else may hold it, so the device is
+    /// signed out. Its user and name.
+    Reused { user: i64, device: String },
+    /// No device has it, or it went unused too long.
+    Unknown,
+}
+
+/// How long after a refresh the refresh token it replaced still works: the app may not have
+/// got the answer, and tries again with the token it has.
+pub const REFRESH_GRACE: u64 = 30;
+
+/// Rotates a device's tokens: the refresh token whose `family` and whole `hash` are given
+/// becomes `new`, if it is the current one and was used in the last `max_age` seconds, or
+/// the one before it within `REFRESH_GRACE` of that refresh (the window doesn't move).
+pub fn refresh_device(
+    conn: &Connection,
+    (family, hash): (&str, &str),
+    new: &DeviceTokens,
+    (now, max_age): (u64, u64),
+) -> rusqlite::Result<Refreshed> {
+    let found = conn
+        .query_row(
+            "SELECT id, user_id, device, seen_at + ?2 > ?3 FROM sessions WHERE refresh_family = ?1",
+            params![family, max_age, now],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((id, user, device, live)) = found else {
+        return Ok(Refreshed::Unknown);
+    };
+    if !live {
+        conn.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+        return Ok(Refreshed::Unknown);
+    }
+    // Only if it is still the current one (or the one before, just after): of two refreshes
+    // with it, the second is a reuse. One statement, so two at once can't both pass.
+    let n = conn.execute(
+        "UPDATE sessions SET token_hash = ?3, refresh_hash = ?4, expires_at = ?5, ip = ?7,
+           previous_hash = CASE WHEN refresh_hash = ?2 THEN refresh_hash ELSE previous_hash END,
+           seen_at = CASE WHEN refresh_hash = ?2 THEN ?6 ELSE seen_at END
+         WHERE id = ?1 AND (refresh_hash = ?2 OR (previous_hash = ?2 AND seen_at + ?8 > ?6))",
+        params![
+            id,
+            hash,
+            new.access,
+            new.refresh,
+            new.expires_at,
+            now,
+            new.ip,
+            REFRESH_GRACE
+        ],
+    )?;
+    if n == 1 {
+        return Ok(Refreshed::Done);
+    }
+    conn.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    Ok(Refreshed::Reused { user, device })
+}
+
+/// The devices `user` is signed in on, last used first.
+pub fn devices(conn: &Connection, user: i64) -> rusqlite::Result<Vec<Device>> {
+    conn.prepare(
+        "SELECT id, device, created_at, seen_at, ip FROM sessions
+         WHERE user_id = ?1 AND device IS NOT NULL ORDER BY seen_at DESC, id DESC",
+    )?
+    .query_map([user], |r| {
+        Ok(Device {
+            id: r.get::<_, i64>(0)?.to_string(),
+            name: r.get(1)?,
+            created_at: r.get(2)?,
+            last_used_at: r.get(3)?,
+            ip: r.get(4)?,
+        })
+    })?
+    .collect()
+}
+
+/// Signs one of `user`'s devices out; its name, or `None` if they have no such device.
+pub fn delete_device(conn: &Connection, user: i64, id: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "DELETE FROM sessions WHERE id = ?2 AND user_id = ?1 AND device IS NOT NULL
+         RETURNING device",
+        [user, id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Signs all of `user`'s devices out; how many.
+pub fn delete_devices(conn: &Connection, user: i64) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND device IS NOT NULL",
+        [user],
+    )
 }
 
 /// How long the audit log keeps a row: 90 days.
@@ -3258,6 +3461,36 @@ mod tests {
         let path = std::env::temp_dir().join(format!("earmark-{name}-{}.db", std::process::id()));
         remove_db(&path);
         path
+    }
+
+    #[test]
+    fn v22_to_v23_keeps_sessions_and_gives_them_ids() {
+        let path = temp_db("v22");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..20] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(
+                "UPDATE users SET username = 'ada' WHERE id = 1;
+                 INSERT INTO sessions VALUES ('h', 1, 5, 5, NULL);
+                 PRAGMA user_version = 22;",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let (user, _) = session_user(&conn, "h", 10, 100).unwrap().unwrap();
+        assert_eq!(user.id, FIRST_ADMIN);
+        let id: i64 = conn
+            .query_row("SELECT id FROM sessions WHERE token_hash = 'h'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(id, 1);
+        assert!(devices(&conn, FIRST_ADMIN).unwrap().is_empty());
+        drop(conn);
+        remove_db(&path);
     }
 
     #[test]

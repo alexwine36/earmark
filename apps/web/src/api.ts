@@ -20,8 +20,10 @@ export const failure = (search: Failed) =>
   search.error ? { code: search.error, detail: search.detail } : undefined;
 
 /** The account screens' provider props, from the page's search; `next`: where to end up. */
-export const providerProps = (search: Failed, next = "/") => ({
+export const providerProps = (search: Failed, next = "/", mobile?: string) => ({
   onProvider: () =>
-    location.assign(`/api/auth/oidc/start?next=${encodeURIComponent(next)}`),
+    location.assign(
+      `/api/auth/oidc/start?${mobile ? "mobile" : "next"}=${encodeURIComponent(mobile ?? next)}`,
+    ),
   error: failure(search),
 });

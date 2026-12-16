@@ -18,13 +18,15 @@ export const SEND_DELAY_MS = 500;
 export const signInUrl = (next: string) =>
   next === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(next)}`;
 
+/** A base to resolve this site's paths against. */
+const here = "http://earmark.invalid";
+
 /**
  * `next` from the sign-in page's URL if it is a path on this site, else the library. It is
  * resolved as the browser would (`/\evil.example` and `/\t/evil.example` are other sites),
  * and the path it resolves to mustn't be one either (`/.//evil.example` is `//evil.example`).
  */
 export function safeNext(next: unknown) {
-  const here = "http://earmark.invalid";
   if (typeof next !== "string" || !next.startsWith("/")) return "/";
   const url = new URL(next, here);
   const path = url.pathname + url.search + url.hash;
@@ -97,7 +99,7 @@ export const isAdmin = (auth: AuthStatus | undefined) =>
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
  * setup page while the server is in setup, the sign-in page when signed out, on from those
- * pages once signed in, and to Settings from Settings › Server and its pages for anyone
+ * pages once signed in (but for a sign-in the app started), and to Settings from Settings › Server and its pages for anyone
  * but an admin.
  */
 export function redirect(
@@ -110,6 +112,12 @@ export function redirect(
   if (!page) {
     if (/^\/settings\/server(\/|$)/.test(pathname) && !isAdmin(auth))
       return "/settings";
+    // A sign-in the app started signs in the app, whoever this browser is signed in as.
+    if (
+      pathname === "/sign-in" &&
+      new URL(href, here).searchParams.has("mobile")
+    )
+      return undefined;
     return onAccountPage ? "/" : undefined;
   }
   if (pathname === page) return undefined;

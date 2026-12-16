@@ -54,6 +54,20 @@ export function httpClient(base: string, onSignedOut: () => void) {
       (
         await send("POST", "/api/auth/setup", { code, username, password })
       ).json(),
+    mobilePending: (mobile) =>
+      get(`/api/auth/mobile/pending/${encodeURIComponent(mobile)}`),
+    confirmMobile: async (mobile) => {
+      const url = `/api/auth/mobile/pending/${encodeURIComponent(mobile)}`;
+      await send("POST", url, null);
+    },
+    mobileSignIn: async (mobile, username, password) =>
+      (
+        await send("POST", "/api/auth/mobile/sign-in", {
+          mobile,
+          username,
+          password,
+        })
+      ).json(),
     signOut: async () =>
       (await send("POST", "/api/auth/sign-out", null)).json(),
     savePreference: async (key, value) => {
@@ -69,6 +83,10 @@ export function httpClient(base: string, onSignedOut: () => void) {
     revokeApiKey: async (id) => {
       await send("DELETE", `/api/me/keys/${encodeURIComponent(id)}`, null);
     },
+    devices: () => get("/api/me/devices"),
+    revokeDevice: async (id) => {
+      await send("DELETE", `/api/me/devices/${encodeURIComponent(id)}`, null);
+    },
     users: () => get("/api/admin/users"),
     createUser: async (u) => (await send("POST", "/api/admin/users", u)).json(),
     changeUser: async (id, change) =>
@@ -81,6 +99,9 @@ export function httpClient(base: string, onSignedOut: () => void) {
     },
     unlinkOidc: async (id) => {
       await send("DELETE", `${user(id)}/oidc`, null);
+    },
+    revokeDevices: async (id) => {
+      await send("DELETE", `${user(id)}/devices`, null);
     },
     auditLog: () => get("/api/admin/audit"),
     listBooks: () => get("/api/library"),

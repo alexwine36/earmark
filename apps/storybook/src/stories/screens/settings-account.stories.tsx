@@ -6,7 +6,7 @@ import {
 } from "@repo/screens/mock-client";
 import { AccountSettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 const meta = {
   title: "Screens/Settings/Account",
@@ -76,6 +76,23 @@ export const ApiKeys: Story = {
     await expect(
       canvas.queryByRole("button", { name: "Revoke downloader" }),
     ).toBeNull();
+  },
+};
+
+/**
+ * The devices the app is signed in on, with when and where from each was last used;
+ * Revoke signs one out.
+ */
+export const Devices: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const revoke = await canvas.findByRole("button", {
+      name: "Revoke Ada's iPhone",
+    });
+    await expect(canvas.getByText(/from 203\.0\.113\.9/)).toBeInTheDocument();
+    await userEvent.click(revoke);
+    await waitFor(() => expect(canvas.queryByText("Ada's iPhone")).toBeNull());
+    await expect(canvas.getByText("iPad")).toBeInTheDocument();
   },
 };
 

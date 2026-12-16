@@ -7,6 +7,7 @@ import { forgetPreferences, isAdmin, useAuth } from "./account";
 import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
+import { Devices } from "./devices";
 import { LibraryMatches } from "./matches";
 import { Section } from "./section";
 import { signInError } from "./sign-in";
@@ -122,7 +123,7 @@ export function AppearanceSettings({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** Settings › Account: who is signed in, the sign-in provider, and their API keys. */
+/** Settings › Account: who is signed in, the sign-in provider, their devices and API keys. */
 export function AccountSettings({
   client,
   onBack,
@@ -187,9 +188,14 @@ export function AccountSettings({
         </>
       )}
       {auth?.user && !auth.disabled && (
-        <Section id="api-keys" title="API keys">
-          <ApiKeys client={client} />
-        </Section>
+        <>
+          <Section id="devices" title="Devices">
+            <Devices client={client} />
+          </Section>
+          <Section id="api-keys" title="API keys">
+            <ApiKeys client={client} />
+          </Section>
+        </>
       )}
     </Page>
   );

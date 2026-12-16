@@ -51,6 +51,8 @@ export function signInError(code: string, detail = "") {
       return "You were signed out before the provider answered. Sign in and connect again.";
     case "rate_limited":
       return "Too many tries. Wait 30 seconds and try again.";
+    case "mobile_expired":
+      return "The sign-in took too long. Start again in the app.";
     default:
       return "Signing in didn't work. Try again.";
   }
@@ -94,22 +96,46 @@ function provider(
 export function SignInScreen({
   onSignedIn,
   local = false,
+  mobile,
   ...props
 }: Provider & {
-  onSignedIn: () => void;
+  /** `appUrl`: for a sign-in the app started, where the browser goes back to it. */
+  onSignedIn: (appUrl?: string) => void;
   local?: boolean;
+  /** A sign-in the app started: its id. It signs the app in, not this browser. */
+  mobile?: string;
 }) {
   const { client, onProvider, error } = props;
   const oidc = useAuth(client)?.oidc;
-  const launch = oidc?.autoLaunch && !local && !error;
+  const [confirmed, setConfirmed] = useState(false);
+  // Never for the app: the user says yes on this page first.
+  const launch = oidc?.autoLaunch && !local && !error && !mobile;
   useEffect(() => {
     if (launch) onProvider();
   }, [launch, onProvider]);
+  if (mobile && !confirmed)
+    return (
+      <ConfirmApp
+        client={client}
+        mobile={mobile}
+        onYes={() => setConfirmed(true)}
+      />
+    );
   return (
     <AccountForm
       title="Sign in"
+      intro={
+        mobile &&
+        "Sign in to use Earmark in the app. This browser stays signed out."
+      }
       submit="Sign in"
-      onSubmit={(f) => client.signIn(f("username"), f("password"))}
+      onSubmit={async (f) => {
+        if (!mobile) await client.signIn(f("username"), f("password"));
+        else
+          return (
+            await client.mobileSignIn(mobile, f("username"), f("password"))
+          ).url;
+      }}
       onDone={onSignedIn}
       {...provider(oidc, props)}
     >
@@ -121,6 +147,59 @@ export function SignInScreen({
         autoComplete="current-password"
       />
     </AccountForm>
+  );
+}
+
+/**
+ * Before a sign-in the app started: anyone can start one and send its link, so the page
+ * names the device the app gave and asks whether to go on. Continue lets this browser finish
+ * it; Cancel leaves it.
+ */
+function ConfirmApp({
+  client,
+  mobile,
+  onYes,
+}: {
+  client: DataClient;
+  mobile: string;
+  onYes: () => void;
+}) {
+  const [device, setDevice] = useState<string>();
+  const [gone, setGone] = useState<string>();
+  const [cancelled, setCancelled] = useState(false);
+  useEffect(() => {
+    client.mobilePending(mobile).then(
+      (p) => setDevice(p.device),
+      (e) => setGone(errorMessage(e)),
+    );
+  }, [client, mobile]);
+  if (cancelled)
+    return (
+      <Page
+        title="Not signed in"
+        intro="The app stays signed out. You can close this page."
+      />
+    );
+  return (
+    <AccountForm
+      title={
+        device
+          ? `Sign in the Earmark app on ${device}?`
+          : "Sign in the Earmark app?"
+      }
+      intro={
+        gone ??
+        "Only continue if you just started signing in on this device. Anyone can start a sign-in and send you its link, and name the device anything."
+      }
+      submit="Continue"
+      onSubmit={() => client.confirmMobile(mobile)}
+      onDone={onYes}
+      after={
+        <Button variant="ghost" size="lg" onClick={() => setCancelled(true)}>
+          Cancel
+        </Button>
+      }
+    />
   );
 }
 
@@ -203,8 +282,9 @@ export function ConnectScreen({
   );
 }
 
-/** A form whose submit shows the server's message when it's refused. */
-function AccountForm({
+/** A form whose submit shows the server's message when it's refused; `onDone` gets what
+ * `onSubmit` answered. */
+function AccountForm<T>({
   title,
   intro,
   submit,
@@ -218,13 +298,13 @@ function AccountForm({
   intro?: string;
   submit: string;
   /** `field(name)`: what the form's field `name` holds. */
-  onSubmit: (field: (name: string) => string) => Promise<unknown>;
-  onDone: () => void;
+  onSubmit: (field: (name: string) => string) => Promise<T>;
+  onDone: (answer: T) => void;
   /** Shown until the form is sent. */
   error?: string;
   /** Below the form: another way in. */
   after?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const [error, setError] = useState(shown);
   const [busy, setBusy] = useState(false);
@@ -235,19 +315,14 @@ function AccountForm({
     setBusy(true);
     setError(undefined);
     try {
-      await onSubmit(field);
-      onDone();
+      onDone(await onSubmit(field));
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
     }
   };
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {intro && <p className="text-muted-foreground">{intro}</p>}
-      </div>
+    <Page title={title} intro={intro}>
       <form className="space-y-4" onSubmit={send}>
         {children}
         {error && (
@@ -260,6 +335,27 @@ function AccountForm({
         </Button>
       </form>
       {after}
+    </Page>
+  );
+}
+
+/** The account pages' frame: a title, a line under it, and what follows. */
+function Page({
+  title,
+  intro,
+  children,
+}: {
+  title: string;
+  intro?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {intro && <p className="text-muted-foreground">{intro}</p>}
+      </div>
+      {children}
     </main>
   );
 }

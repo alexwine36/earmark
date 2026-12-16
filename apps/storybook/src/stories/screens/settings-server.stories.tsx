@@ -5,7 +5,7 @@ import {
 } from "@repo/screens/mock-client";
 import { ServerSettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 const meta = {
   title: "Screens/Settings/Server",
@@ -46,6 +46,26 @@ export const Users: Story = {
       canvas.getByRole("button", { name: /Delete cy and their/ }),
     );
     await expect(canvas.queryByText("cy")).toBeNull();
+  },
+};
+
+/** An admin signs out every device the app is signed in on for a user, after a second click. */
+export const SignOutDevices: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Sign out 2 devices" }),
+    );
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Sign ada out of the app on all 2 devices",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole("button", { name: /Sign out \d devices?/ }),
+      ).toBeNull(),
+    );
   },
 };
 

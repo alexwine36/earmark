@@ -56,7 +56,8 @@ function UserRow({
   act: Act;
 }) {
   const [password, setPassword] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  // What waits for a second click: deleting the user, or signing out their devices.
+  const [confirming, setConfirming] = useState<"delete" | "devices">();
   const change = (role: Role | null, disabled: boolean | null) =>
     act(() => client.changeUser(u.id, { role, disabled }));
   const setNew = (e: FormEvent<HTMLFormElement>) => {
@@ -112,7 +113,26 @@ function UserRow({
             Unlink provider
           </Button>
         )}
-        {deleting ? (
+        {u.devices > 0 &&
+          (confirming === "devices" ? (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => act(() => client.revokeDevices(u.id))}
+            >
+              Sign {u.username} out of the app on{" "}
+              {u.devices === 1 ? "1 device" : `all ${u.devices} devices`}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setConfirming("devices")}
+            >
+              Sign out {u.devices === 1 ? "1 device" : `${u.devices} devices`}
+            </Button>
+          ))}
+        {confirming === "delete" ? (
           <Button
             size="sm"
             variant="destructive"
@@ -121,7 +141,11 @@ function UserRow({
             Delete {u.username} and their reading positions
           </Button>
         ) : (
-          <Button size="sm" variant="outline" onClick={() => setDeleting(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirming("delete")}
+          >
             Delete
           </Button>
         )}

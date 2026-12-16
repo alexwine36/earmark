@@ -1,4 +1,4 @@
-import type { Action, Match, ScanStatus, State } from "@repo/bindings";
+import type { Action, Device, Match, ScanStatus, State } from "@repo/bindings";
 import type {
   AdminUser,
   ApiKey,
@@ -299,6 +299,7 @@ export const mockUsers = (): AdminUser[] => [
     oidcLinked: true,
     createdAt: 1_765_000_000,
     lastLoginAt: 1_765_800_000,
+    devices: 2,
   },
   {
     id: "2",
@@ -310,6 +311,25 @@ export const mockUsers = (): AdminUser[] => [
     oidcLinked: false,
     createdAt: 1_765_100_000,
     lastLoginAt: null,
+    devices: 0,
+  },
+];
+
+/** The devices the app is signed in on for ada. */
+export const mockDevices = (): Device[] => [
+  {
+    id: "1",
+    name: "Ada's iPhone",
+    createdAt: 1_765_000_000,
+    lastUsedAt: 1_765_800_000,
+    ip: "203.0.113.9",
+  },
+  {
+    id: "2",
+    name: "iPad",
+    createdAt: 1_765_100_000,
+    lastUsedAt: 1_765_400_000,
+    ip: null,
   },
 ];
 
@@ -374,6 +394,7 @@ export function mockClient(
 ): DataClient {
   // The server's rules the screens show: the last admin stays, a username is taken once.
   let keys: ApiKey[] = [];
+  let devices = mockDevices();
   let users = mockUsers();
   let marks = book.bookmarks ?? [];
   let decisions = mockDecisions;
@@ -407,6 +428,13 @@ export function mockClient(
         );
       return mockMe;
     },
+    mobilePending: async () => ({ device: "Ada's iPhone" }),
+    confirmMobile: async () => {},
+    mobileSignIn: async (_, __, password) => {
+      if (password !== MOCK_PASSWORD)
+        throw new Error("Wrong username or password.");
+      return { url: "earmark://auth?code=mock&state=mock" };
+    },
     signOut: async () => ({ logoutUrl: null }),
     savePreference: async () => {},
     apiKeys: async () => keys,
@@ -425,6 +453,10 @@ export function mockClient(
     },
     revokeApiKey: async (id) => {
       keys = keys.filter((k) => k.id !== id);
+    },
+    devices: async () => devices,
+    revokeDevice: async (id) => {
+      devices = devices.filter((d) => d.id !== id);
     },
     users: async () => ({
       users,
@@ -450,6 +482,7 @@ export function mockClient(
         oidcLinked: false,
         createdAt: Math.floor(Date.now() / 1000),
         lastLoginAt: null,
+        devices: 0,
       };
       users = [...users, u];
       return u;
@@ -474,6 +507,9 @@ export function mockClient(
     },
     unlinkOidc: async (id) => {
       users = users.map((u) => (u.id === id ? { ...u, oidcLinked: false } : u));
+    },
+    revokeDevices: async (id) => {
+      users = users.map((u) => (u.id === id ? { ...u, devices: 0 } : u));
     },
     auditLog: async () => mockAudit,
     listBooks: async () => books,

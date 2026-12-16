@@ -9,6 +9,8 @@ export const Route = createFileRoute("/sign-in")({
     next: typeof s.next === "string" ? s.next : undefined,
     // `?local`: the password form, without auto-launching the provider.
     local: "local" in s || undefined,
+    // A sign-in the app started (/api/auth/mobile/start): its id.
+    mobile: typeof s.mobile === "string" ? s.mobile : undefined,
   }),
   component: SignIn,
 });
@@ -20,9 +22,10 @@ function SignIn() {
     <SignInScreen
       client={httpClient}
       // A full load: the root route then takes the user's settings.
-      onSignedIn={() => location.assign(to)}
-      {...providerProps(search, to)}
+      onSignedIn={(appUrl) => location.assign(appUrl ?? to)}
+      {...providerProps(search, to, search.mobile)}
       local={search.local}
+      mobile={search.mobile}
     />
   );
 }
