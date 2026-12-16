@@ -179,6 +179,9 @@ fn read_meta(item: &Item) -> Meta {
             identifiers: m.identifiers,
             author_sort: m.author_sort,
             description: m.description,
+            series: m.series,
+            series_number: m.series_number,
+            narrator: m.narrator,
         }),
         Format::Audiobook => {
             audio::probe_tags(path).map(|t| Meta::from_tags(&t, item.files.len() > 1))

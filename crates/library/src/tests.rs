@@ -792,6 +792,35 @@ fn reads_tags() {
     assert_eq!(m.identifiers, ["B00RKO6MS8"]);
     let m = Meta::from_tags(&tags(&[("artist", "Tetlock, Philip E.")]), false);
     assert_eq!(m.authors, ["Tetlock, Philip E."]);
+    let series = |kv: &[(&str, &str)]| {
+        let m = Meta::from_tags(&tags(kv), false);
+        (m.series, m.series_number, m.narrator)
+    };
+    let s = |x: &str| Some(x.to_string());
+    assert_eq!(
+        series(&[
+            ("show", "Show"),
+            ("series", "Dune"),
+            ("part", "9"),
+            ("series-part", "2"),
+            ("composer", "Scott Brick"),
+        ]),
+        (s("Dune"), s("2"), s("Scott Brick"))
+    );
+    assert_eq!(
+        series(&[
+            ("mvnm", "Dune"),
+            ("mvin", "3"),
+            ("narrator", "Simon Vance"),
+            ("composer", "X")
+        ]),
+        (s("Dune"), s("3"), s("Simon Vance"))
+    );
+    assert_eq!(
+        series(&[("grouping", "Dune Chronicles #4")]),
+        (s("Dune Chronicles"), s("4"), None)
+    );
+    assert_eq!(series(&[("grouping", "Audiobooks")]), (None, None, None));
 }
 
 #[test]
@@ -1278,6 +1307,12 @@ fn titles_differing_by_a_number_are_different_books() {
         ("Dune, Book 1", "Dune, Book 2"),
         ("Rocky", "Rocky II"),
         ("Foundation, Volume I", "Foundation, Volume 2"),
+        // A number before a " - " subtitle, and spelled-out ones.
+        (
+            "What If?",
+            "What If 2 - Additional Serious Scientific Answers",
+        ),
+        ("Shogun, Part One", "Shogun, Part Two"),
     ] {
         assert_eq!(score(a, b), 0.0, "{a} / {b}");
     }
@@ -1304,4 +1339,132 @@ fn titles_differing_by_a_number_are_different_books() {
     }
     // No numbers: as before.
     assert!(score("Dune", "Dune Messiah") < CANDIDATE);
+    // A year or a track number is no sequel's: the titles are compared as words.
+    assert!(score("The Martian", "The Martian 2015") > 0.0);
+    assert!(score("Project Hail Mary", "Project Hail Mary - 01") >= CANDIDATE);
+    // One number written two ways.
+    assert!(score("Dune, Book 1", "Dune, Book I") >= CONFIDENT);
+}
+
+#[test]
+fn reads_series_from_names() {
+    let s = |x: &str, n: &str| Some((x.to_string(), n.to_string()));
+    for (raw, want) in [
+        (
+            "Don't Panic (Hitchhiker's Guide #3)",
+            s("Hitchhiker's Guide", "3"),
+        ),
+        (
+            "The Way of Kings [Stormlight Archive, Book 1]",
+            s("Stormlight Archive", "1"),
+        ),
+        (
+            "Leviathan Wakes (Unabridged) (The Expanse #1.5)",
+            s("The Expanse", "1.5"),
+        ),
+        ("Dune, Book Two", s("Dune", "2")),
+        ("Shogun Part IV: The Return", s("Shogun", "4")),
+        ("2 - Dune Messiah", None),
+        ("The Martian (2015)", None),
+        ("Book 1", None),
+    ] {
+        assert_eq!(series_in(raw), want, "{raw}");
+    }
+    assert_eq!(index("1.0").as_deref(), Some("1"));
+    assert_eq!(index("2/7").as_deref(), Some("2"));
+    assert_eq!(index("x"), None);
+}
+
+/// Sets a copy's series, number and narrator.
+fn tag(items: &mut [Item], key: &str, series: Option<(&str, &str)>, narrator: Option<&str>) {
+    let m = &mut items.iter_mut().find(|i| i.key == key).unwrap().meta;
+    m.series = series.map(|s| s.0.into());
+    m.series_number = series.map(|s| s.1.into());
+    m.narrator = narrator.map(Into::into);
+}
+
+#[test]
+fn series_numbers_keep_books_apart_and_pair_them() {
+    let (e1, e2, a1, a2) = ("/e/1.epub", "/e/2.epub", "/a/1.m4b", "/a/2.m4b");
+    let mut found = scan(
+        &[(e1, 1), (e2, 1), (a1, 1), (a2, 1)],
+        &[
+            (e1, "Mistborn: The Final Empire", "Brandon Sanderson"),
+            (e2, "Mistborn: The Well of Ascension", "Brandon Sanderson"),
+            (a1, "The Final Empire", "Sanderson, Brandon"),
+            (a2, "Mistborn: Secret History", "Brandon Sanderson"),
+        ],
+    );
+    tag(&mut found, e1, Some(("Mistborn", "1.0")), None);
+    tag(&mut found, e2, Some(("Mistborn", "2")), None);
+    tag(&mut found, a1, Some(("Mistborn", "1")), None);
+    tag(&mut found, a2, Some(("Mistborn", "3.5")), None);
+    let books = match_books(&found, &[], &HashSet::new());
+    assert_eq!(
+        books.iter().map(summary).collect::<Vec<_>>(),
+        [
+            format!("Mistborn: The Final Empire | Brandon Sanderson | e:{e1} | a:{a1} | "),
+            format!("Mistborn: The Well of Ascension | Brandon Sanderson | e:{e2} | a:- | "),
+            format!("Mistborn: Secret History | Brandon Sanderson | e:- | a:{a2} | "),
+        ]
+    );
+    assert_eq!(books[0].matched.by, Some(PairedBy::Series));
+    assert_eq!(
+        (
+            books[0].series.as_deref(),
+            books[0].series_number.as_deref()
+        ),
+        (Some("Mistborn"), Some("1"))
+    );
+    // From the name alone.
+    let found = scan(&[("/e/Dune (Dune Chronicles #2).epub", 1)], &[]);
+    let b = &match_books(&found, &[], &HashSet::new())[0];
+    assert_eq!(
+        (b.series.as_deref(), b.series_number.as_deref()),
+        (Some("Dune Chronicles"), Some("2"))
+    );
+}
+
+#[test]
+fn narrators_editions_are_not_copies() {
+    let (e, brick, vance) = ("/e/dune.epub", "/a/brick/Dune.m4b", "/a/vance/Dune.m4b");
+    let editions = |b: &str, v: &str| {
+        let mut found = scan(
+            &[(e, 1), (brick, 2), (vance, 1)],
+            &[
+                (e, "Dune", "Frank Herbert"),
+                (brick, "Dune", "Frank Herbert"),
+                (vance, "Dune", "Frank Herbert"),
+            ],
+        );
+        tag(&mut found, brick, None, Some(b));
+        tag(&mut found, vance, None, Some(v));
+        match_books(&found, &[], &HashSet::new())
+            .iter()
+            .map(summary)
+            .collect::<Vec<_>>()
+    };
+    // Two editions: the ebook goes to review with one, the other stays its own book.
+    assert_eq!(
+        editions("Scott Brick", "Simon Vance"),
+        [
+            format!(
+                "Dune | Frank Herbert | e:{e} | a:{brick} | narrators differ: “Scott Brick” and “Simon Vance”"
+            ),
+            format!("Dune | Frank Herbert | e:- | a:{vance} | "),
+        ]
+    );
+    // Messy tags naming one narrator: copies, as before.
+    for (b, v) in [
+        ("Scott Brick", "Scott Brick, Narrator"),
+        ("Scott Brick & Simon Vance", "Simon Vance"),
+    ] {
+        assert_eq!(
+            editions(b, v),
+            [format!(
+                "Dune | Frank Herbert | e:{e} | a:{brick} | 2 copies of the audiobook | +{vance}"
+            )],
+            "{b} / {v}"
+        );
+    }
 }

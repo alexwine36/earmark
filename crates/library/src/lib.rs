@@ -70,17 +70,34 @@ pub struct Meta {
     /// What the book is about, as plain text: the EPUB's `dc:description`, the audio's
     /// `description` or `comment` tag.
     pub description: Option<String>,
+    /// The series, as written.
+    pub series: Option<String>,
+    /// The book's number in it, as written ("2", "1.0", "2/7"): see [`index`].
+    pub series_number: Option<String>,
+    /// Who reads the audiobook (or the EPUB's narrator), as written.
+    pub narrator: Option<String>,
 }
 
 impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
     /// titles are chapters) the title; the album artist, else the artist, through
     /// [`names`]; the ISBN and ASIN; the synopsis, else the description, else the comment,
-    /// as written.
+    /// as written; the series and number from their tags, else from `grouping` ("Dune #2");
+    /// the narrator.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
         let get = |k: &str| tags.get(k).filter(|v| !v.is_empty());
         let tag = |keys: &[&str]| keys.iter().find_map(|k| get(k));
+        // MP4's `©mvn`/`©mvi` would be `mvnm`/`mvin`, but ffprobe doesn't surface them yet.
+        let (series, series_number) = match tag(&["series", "show", "mvnm"]) {
+            Some(s) => (
+                Some(s.clone()),
+                tag(&["series-part", "mvin", "part"]).cloned(),
+            ),
+            None => get("grouping")
+                .and_then(|g| series_in(g))
+                .map_or((None, None), |(s, n)| (Some(s), Some(n))),
+        };
         Self {
             title: tag(if parts {
                 &["album"]
@@ -95,6 +112,10 @@ impl Meta {
                 .collect(),
             // `synopsis` is iTunes' long description; `description` may be its first 255 characters.
             description: tag(&["synopsis", "description", "comment"]).cloned(),
+            series,
+            series_number,
+            // Audible puts the narrator in `composer`.
+            narrator: tag(&["narrator", "composer"]).cloned(),
             ..Self::default()
         }
     }
@@ -277,6 +298,11 @@ pub struct Book {
     pub author_sort: Option<String>,
     /// The in-use ebook's description, else the audiobook's.
     pub description: Option<String>,
+    /// The in-use ebook's series and number ([`index`]), else the audiobook's.
+    pub series: Option<String>,
+    pub series_number: Option<String>,
+    /// The in-use audiobook's narrator, else the ebook's.
+    pub narrator: Option<String>,
     /// The EPUB in use, if any.
     pub ebook: Vec<File>,
     /// The audiobook in use, in play order, if any.
@@ -304,19 +330,25 @@ struct Forms {
 impl Forms {
     fn of(raw: &str, authors: &[Vec<String>]) -> Self {
         let s = strip_brackets(&colons(raw));
-        // A sequel's number is the main title's last word ("Rocky II"), or a part between
-        // colons that is only a number ("What If: 2: …"); a subtitle's numbers aren't.
+        // A sequel's number is the main title's last word ("Rocky II") or its last before a
+        // " - " subtitle ("What If 2 - Additional…"), or a part between colons that is only
+        // a number ("What If: 2: …"); a subtitle's numbers aren't.
         let mut parts = s.split(':');
-        let main = words(parts.next().unwrap_or_default());
+        let main_raw = parts.next().unwrap_or_default();
+        let main = words(main_raw);
         let series = main
             .windows(2)
             .find(|p| SERIES.contains(&p[0].as_str()))
             .and_then(|p| number(&p[1], true));
-        let last = match main.as_slice() {
+        let last = |w: &[String]| match w {
             [.., p, _] if SERIES.contains(&p.as_str()) => None,
             [.., n] => number(n, false),
             [] => None,
         };
+        let last = main_raw
+            .split_once(" - ")
+            .and_then(|(head, _)| last(&words(head)))
+            .or_else(|| last(&main));
         let numbers = last
             .into_iter()
             .chain(parts.filter_map(|p| match words(p).as_slice() {
@@ -378,11 +410,37 @@ fn sim(a: &str, b: &str) -> f64 {
     }
 }
 
-/// A word's number: digits, or a Roman numeral of two letters or more ("I" is a word),
-/// any length after "Book" (`marked`).
+/// A word's number: digits, or a Roman numeral of two letters or more ("I" is a word).
+/// After "Book" (`marked`), any Roman numeral and "one" to "twenty" too; elsewhere a year
+/// ("The Martian 2015") or a zero-padded track ("01") isn't one.
 fn number(w: &str, marked: bool) -> Option<u32> {
+    const SPELLED: [&str; 20] = [
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+    ];
     if let Ok(n) = w.parse() {
-        return Some(n);
+        return (marked || !(w.len() == 4 || w.len() > 1 && w.starts_with('0'))).then_some(n);
+    }
+    if marked && let Some(i) = SPELLED.iter().position(|s| *s == w) {
+        return u32::try_from(i + 1).ok();
     }
     let v: Vec<i64> = w
         .bytes()
@@ -430,6 +488,48 @@ fn strip_brackets(s: &str) -> String {
         .collect()
 }
 
+/// A number in a series as stored: "1.0" is "1", "2/7" is "2"; `None` if it isn't one.
+#[must_use]
+pub fn index(n: &str) -> Option<String> {
+    let n: f64 = n.split('/').next()?.trim().parse().ok()?;
+    (n.is_finite() && n >= 0.0).then(|| n.to_string())
+}
+
+/// The series and number a name gives, in brackets or at the end of its main title:
+/// "(Dune Chronicles #2)", "[Dune, Book 2]", "Dune, Book Two". Not "2 - Dune Messiah",
+/// which has no series name (and looks like a track).
+fn series_in(raw: &str) -> Option<(String, String)> {
+    let raw = colons(raw);
+    let brackets = raw
+        .split(['(', '['])
+        .skip(1)
+        .filter_map(|g| g.split_once([')', ']']).map(|(g, _)| g.to_owned()));
+    let main = strip_brackets(&raw)
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    brackets.chain([main]).find_map(|g| {
+        let (name, n) = match g.rsplit_once('#') {
+            Some((name, n)) => (name.to_owned(), index(n)?),
+            None => {
+                let (rest, n) = g.trim().rsplit_once(' ')?;
+                let (name, marker) = rest.trim_end().rsplit_once(' ').unwrap_or(("", rest));
+                let marker = marker.trim_end_matches('.').to_lowercase();
+                if !SERIES.contains(&marker.as_str()) {
+                    return None;
+                }
+                (
+                    name.to_owned(),
+                    number(&n.to_lowercase(), true)?.to_string(),
+                )
+            }
+        };
+        let name = name.trim().trim_end_matches(',').trim();
+        (!name.is_empty()).then(|| (name.to_owned(), n))
+    })
+}
+
 /// Lowercase words of letters and digits; apostrophes dropped.
 fn words(s: &str) -> Vec<String> {
     s.split(|c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '’'))
@@ -444,7 +544,7 @@ fn words(s: &str) -> Vec<String> {
 }
 
 /// Drops an author's name in front ("Mark Forsyth - The Etymologicon"), (Un)abridged, a
-/// trailing "Book 3" and a leading article.
+/// trailing "Book 3" ("Part One", "Book I") and a leading article.
 fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
     for a in authors {
         let reversed: Vec<String> = a.iter().rev().cloned().collect();
@@ -457,7 +557,7 @@ fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
     if let [.., marker, n] = w.as_slice()
         && w.len() > 2
         && SERIES.contains(&marker.as_str())
-        && n.chars().all(|c| c.is_ascii_digit())
+        && number(n, true).is_some()
     {
         w.truncate(w.len() - 2);
     }
@@ -501,6 +601,10 @@ struct Side<'a> {
     ///
     /// shortcut: an ISBN-10 and its ISBN-13 don't match; convert if real tags mix them.
     ids: Vec<String>,
+    /// The series and number ([`index`]) its metadata gives, else its names.
+    series: Option<(String, Option<String>)>,
+    /// Each narrator's words.
+    narrators: Vec<Vec<String>>,
 }
 
 impl<'a> Side<'a> {
@@ -526,6 +630,16 @@ impl<'a> Side<'a> {
             .map(String::as_str)
             .chain([item.name_title()])
             .collect();
+        let series = match &item.meta.series {
+            Some(name) => Some((
+                name.clone(),
+                item.meta.series_number.as_deref().and_then(index),
+            )),
+            None => raw
+                .iter()
+                .find_map(|t| series_in(t))
+                .map(|(s, n)| (s, Some(n))),
+        };
         let mut titles: Vec<Forms> = raw.iter().map(|t| Forms::of(t, &author_words)).collect();
         // Usually the tag and the file name agree: compare them once.
         titles.dedup();
@@ -542,7 +656,33 @@ impl<'a> Side<'a> {
                 .iter()
                 .filter_map(|i| norm_id(i))
                 .collect(),
+            series,
+            narrators: item
+                .meta
+                .narrator
+                .as_deref()
+                .map_or_else(Vec::new, names)
+                .iter()
+                .map(|n| words(n))
+                .collect(),
         }
+    }
+
+    /// In one series, whether at the same number; `None` unless both name the series and
+    /// a number in it.
+    fn same_number(&self, other: &Self) -> Option<bool> {
+        let ((a, x), (b, y)) = (self.series.as_ref()?, other.series.as_ref()?);
+        (words(a) == words(b)).then_some(Some(x.as_ref()? == y.as_ref()?))?
+    }
+
+    /// Both say who reads them, and no one reads both: different editions.
+    fn narrators_differ(&self, other: &Self) -> bool {
+        !self.narrators.is_empty()
+            && !other.narrators.is_empty()
+            && !self
+                .narrators
+                .iter()
+                .any(|a| other.narrators.iter().any(|b| same_author(a, b)))
     }
 
     /// Identifiers alone aren't enough: Calibre numbers its books from 1 in every library.
@@ -566,23 +706,30 @@ impl<'a> Side<'a> {
         }
     }
 
+    /// 0 for different numbers in one series.
     fn similarity(&self, other: &Self) -> f64 {
+        if self.same_number(other) == Some(false) {
+            return 0.0;
+        }
         self.titles
             .iter()
             .flat_map(|x| other.titles.iter().map(|y| x.similarity(y)))
             .fold(0.0, f64::max)
     }
 
-    /// Copies of one book in one format.
+    /// Copies of one book in one format; never two narrators' editions.
     fn same_book(&self, other: &Self) -> bool {
         let authors = self.authors(other);
-        self.shares_id(other, &authors)
-            || (authors == Authors::Agree && self.similarity(other) >= CONFIDENT)
+        !self.narrators_differ(other)
+            && (self.shares_id(other, &authors)
+                || (authors == Authors::Agree
+                    && (self.same_number(other) == Some(true)
+                        || self.similarity(other) >= CONFIDENT)))
     }
 
     /// Whether this ebook and that audiobook are one book: `Ok(why)` if surely,
-    /// `Err(reason)` if maybe, with a score to rank candidates (a shared identifier first,
-    /// then title similarity).
+    /// `Err(reason)` if maybe, with a score to rank candidates (a shared identifier, or
+    /// series and number with agreeing authors, first; then title similarity).
     fn pairs_with(&self, a: &Self, same_folder: bool) -> Option<(Result<PairedBy, String>, f64)> {
         let authors = self.authors(a);
         if authors == Authors::Differ {
@@ -590,7 +737,8 @@ impl<'a> Side<'a> {
         }
         // A shared identifier outranks any title; unclear authors still need review.
         let id = self.shares_id(a, &authors);
-        let score = if id {
+        let series = authors == Authors::Agree && self.same_number(a) == Some(true);
+        let score = if id || series {
             f64::INFINITY
         } else {
             self.similarity(a)
@@ -612,6 +760,8 @@ impl<'a> Side<'a> {
             Err(format!("authors unclear: {} and {}", name(self), name(a)))
         } else if id {
             Ok(PairedBy::Identifier)
+        } else if series {
+            Ok(PairedBy::Series)
         } else {
             Ok(PairedBy::TitleAndAuthor)
         };
@@ -849,6 +999,24 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
             }
         }
     }
+    // An ebook that pairs with two narrators' editions goes to review, not to either one.
+    let side = |g: usize| &sides[groups[g][0]];
+    let rivals: Vec<Option<String>> = candidates
+        .iter()
+        .map(|(_, _, e, a)| {
+            candidates.iter().find_map(|(_, _, e2, a2)| {
+                (e2 == e && side(*a).narrators_differ(side(*a2)))
+                    .then(|| side(*a2).item.meta.narrator.clone())
+                    .flatten()
+            })
+        })
+        .collect();
+    for (c, rival) in candidates.iter_mut().zip(rivals) {
+        if let (Ok(_), Some(rival)) = (&c.0, rival) {
+            let own = side(c.3).item.meta.narrator.clone().unwrap_or_default();
+            c.0 = Err(format!("narrators differ: “{own}” and “{rival}”"));
+        }
+    }
     candidates.sort_by(|x, y| {
         (x.0.is_err().cmp(&y.0.is_err()))
             .then(y.1.total_cmp(&x.1))
@@ -899,6 +1067,10 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         let files =
             |g: Option<usize>| g.map_or_else(Vec::new, |g| items[groups[g][0]].files.clone());
         let main = &sides[groups[e.or(a).expect("a book has a format")][0]];
+        let series = [e, a]
+            .into_iter()
+            .flatten()
+            .find_map(|g| sides[groups[g][0]].series.as_ref());
         Book {
             title: main.title.clone(),
             author: main.author.clone(),
@@ -907,6 +1079,12 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
                 .into_iter()
                 .flatten()
                 .find_map(|g| items[groups[g][0]].meta.description.clone()),
+            series: series.map(|s| s.0.clone()),
+            series_number: series.and_then(|s| s.1.clone()),
+            narrator: [a, e]
+                .into_iter()
+                .flatten()
+                .find_map(|g| items[groups[g][0]].meta.narrator.clone()),
             ebook: files(e),
             audiobook: files(a),
             keys,

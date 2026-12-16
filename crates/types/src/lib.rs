@@ -73,6 +73,8 @@ pub struct Match {
 pub enum PairedBy {
     /// They share an ISBN or ASIN.
     Identifier,
+    /// Their metadata gives the same series and number, and their authors agree.
+    Series,
     TitleAndAuthor,
     /// The user paired them, or confirmed the pairing.
     Manual,
@@ -384,6 +386,12 @@ pub struct LibraryBook {
     /// The first author as the book sorts them ("Le Guin, Ursula K."), when its EPUB says;
     /// `null` sorts by the surname.
     pub author_sort: Option<String>,
+    /// The series, from the files' metadata, else their names ("(Dune Chronicles #2)").
+    pub series: Option<String>,
+    /// The book's number in the series ("2", "2.5"), when known.
+    pub series_number: Option<String>,
+    /// Who reads the audiobook, as its tags say ("Ray Porter").
+    pub narrator: Option<String>,
     /// Reading position, 0–100.
     pub progress: u8,
     pub status: LibraryStatus,
@@ -950,6 +958,9 @@ mod tests {
             title: "T".into(),
             author: "A".into(),
             author_sort: Some("A, B".into()),
+            series: Some("S".into()),
+            series_number: Some("2".into()),
+            narrator: Some("N".into()),
             progress: 6,
             status: LibraryStatus::EbookOnly,
             sync: 0,
@@ -980,7 +991,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null,"addedAt":9,"finishedAt":11,"timesFinished":2}"#
+            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","series":"S","seriesNumber":"2","narrator":"N","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null,"addedAt":9,"finishedAt":11,"timesFinished":2}"#
         );
     }
 }
