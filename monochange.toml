@@ -108,8 +108,9 @@ ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/
 # CI runs only the jobs a change can affect (the `gate` job in .github/workflows/ci.yml). A job
 # runs when a change reaches one of its packages, through the dependency graph, or its paths.
 # `earmark` (path ".") owns every file, so monochange counts none as unowned. What no other
-# package owns runs everything instead: list a new top-level file or folder there, since `*`
-# also matches across folders. run_everything wins over [ci.ignore].
+# package owns runs everything instead, listed by name since `*` also matches across folders;
+# scripts/check-ci-paths.ts (in the gate) fails on a file nothing here covers.
+# run_everything wins over [ci.ignore].
 # To add a job: a [ci.jobs.<id>] table here, then in ci.yml `needs: gate` and the `if:` the
 # other jobs use, ending in `['<id>']`. `monochange ci check` (in the gate) catches a mismatch.
 [ci]

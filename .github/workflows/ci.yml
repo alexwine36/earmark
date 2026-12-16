@@ -36,8 +36,12 @@ jobs:
           name: ci
           setup-monochange: false
           on-error: run-all
-      # A bad glob, job id or `if:` fails the gate, and every job runs.
+      # A bad glob, job id or `if:`, or a file no job covers, fails the gate, and every job runs.
       - run: monochange ci check --workflow .github/workflows/ci.yml
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun scripts/check-ci-paths.ts
 
   # Each job runs when the gate fails (`!cancelled()` keeps it from being skipped then).
   js:
