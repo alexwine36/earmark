@@ -643,7 +643,9 @@ export const BookmarkWhileListening: Story = {
       addBookmark: added,
     },
   },
-  beforeEach: () => added.mockClear(),
+  beforeEach: () => {
+    added.mockClear();
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const mark = await canvas.findByRole("button", { name: "Bookmark" });

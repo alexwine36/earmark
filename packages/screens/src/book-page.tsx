@@ -270,7 +270,18 @@ export function BookPage({
         )}
 
         {data.bookmarks.length > 0 && (
-          <Bookmarks data={data} client={client} onOpen={onOpen} />
+          <Bookmarks
+            data={data}
+            client={client}
+            // The mode the book was last in, where it has that format.
+            mode={
+              !f.ebook || (f.audiobook && position?.mode === "listen")
+                ? "listen"
+                : "read"
+            }
+            totalMs={totalMs}
+            onOpen={onOpen}
+          />
         )}
 
         {rows.length > 0 && (
@@ -326,29 +337,28 @@ export function BookPage({
   );
 }
 
-/** The book's bookmarks; a tap opens the book there in the mode it was last in. */
+/** The book's bookmarks; a tap opens the book there in `mode`. */
 function Bookmarks({
-  data: { book, blocks, map, position, bookmarks },
+  data: { book, blocks, map, bookmarks },
   client,
+  mode,
+  totalMs,
   onOpen,
 }: {
   data: LoadedBook;
   client: DataClient;
+  mode: Mode;
+  totalMs: number;
   onOpen: (mode: Mode, at?: OpenAt) => void;
 }) {
   const marks = useBookmarks(client, book.id, bookmarks);
-  const f = formats(book);
-  const mode: Mode =
-    !f.ebook || (f.audiobook && position?.mode === "listen")
-      ? "listen"
-      : "read";
   return (
     <BookmarkList
       bookmarks={marks}
       blocks={blocks}
       map={map}
       audioChapters={book.audioChapters}
-      totalMs={book.audioMs.reduce((a, b) => a + b, 0)}
+      totalMs={totalMs}
       onOpen={(b) => onOpen(mode, bookmarkOpen(b, mode, blocks, map))}
     />
   );

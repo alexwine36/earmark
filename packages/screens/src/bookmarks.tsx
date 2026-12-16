@@ -6,6 +6,7 @@ import { Input } from "@repo/ui/components/input";
 import { cn } from "@repo/ui/lib/utils";
 import { Bookmark as BookmarkIcon, Pencil, X } from "lucide-react";
 import { useState } from "react";
+import { errorMessage } from "./account";
 import type { OpenAt } from "./book-page";
 import { placeOf } from "./chapters";
 import type { BlockMap, ContentBlock, DataClient } from "./client";
@@ -16,7 +17,7 @@ import { blockAt } from "./sync";
 export const TICK_MS = 10_000;
 
 /** What makes two bookmarks the same place: the block, or without text the audio stretch. */
-export const placeKey = (blockId: string, ms?: number | null) =>
+const placeKey = (blockId: string, ms?: number | null) =>
   blockId || `${Math.floor((ms ?? 0) / TICK_MS)}`;
 
 /** The bookmark at a place, if there is one. */
@@ -70,7 +71,7 @@ export function useBookmarks(
       setList(next);
       setError(undefined);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -95,7 +96,7 @@ export function useBookmarks(
     },
     setNote: (id: string, note: string) =>
       change(async () => {
-        const changed = await client.setBookmarkNote(bookId, id, note || null);
+        const changed = await client.setBookmarkNote(bookId, id, note);
         return (l) => l.map((b) => (b.id === id ? changed : b));
       }),
     remove,
@@ -210,7 +211,7 @@ export function BookmarkList({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const note = new FormData(e.currentTarget).get("note");
-                  bookmarks.setNote(b.id, String(note ?? "").trim());
+                  bookmarks.setNote(b.id, String(note ?? ""));
                   setEditing(undefined);
                 }}
               >

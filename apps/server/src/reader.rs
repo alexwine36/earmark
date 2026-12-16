@@ -374,12 +374,9 @@ pub async fn create_bookmark(
     State(s): State<Shared>,
     Extension(user): Extension<db::User>,
     UrlPath(id): UrlPath<db::BookId>,
-    Json(b): Json<NewBookmark>,
+    Json(mut b): Json<NewBookmark>,
 ) -> Result<(StatusCode, Json<Bookmark>), ApiError> {
-    let b = NewBookmark {
-        note: note(b.note)?,
-        ..b
-    };
+    b.note = note(b.note)?;
     db::create_bookmark(&s.db(), user.id, id, &b, now())
         .map_err(internal)?
         .map(|b| (StatusCode::CREATED, Json(b)))

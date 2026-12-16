@@ -399,7 +399,7 @@ function Book({
   // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
   const listened = hasText
     ? (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1)
-    : (100 * tick * 10_000) / (totalMs || 1);
+    : (100 * tick * TICK_MS) / (totalMs || 1);
   const coverArt = {
     title: book.title,
     author: book.author,

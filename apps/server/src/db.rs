@@ -1034,6 +1034,13 @@ fn book_exists(conn: &Connection, id: BookId) -> rusqlite::Result<bool> {
         .map(|r| r.is_some())
 }
 
+/// The columns `bookmark_at` reads, in its order.
+macro_rules! bookmark_cols {
+    () => {
+        "id, block_id, ms, note, created_at"
+    };
+}
+
 fn bookmark_at(r: &Row) -> rusqlite::Result<Bookmark> {
     Ok(Bookmark {
         id: r.get::<_, i64>(0)?.to_string(),
@@ -1053,10 +1060,11 @@ pub fn bookmarks(
     if !book_exists(conn, id)? {
         return Ok(None);
     }
-    conn.prepare_cached(
-        "SELECT id, block_id, ms, note, created_at FROM bookmarks
-         WHERE user_id = ?1 AND book_id = ?2 ORDER BY id",
-    )?
+    conn.prepare_cached(concat!(
+        "SELECT ",
+        bookmark_cols!(),
+        " FROM bookmarks WHERE user_id = ?1 AND book_id = ?2 ORDER BY id"
+    ))?
     .query_map(params![user, id], bookmark_at)?
     .collect::<Result<_, _>>()
     .map(Some)
@@ -1074,9 +1082,11 @@ pub fn create_bookmark(
         return Ok(None);
     }
     conn.query_row(
-        "INSERT INTO bookmarks (user_id, book_id, block_id, ms, note, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         RETURNING id, block_id, ms, note, created_at",
+        concat!(
+            "INSERT INTO bookmarks (user_id, book_id, block_id, ms, note, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING ",
+            bookmark_cols!()
+        ),
         params![user, id, b.block_id, b.ms, b.note, now],
         bookmark_at,
     )
@@ -1093,8 +1103,11 @@ pub fn set_bookmark_note(
     note: Option<&str>,
 ) -> rusqlite::Result<Option<Bookmark>> {
     conn.query_row(
-        "UPDATE bookmarks SET note = ?4 WHERE user_id = ?1 AND book_id = ?2 AND id = ?3
-         RETURNING id, block_id, ms, note, created_at",
+        concat!(
+            "UPDATE bookmarks SET note = ?4 WHERE user_id = ?1 AND book_id = ?2 AND id = ?3
+             RETURNING ",
+            bookmark_cols!()
+        ),
         params![user, id, bookmark, note],
         bookmark_at,
     )
