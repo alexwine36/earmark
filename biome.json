@@ -13,6 +13,7 @@
       "!.claude",
       "!packages/bindings/src/index.ts",
       "!apps/web/src/routeTree.gen.ts",
+      "!apps/mobile/src-tauri/gen",
       "!.changeset",
       "!.monochange",
       "!CHANGELOG.md",

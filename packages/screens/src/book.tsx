@@ -541,7 +541,7 @@ function Book({
   return (
     <div
       data-page={pageColor(settings)}
-      className="flex h-dvh flex-col bg-page text-page-ink"
+      className="fullscreen-safe flex flex-col bg-page text-page-ink"
     >
       <Reader
         blocks={blocks}

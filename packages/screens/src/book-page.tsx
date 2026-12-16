@@ -47,6 +47,18 @@ import {
 /** Where to open the book instead of the saved position: a chapter's start, a bookmark. */
 export type OpenAt = { block?: string; ms?: number };
 
+/** Where the reader opens: in Listen or not, at a block or an audio time. */
+export type Opening = OpenAt & { mode?: "listen" };
+
+/** Opening in `mode`, at `at` if given. */
+export const opening = (mode: Mode, at?: OpenAt): Opening => ({
+  ...(mode === "listen" && { mode }),
+  ...at,
+});
+
+/** An opening once the book has opened where it said: the mode stays, the place goes. */
+export const spent = ({ mode }: Opening): Opening => (mode ? { mode } : {});
+
 /**
  * The book page (docs/ux.md): cover and title, Read / Listen, synopsis, review, sync map,
  * chapters.

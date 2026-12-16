@@ -144,6 +144,11 @@ paths = ["apps/site/**", "apps/storybook/**", "packages/typescript-config/**"]
 [ci.jobs.rust]
 packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
 
+# The iOS app (Tauri): its TS and its Rust's formatting; no iOS build in CI. A change to a
+# package it uses runs `js`, whose biome and typecheck cover the whole repo, the app too.
+[ci.jobs.mobile]
+paths = ["apps/mobile/**"]
+
 [ci.jobs.bindings-drift]
 packages = ["types", "@repo/bindings"]
 

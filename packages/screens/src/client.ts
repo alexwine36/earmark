@@ -52,7 +52,8 @@ export type {
 };
 
 /**
- * What screens need from the outside world. Web: HTTP (apps/web); mobile: Tauri commands.
+ * What screens need from the outside world: HTTP (`http-client.ts`), for the web app and the
+ * mobile app alike.
  * Audio goes through the `Player` the screen is given instead.
  */
 export interface DataClient {

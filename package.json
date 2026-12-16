@@ -10,9 +10,9 @@
     "storybook": "turbo run dev:storybook --filter=storybook",
     "lint": "biome check",
     "lint:rust": "bun run fmt:rust && bun run clippy",
-    "fmt:rust": "cargo fmt --all --check",
+    "fmt:rust": "cargo fmt --all --check && cargo fmt --check --manifest-path apps/mobile/src-tauri/Cargo.toml",
     "clippy": "cargo clippy --workspace --all-targets -- -D warnings",
-    "format": "biome check --write && cargo fmt --all",
+    "format": "biome check --write && cargo fmt --all && cargo fmt --manifest-path apps/mobile/src-tauri/Cargo.toml",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
     "test:rust": "cargo nextest run --workspace",
@@ -34,6 +34,7 @@
     "apps/site",
     "apps/storybook",
     "apps/web",
+    "apps/mobile",
     "packages/*"
   ]
 }

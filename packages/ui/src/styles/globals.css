@@ -257,11 +257,24 @@
   --color-page-mark: var(--page-mark);
 }
 
+/* A full-screen layer (the reader, the player): its background runs under the phone's notch and
+ * home indicator, its content stays clear of them. */
+@utility fullscreen-safe {
+  position: fixed;
+  inset: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground font-sans;
+    /* Clear of the notch, status bar and home indicator when the page asks to cover them
+     * (viewport-fit=cover); all 0 on a desktop. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 }

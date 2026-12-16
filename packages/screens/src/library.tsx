@@ -30,8 +30,9 @@ type Props = {
   /** Opens the book page. */
   onBook: (id: string) => void;
   onSettings: () => void;
-  /** Opens Settings › Server › Library at the books that need review (admins). */
-  onReview: () => void;
+  /** Opens Settings › Server › Library at the books that need review (admins); none in the
+   * mobile app, which has no Settings › Server. */
+  onReview?: () => void;
 };
 
 export function LibraryScreen({
@@ -132,7 +133,7 @@ export function LibraryScreen({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {filter === "needsReview" && admin && (
+      {filter === "needsReview" && admin && onReview && (
         <button
           type="button"
           onClick={onReview}

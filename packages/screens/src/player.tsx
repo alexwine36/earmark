@@ -109,7 +109,7 @@ export function PlayerView(p: PlayerViewProps) {
 
   return (
     <div
-      className="tint relative flex h-dvh flex-col bg-tint text-tint-foreground"
+      className="tint fullscreen-safe flex flex-col bg-tint text-tint-foreground"
       style={useTint(p.tint)}
     >
       <header className="flex h-14 shrink-0 items-center justify-between px-2">
@@ -199,7 +199,8 @@ export function PlayerView(p: PlayerViewProps) {
       <Progress
         aria-label="Through the book"
         value={p.progress}
-        className="absolute inset-x-0 bottom-0 h-1 rounded-none"
+        // Above the home indicator on a phone (0 on a desktop).
+        className="absolute inset-x-0 bottom-[env(safe-area-inset-bottom)] h-1 rounded-none"
       />
     </div>
   );

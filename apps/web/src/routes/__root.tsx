@@ -18,7 +18,11 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      {
+        name: "viewport",
+        // cover: the page runs under an iPhone's notch; globals.css keeps the content clear.
+        content: "width=device-width, initial-scale=1, viewport-fit=cover",
+      },
       { title: "Earmark" },
     ],
     links: [
