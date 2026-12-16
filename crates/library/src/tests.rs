@@ -391,11 +391,11 @@ fn matches_every_case() {
             ],
         ),
         (
-            "Superforecasting as its files say: a subtitle, a middle initial and a second author on one side only",
+            "Superforecasting as its files say (the tag split by `from_tags`): a subtitle, a middle initial and a second author on one side only",
             SUPER,
             &[
                 (SUPER_EBOOK, "Superforecasting", "Philip E. Tetlock"),
-                (SUPER_AUDIO, "Superforecasting: The Art and Science of Prediction", "Philip Tetlock, Dan Gardner"),
+                (SUPER_AUDIO, "Superforecasting: The Art and Science of Prediction", "Philip Tetlock;Dan Gardner"),
             ],
             vec![],
             vec![format!("Superforecasting | Philip E. Tetlock | e:{SUPER_EBOOK} | a:{SUPER_AUDIO} | ")],
@@ -436,6 +436,20 @@ fn matches_every_case() {
             vec![
                 format!("Superforecasting | Philip E. Tetlock | e:{SUPER_EBOOK} | a:{SUPER_AUDIO} | "),
                 "Superforecasting: A Novel | Jane Doe | e:- | a:/b/audiobooks/Other/Superforecasting.m4b | ".into(),
+            ],
+        ),
+        (
+            "the author's near title beats another author's same title",
+            &[("/e/code.epub", 1), ("/a/codebreakers.m4b", 1), ("/a/other.m4b", 1)],
+            &[
+                ("/e/code.epub", "The Code Breaker", "Walter Isaacson"),
+                ("/a/codebreakers.m4b", "The Codebreakers", "Walter Isaacson"),
+                ("/a/other.m4b", "The Code Breaker", "Jane Doe"),
+            ],
+            vec![],
+            vec![
+                "The Code Breaker | Walter Isaacson | e:/e/code.epub | a:/a/codebreakers.m4b | titles differ: “The Code Breaker” and “The Codebreakers”".into(),
+                "The Code Breaker | Jane Doe | e:- | a:/a/other.m4b | ".into(),
             ],
         ),
         (
@@ -675,9 +689,7 @@ fn authors_agree_across_order_and_initials() {
     assert!(!agree("J. Smith", "K. Smith"));
     assert!(agree("Tetlock, Philip E.", "Philip Tetlock"));
     assert!(agree("Philip E. Tetlock", "Philip E. Tetlock, Dan Gardner"));
-    // Superforecasting's EPUB and M4B: a middle initial on one side, two names in one tag.
-    assert!(agree("Philip E. Tetlock", "Philip Tetlock, Dan Gardner"));
-    assert!(!agree("Philip E. Tetlock", "Philip Roth, Dan Gardner"));
+    assert!(agree("Philip E. Tetlock", "Philip Tetlock"));
 }
 
 #[test]
@@ -702,8 +714,19 @@ fn reads_tags() {
     assert_eq!((m.title.as_deref(), m.authors.len()), (Some("Unruly"), 0));
     // A book in parts: the title tag names a chapter, so the folder's name stands in.
     assert_eq!(Meta::from_tags(&unruly, true).title, None);
-    let m = Meta::from_tags(&tags(&[("asin", "B00RKO6MS8"), ("isbn", "")]), false);
+    // Superforecasting's M4B: two names in one tag, split by a comma.
+    let m = Meta::from_tags(
+        &tags(&[
+            ("artist", "Philip Tetlock, Dan Gardner"),
+            ("asin", "B00RKO6MS8"),
+            ("isbn", ""),
+        ]),
+        false,
+    );
+    assert_eq!(m.authors, ["Philip Tetlock", "Dan Gardner"]);
     assert_eq!(m.identifiers, ["B00RKO6MS8"]);
+    let m = Meta::from_tags(&tags(&[("artist", "Tetlock, Philip E.")]), false);
+    assert_eq!(m.authors, ["Tetlock, Philip E."]);
 }
 
 #[test]

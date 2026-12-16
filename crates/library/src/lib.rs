@@ -14,8 +14,8 @@
 //!    [`CONFIDENT`] with agreeing authors pairs them; at least [`CANDIDATE`] pairs them
 //!    needing review; below that they stay apart. In a folder holding just that ebook and
 //!    that audiobook, both thresholds drop by [`SAME_FOLDER`]. Authors that differ (a
-//!    narrator or publisher in the tag) only make a candidate, and only for titles at
-//!    [`CONFIDENT`]. Best pairs are taken first.
+//!    narrator or publisher in the tag) only make a candidate, the last one, and only for
+//!    the same title or main title. Best pairs are taken first.
 //!    The user's splits keep two copies apart forever.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -68,15 +68,25 @@ pub struct Meta {
 impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
     /// titles are chapters) the title; the album artist, else the artist, which may list
-    /// several names split by `;`, `&` or `/`; the ISBN and ASIN.
+    /// several names split by `;`, `&`, `/` or `,` (not "Tetlock, Philip E."); the ISBN
+    /// and ASIN.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
-        let tag = |keys: &[&str]| {
-            keys.iter()
-                .find_map(|k| tags.get(*k).filter(|v| !v.is_empty()))
-        };
+        let get = |k: &str| tags.get(k).filter(|v| !v.is_empty());
+        let tag = |keys: &[&str]| keys.iter().find_map(|k| get(k));
         let authors = tag(&["album_artist", "artist"]).map_or_else(Vec::new, |a| {
             a.split([';', '&', '/'])
+                .flat_map(|name| {
+                    // A comma between names, not inside "Last, First": every part is a name.
+                    // shortcut: "Le Guin, Ursula K." splits too; harmless while each part
+                    // still agrees with the full name.
+                    let parts: Vec<&str> = name.split(',').collect();
+                    if parts.iter().all(|p| p.split_whitespace().count() > 1) {
+                        parts
+                    } else {
+                        vec![name]
+                    }
+                })
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(String::from)
@@ -92,7 +102,7 @@ impl Meta {
             authors,
             identifiers: ["isbn", "asin", "audible_asin"]
                 .iter()
-                .filter_map(|k| tags.get(*k).filter(|v| !v.is_empty()).cloned())
+                .filter_map(|k| get(k).cloned())
                 .collect(),
             ..Self::default()
         }
@@ -502,17 +512,13 @@ fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
 }
 
 /// Order and initials don't matter: "Isaacson, Walter" is "Walter Isaacson", and
-/// "J.R.R. Tolkien" is "John Ronald Reuel Tolkien". One full word must be shared. `b` may
-/// be several names in one tag ("Philip Tetlock, Dan Gardner").
+/// "J.R.R. Tolkien" is "John Ronald Reuel Tolkien". One full word must be shared.
 fn same_author(a: &[String], b: &[String]) -> bool {
-    // Every word of `x` is in `y`, or is the initial of one there, or is a middle initial
-    // missing there when two full names are found ("Philip E. Tetlock", "Philip Tetlock").
+    // Every word of `x` is in `y`, or is the initial of one there.
     let covers = |x: &[String], y: &[String]| {
-        let mut full = x.iter().filter(|t| t.len() > 1);
-        let loose = full.clone().count() > 1 && full.all(|t| y.contains(t));
         x.iter().all(|t| {
-            y.contains(t)
-                || (t.len() == 1 && (loose || y.iter().any(|l| l.starts_with(t.as_str()))))
+            y.iter()
+                .any(|l| l == t || (t.len() == 1 && l.starts_with(t.as_str())))
         })
     };
     a.iter().any(|t| t.len() > 1 && b.contains(t)) && (covers(a, b) || covers(b, a))
@@ -535,7 +541,7 @@ struct Side<'a> {
     /// The authors are only the folder's name.
     weak: bool,
     titles: Vec<Forms>,
-    /// The identifiers without scheme, separators or case: `urn:isbn:978-0-…` is `9780…`.
+    /// The identifiers, through [`norm_id`].
     ///
     /// shortcut: an ISBN-10 and its ISBN-13 don't match; convert if real tags mix them.
     ids: Vec<String>,
@@ -578,15 +584,7 @@ impl<'a> Side<'a> {
                 .meta
                 .identifiers
                 .iter()
-                .map(|i| {
-                    i.rsplit(':')
-                        .next()
-                        .unwrap_or_default()
-                        .chars()
-                        .filter(char::is_ascii_alphanumeric)
-                        .collect::<String>()
-                        .to_ascii_lowercase()
-                })
+                .map(|i| norm_id(i))
                 .filter(|i| !i.is_empty())
                 .collect(),
         }
@@ -635,8 +633,6 @@ impl<'a> Side<'a> {
         if self.shares_id(a, &authors) {
             return Some((Ok(PairedBy::Identifier), f64::INFINITY));
         }
-        let score = self.similarity(a);
-        let slack = if same_folder { SAME_FOLDER } else { 0.0 };
         let name = |s: &Self| {
             if s.author.is_empty() {
                 "unknown".to_string()
@@ -644,12 +640,20 @@ impl<'a> Side<'a> {
                 format!("“{}”", s.author)
             }
         };
-        let verdict = if authors == Authors::Differ {
-            if score < CONFIDENT {
-                return None;
-            }
-            Err(format!("authors differ: {} and {}", name(self), name(a)))
-        } else if score < CANDIDATE - slack {
+        if authors == Authors::Differ {
+            // Only the same title or main title, a cheap test for the many pairs this is;
+            // ranked after every other candidate.
+            let same = self
+                .titles
+                .iter()
+                .flat_map(Forms::all)
+                .any(|x| !x.is_empty() && a.titles.iter().flat_map(Forms::all).any(|y| x == y));
+            let why = || format!("authors differ: {} and {}", name(self), name(a));
+            return same.then(|| (Err(why()), 0.0));
+        }
+        let score = self.similarity(a);
+        let slack = if same_folder { SAME_FOLDER } else { 0.0 };
+        let verdict = if score < CANDIDATE - slack {
             return None;
         } else if score < CONFIDENT - slack {
             Err(format!("titles differ: “{}” and “{}”", self.title, a.title))
@@ -660,6 +664,17 @@ impl<'a> Side<'a> {
         };
         Some((verdict, score))
     }
+}
+
+/// An identifier without scheme, separators or case: `urn:isbn:978-0-…` is `9780…`.
+fn norm_id(i: &str) -> String {
+    i.rsplit(':')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
 }
 
 /// The title to show: colons back, and an author's name in front dropped.
@@ -847,8 +862,11 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
 
     // `None` for a single format.
     let book = |e: Option<usize>, a: Option<usize>, verdict: Option<Result<PairedBy, String>>| {
-        let by = verdict.clone().and_then(Result::ok);
-        let mut reasons: Vec<String> = verdict.and_then(Result::err).into_iter().collect();
+        let (by, mut reasons) = match verdict {
+            Some(Ok(by)) => (Some(by), vec![]),
+            Some(Err(reason)) => (None, vec![reason]),
+            None => (None, vec![]),
+        };
         let mut sources = Vec::new();
         let mut keys = Vec::new();
         let mut links = Vec::new();
