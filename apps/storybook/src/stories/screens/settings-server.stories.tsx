@@ -1,4 +1,8 @@
-import { mockClient } from "@repo/screens/mock-client";
+import {
+  mockClient,
+  mockReader,
+  mockSignedIn,
+} from "@repo/screens/mock-client";
 import { ServerSettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
@@ -7,7 +11,7 @@ const meta = {
   title: "Screens/Settings/Server",
   component: ServerSettings,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onBack: fn() },
+  args: { client: mockClient(), onBack: fn(), onLibrary: fn() },
 } satisfies Meta<typeof ServerSettings>;
 
 export default meta;
@@ -42,6 +46,34 @@ export const Users: Story = {
       canvas.getByRole("button", { name: /Delete cy and their/ }),
     );
     await expect(canvas.queryByText("cy")).toBeNull();
+  },
+};
+
+/** Library opens its own page. */
+export const Library: Story = {
+  play: async ({ args, canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: "Library" }),
+    );
+    await expect(args.onLibrary).toHaveBeenCalled();
+  },
+};
+
+/** With AUTH_DISABLED there are no users or sign-ins: only Library. */
+export const SignInOff: Story = {
+  args: {
+    client: mockSignedIn({
+      user: { ...mockReader, username: null, role: "admin" },
+      disabled: true,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Library" });
+    await expect(canvas.queryByRole("heading", { name: "Users" })).toBeNull();
+    await expect(
+      canvas.queryByRole("heading", { name: "Activity" }),
+    ).toBeNull();
   },
 };
 

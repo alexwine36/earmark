@@ -2205,7 +2205,6 @@ name = "library"
 version = "0.2.1"
 dependencies = [
  "audio",
- "serde",
  "strsim",
  "types",
 ]

@@ -1,4 +1,5 @@
 import type {
+  Action,
   AdminUser,
   ApiKey,
   AuditEntry,
@@ -8,6 +9,7 @@ import type {
   Bookmark,
   ContentBlock,
   CoverSize,
+  Decision,
   Health,
   LibraryBook,
   LibraryStatus,
@@ -18,6 +20,7 @@ import type {
   OidcSignIn,
   Position,
   Review,
+  ReviewAction,
   SearchHit,
   SignedOut,
   UserChange,
@@ -26,6 +29,7 @@ import type {
 import { formats } from "./library-state";
 
 export type {
+  Action,
   AdminUser,
   ApiKey,
   AuditEntry,
@@ -34,6 +38,7 @@ export type {
   BookDetail,
   Bookmark,
   ContentBlock,
+  Decision,
   Health,
   LibraryBook,
   Me,
@@ -41,6 +46,7 @@ export type {
   OidcSignIn,
   Position,
   Review,
+  ReviewAction,
   SignedOut,
   Users,
 };
@@ -106,11 +112,14 @@ export interface DataClient {
    * the id of the book that holds its files now: a pairing keeps the lower id, so it may
    * differ. Rejects with the server's 409 when the book changed since it was shown.
    */
-  review(
-    id: string,
-    action: "confirm" | "split" | "choose" | "pair",
-    review: Review,
-  ): Promise<string>;
+  review(id: string, action: ReviewAction, review: Review): Promise<string>;
+  /**
+   * Admins only: the user's actions on the library (a join, "Not this book"…), newest
+   * first, each as the decisions it made.
+   */
+  decisions(): Promise<Action[]>;
+  /** Undoes an action, as listed; the library scan decides about those copies again. */
+  undo(action: Action): Promise<void>;
   /** Processes the book again from scratch, keeping its sync until the new run is ready. */
   process(id: string): Promise<void>;
   assetUrl(id: string, href: string): string;

@@ -178,6 +178,8 @@ fn router(state: Shared) -> Router {
     let private = Router::new()
         .route("/api/library", get(library))
         .route("/api/library/scan", post(scan::trigger))
+        .route("/api/library/decisions", get(scan::decisions))
+        .route("/api/library/decisions/undo", post(scan::undo))
         .route("/api/books/{id}", get(book))
         .route("/api/books/{id}/map", get(reader::map))
         .route("/api/books/{id}/process", post(process))
@@ -185,6 +187,7 @@ fn router(state: Shared) -> Router {
         .route("/api/books/{id}/split", post(scan::split))
         .route("/api/books/{id}/choose", post(scan::choose))
         .route("/api/books/{id}/pair", post(scan::pair))
+        .route("/api/books/{id}/join", post(scan::join))
         .route("/api/books/{id}/content", get(reader::content))
         .route("/api/books/{id}/search", get(reader::search))
         .route("/api/books/{id}/assets/{*href}", get(reader::asset))
@@ -1124,6 +1127,10 @@ mod tests {
             ebook: s(&ebook),
             audiobook: s(&used),
         };
+        let paired = types::Action {
+            kind: types::ReviewAction::Pair,
+            decisions: vec![paired],
+        };
         db::save_decisions(&mut state.db(), &[paired]).unwrap();
         let roots = [root.clone()];
         assert_eq!(scan::scan(&state, &roots).unwrap().0, 1);
@@ -1162,6 +1169,177 @@ mod tests {
             db::position(&state.db(), db::FIRST_ADMIN, book_id).unwrap(),
             Some(Some(at))
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The library page's actions (#80): a sure pair split for good, two copies the matcher
+    /// keeps apart joined, both listed, and undone. Positions, bookmarks and when a book was
+    /// added follow the books, none lost or doubled.
+    #[tokio::test]
+    async fn manages_matches_by_hand() {
+        use crate::auth::tests::call;
+        use types::{Mode, NewBookmark, PairedBy, Position};
+        let root = std::env::temp_dir().join(format!("earmark-manage-{}", std::process::id()));
+        let franklin_e = root.join("ebooks/Walter Isaacson/Benjamin Franklin.epub");
+        let franklin_a = root.join("audiobooks/Walter Isaacson/Benjamin Franklin.m4b");
+        let what_if = root.join("ebooks/Randall Munroe/What If.epub");
+        let what_if_2 = root.join("ebooks/Randall Munroe/What If 2.epub");
+        for epub in [&franklin_e, &what_if, &what_if_2] {
+            std::fs::create_dir_all(epub.parent().unwrap()).unwrap();
+            tiny_epub(epub, "First words.", b"PNGDATA");
+        }
+        std::fs::create_dir_all(franklin_a.parent().unwrap()).unwrap();
+        std::fs::write(&franklin_a, "a").unwrap();
+        let s = |p: &Path| p.to_str().unwrap().to_string();
+        let state = AppState::new(
+            db::open(Path::new(":memory:")).unwrap(),
+            root.with_extension("covers"),
+            auth::Config::off(),
+        );
+        let roots = [root.clone()];
+        let rescan = || scan::scan(&state, &roots).unwrap().0;
+        assert_eq!(rescan(), 3);
+        let app = router(state.clone());
+        let user = db::FIRST_ADMIN;
+        // The book holding a file.
+        let find = |file: &Path| {
+            db::library(&state.db(), user)
+                .unwrap()
+                .into_iter()
+                .find(|b| b.matched.sources.iter().any(|x| x.key == s(file)))
+                .unwrap()
+        };
+        let id = |file: &Path| db::BookId(find(file).id.parse().unwrap());
+        let keys = |file: &Path| -> Vec<String> {
+            find(file)
+                .matched
+                .sources
+                .into_iter()
+                .map(|x| x.key)
+                .collect()
+        };
+        let act = |file: &Path, action: &str, extra: serde_json::Value| {
+            let b = find(file);
+            let mut body = extra;
+            body["seen"] = b.matched.sources.iter().map(|x| x.key.clone()).collect();
+            let (app, uri) = (app.clone(), format!("/api/books/{}/{action}", b.id));
+            async move { call(&app, "POST", &uri, None, Some(body)).await }
+        };
+
+        // The scan is sure of Franklin; split anyway, and it stays split.
+        assert_eq!(find(&franklin_e).matched.by, Some(PairedBy::TitleAndAuthor));
+        let key = serde_json::json!({ "key": s(&franklin_e) });
+        assert_eq!(act(&franklin_e, "split", key).await.status, StatusCode::OK);
+        assert_eq!(rescan(), 4);
+
+        // Each What If has a reader's place and a bookmark, and was added at its own time.
+        let (one, two) = (id(&what_if), id(&what_if_2));
+        for (book, at, added) in [(one, 1, 20), (two, 2, 10)] {
+            let p = Position {
+                block_id: format!("p{at}"),
+                ms: 0,
+                mode: Mode::Read,
+                updated_at: at,
+                place: None,
+                rate: None,
+                paused_at: None,
+            };
+            let db = state.db();
+            assert!(db::save_position(&db, user, book, &p, None).unwrap());
+            let mark = NewBookmark {
+                block_id: format!("p{at}"),
+                ms: None,
+                note: None,
+            };
+            db::create_bookmark(&db, user, book, &mark, 0)
+                .unwrap()
+                .unwrap();
+            db.execute(
+                "UPDATE books SET added_at = ?2 WHERE id = ?1",
+                rusqlite::params![book, added],
+            )
+            .unwrap();
+        }
+        let added = |book: db::BookId| -> i64 {
+            state
+                .db()
+                .query_row("SELECT added_at FROM books WHERE id = ?1", [book], |r| {
+                    r.get(0)
+                })
+                .unwrap()
+        };
+        let marks = |book: db::BookId| -> Vec<String> {
+            db::bookmarks(&state.db(), user, book)
+                .unwrap()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|b| b.block_id)
+                .collect()
+        };
+
+        // Joining needs the other book as shown: a scan may have changed it since.
+        let stale = serde_json::json!({ "with": two.0.to_string(), "withSeen": [] });
+        let refused = act(&what_if, "join", stale).await;
+        assert_eq!(refused.status, StatusCode::CONFLICT);
+
+        // Joined: one book, the lower id, its own copy in use, the newer place, both
+        // bookmarks once, added first.
+        let with = serde_json::json!({ "with": two.0.to_string(), "withSeen": keys(&what_if_2) });
+        let joined = act(&what_if, "join", with).await;
+        assert_eq!(joined.status, StatusCode::OK);
+        assert_eq!(joined.body, serde_json::json!(one.0.to_string()));
+        assert_eq!(rescan(), 3, "and still joined after a rescan");
+        let b = find(&what_if);
+        assert!(b.matched.reasons.is_empty(), "{:?}", b.matched.reasons);
+        assert_eq!(b.matched.sources[0].key, s(&what_if));
+        assert_eq!(marks(one), ["p1", "p2"]);
+        assert_eq!(added(one), 10);
+        let place = db::position(&state.db(), user, one)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(place.block_id, "p2");
+
+        // Both actions are listed, newest first, each with its decisions.
+        let listed = call(&app, "GET", "/api/library/decisions", None, None).await;
+        let join = serde_json::json!({ "kind": "join", "a": s(&what_if), "b": s(&what_if_2) });
+        let keep =
+            serde_json::json!({ "kind": "keep", "keep": s(&what_if), "over": [s(&what_if_2)] });
+        let split =
+            serde_json::json!({ "kind": "split", "a": s(&franklin_a), "b": s(&franklin_e) });
+        let joining = serde_json::json!({ "kind": "join", "decisions": [join, keep] });
+        let splitting = serde_json::json!({ "kind": "split", "decisions": [split] });
+        assert_eq!(listed.body, serde_json::json!([joining, splitting]));
+
+        // Undone, the matcher decides again: one Undo puts What If 2 back on its own, then
+        // Franklin is a pair again. What If keeps its id and every bookmark; nothing is
+        // doubled.
+        let undo = |action: &serde_json::Value| {
+            call(
+                &app,
+                "POST",
+                "/api/library/decisions/undo",
+                None,
+                Some(action.clone()),
+            )
+        };
+        assert_eq!(undo(&joining).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(rescan(), 4, "What If 2 on its own");
+        assert_ne!(id(&what_if_2), one);
+        assert_eq!(undo(&splitting).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(rescan(), 3);
+        assert_eq!(id(&what_if), one);
+        assert_eq!(marks(one), ["p1", "p2"]);
+        assert!(marks(id(&what_if_2)).is_empty());
+        assert_eq!(find(&franklin_e).matched.by, Some(PairedBy::TitleAndAuthor));
+        assert_eq!(
+            call(&app, "GET", "/api/library/decisions", None, None)
+                .await
+                .body,
+            serde_json::json!([])
+        );
+        // Undoing what isn't listed any more (another tab undid it) is a 409: load again.
+        assert_eq!(undo(&joining).await.status, StatusCode::CONFLICT);
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -1326,7 +1504,8 @@ mod tests {
         // the answer says so, so the client doesn't reload a book that's gone.
         assert!(audio.id.parse::<i64>().unwrap() > id.parse::<i64>().unwrap());
         let audio_seen: Vec<_> = audio.matched.sources.iter().map(|x| &x.key).collect();
-        let with = serde_json::json!({ "with": id, "seen": audio_seen });
+        let with =
+            serde_json::json!({ "with": id, "seen": audio_seen, "withSeen": seen(franklin) });
         assert_eq!(reviewed(url(&audio.id, "pair"), with).await, id);
         let pick = serde_json::json!({ "key": s(&franklin_loose), "seen": seen(franklin) });
         assert_eq!(reviewed(url(&id, "choose"), pick).await, id);

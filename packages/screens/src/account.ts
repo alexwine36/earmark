@@ -87,14 +87,18 @@ export function useAct(reload: () => void) {
 export const dateTime = (s: number | null | undefined) =>
   s ? new Date(s * 1000).toLocaleString() : "—";
 
-/** Whether Settings › Server (Users, Activity) is shown: admins, with sign-in on. */
+/**
+ * Whether the user may change the library and see Settings › Server: an admin, which with
+ * sign-in off (AUTH_DISABLED) everyone is.
+ */
 export const isAdmin = (auth: AuthStatus | undefined) =>
-  auth?.user?.role === "admin" && !auth.disabled;
+  auth?.user?.role === "admin";
 
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
  * setup page while the server is in setup, the sign-in page when signed out, on from those
- * pages once signed in, and to Settings from Settings › Server for anyone but an admin.
+ * pages once signed in, and to Settings from Settings › Server and its pages for anyone
+ * but an admin.
  */
 export function redirect(
   auth: AuthStatus,
@@ -104,7 +108,7 @@ export function redirect(
   const page = auth.user ? undefined : auth.setup ? "/setup" : "/sign-in";
   const onAccountPage = pathname === "/setup" || pathname === "/sign-in";
   if (!page) {
-    if (/^\/settings\/server\/?$/.test(pathname) && !isAdmin(auth))
+    if (/^\/settings\/server(\/|$)/.test(pathname) && !isAdmin(auth))
       return "/settings";
     return onAccountPage ? "/" : undefined;
   }

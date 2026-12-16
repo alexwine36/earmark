@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { isAdmin, useAuth } from "./account";
 import { tintStyle, useAppearance, useTint } from "./appearance";
 import { placeWords } from "./chapters";
 import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
@@ -29,9 +30,17 @@ type Props = {
   /** Opens the book page. */
   onBook: (id: string) => void;
   onSettings: () => void;
+  /** Opens Settings › Server › Library at the books that need review (admins). */
+  onReview: () => void;
 };
 
-export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
+export function LibraryScreen({
+  client,
+  onOpen,
+  onBook,
+  onSettings,
+  onReview,
+}: Props) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
   const [error, setError] = useState<string>();
@@ -39,6 +48,7 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
   const [sort, setSort] = useState<Sort>("recent");
   const [search, setSearch] = useState("");
   const [{ librarySize: size }] = useAppearance();
+  const admin = isAdmin(useAuth(client));
 
   useEffect(() => {
     let live = true;
@@ -122,6 +132,15 @@ export function LibraryScreen({ client, onOpen, onBook, onSettings }: Props) {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {filter === "needsReview" && admin && (
+        <button
+          type="button"
+          onClick={onReview}
+          className="mt-3 text-sm underline underline-offset-2"
+        >
+          Fix matches in Settings › Server › Library
+        </button>
+      )}
       <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
         <span aria-live="polite">
           {shown.length} {shown.length === 1 ? "book" : "books"}

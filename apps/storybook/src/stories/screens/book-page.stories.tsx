@@ -471,6 +471,7 @@ export const NeedsReviewDuplicates: Story = {
     await expect(args.client.review).toHaveBeenCalledWith("emma", "pair", {
       seen,
       with: "persuasion",
+      withSeen: persuasion.match.sources.map((s) => s.key),
     });
   },
 };

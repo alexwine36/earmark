@@ -7,6 +7,8 @@ import { forgetPreferences, isAdmin, useAuth } from "./account";
 import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
+import { LibraryMatches } from "./matches";
+import { Section } from "./section";
 import { signInError } from "./sign-in";
 import { Activity, Users } from "./users";
 
@@ -50,14 +52,7 @@ export function SettingsScreen({
         <ul className="divide-y rounded-lg border">
           {pages.map((page) => (
             <li key={page}>
-              <button
-                type="button"
-                onClick={() => onOpen(page)}
-                className="flex w-full items-center justify-between px-4 py-3 text-left font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {PAGES[page]}
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </button>
+              <PageLink onOpen={() => onOpen(page)}>{PAGES[page]}</PageLink>
             </li>
           ))}
         </ul>
@@ -201,30 +196,85 @@ export function AccountSettings({
 }
 
 /**
- * Settings › Server, for admins: Users and Activity. The app sends anyone else to the list
- * (`redirect`), and the server refuses them anyway.
+ * Settings › Server, for admins: Library, and with sign-in on, Users and Activity. The app
+ * sends anyone else to the list (`redirect`), and the server refuses them anyway.
  */
 export function ServerSettings({
   client,
   onBack,
+  onLibrary,
 }: {
   client: DataClient;
   onBack: () => void;
+  /** Opens Settings › Server › Library. */
+  onLibrary: () => void;
 }) {
   const auth = useAuth(client);
   return (
     <Page title={PAGES.server} onBack={onBack}>
       {isAdmin(auth) && (
         <>
-          <Section id="users" title="Users">
-            <Users client={client} />
-          </Section>
-          <Section id="activity" title="Activity">
-            <Activity client={client} />
-          </Section>
+          <nav aria-label="Server">
+            <ul className="rounded-lg border">
+              <li>
+                <PageLink onOpen={onLibrary}>Library</PageLink>
+              </li>
+            </ul>
+          </nav>
+          {!auth?.disabled && (
+            <>
+              <Section id="users" title="Users">
+                <Users client={client} />
+              </Section>
+              <Section id="activity" title="Activity">
+                <Activity client={client} />
+              </Section>
+            </>
+          )}
         </>
       )}
     </Page>
+  );
+}
+
+/**
+ * Settings › Server › Library, for admins: how the scan put each book together, and the
+ * user's say in it. `review`: only the books that need review, to start with.
+ */
+export function LibrarySettings({
+  client,
+  onBack,
+  review,
+}: {
+  client: DataClient;
+  onBack: () => void;
+  review?: boolean;
+}) {
+  const auth = useAuth(client);
+  return (
+    <Page title="Library" onBack={onBack}>
+      {isAdmin(auth) && <LibraryMatches client={client} review={review} />}
+    </Page>
+  );
+}
+
+/** A row that opens another settings page. */
+function PageLink({
+  onOpen,
+  children,
+}: {
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center justify-between px-4 py-3 text-left font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      {children}
+      <ChevronRight className="size-4 text-muted-foreground" />
+    </button>
   );
 }
 
@@ -253,24 +303,5 @@ function Page({
       </div>
       {children}
     </main>
-  );
-}
-
-function Section({
-  id,
-  title,
-  children,
-}: {
-  id: string;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-lg font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }

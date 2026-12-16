@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use library::{Book, Decision};
+use library::Book;
 use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
 use resolver::Progress;
 use rusqlite::{
@@ -15,7 +15,7 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, JobCounts,
+    Action, AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, JobCounts,
     LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark, Position, Role, Tint,
 };
 
@@ -324,6 +324,13 @@ const MIGRATIONS: &[&str] = &[
     // start over for other reasons drops these too.
     "ALTER TABLE books ADD COLUMN kept_map TEXT;
      ALTER TABLE books ADD COLUMN kept_sync INTEGER;",
+    // v20: decisions come in actions: one join or "Not this book" makes several, listed
+    // and undone together. `action` is the action's number, `kind` what the user did
+    // (`ReviewAction` as JSON). Each older decision was an action of its own, of its kind.
+    "ALTER TABLE decisions ADD COLUMN action INTEGER;
+     ALTER TABLE decisions ADD COLUMN kind TEXT;
+     UPDATE decisions SET action = id, kind = '\"' || CASE json_extract(decision, '$.kind')
+       WHEN 'keep' THEN 'choose' ELSE json_extract(decision, '$.kind') END || '\"';",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -878,22 +885,38 @@ pub fn links(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
         .collect()
 }
 
-/// The user's review decisions, oldest first.
-pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Decision>> {
-    conn.prepare("SELECT decision FROM decisions ORDER BY id")?
-        .query_map([], |r| json(r, 0))?
-        .collect()
+/// The user's review actions, oldest first.
+pub fn decisions(conn: &Connection) -> rusqlite::Result<Vec<Action>> {
+    let mut actions: Vec<(i64, Action)> = Vec::new();
+    let mut q = conn.prepare("SELECT action, kind, decision FROM decisions ORDER BY id")?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        let (n, d) = (r.get(0)?, json(r, 2)?);
+        match actions.last_mut() {
+            Some((m, a)) if *m == n => a.decisions.push(d),
+            _ => actions.push((
+                n,
+                Action {
+                    kind: json(r, 1)?,
+                    decisions: vec![d],
+                },
+            )),
+        }
+    }
+    Ok(actions.into_iter().map(|(_, a)| a).collect())
 }
 
-/// Replaces the stored decisions with `decisions`, oldest first.
-pub fn save_decisions(conn: &mut Connection, decisions: &[Decision]) -> rusqlite::Result<()> {
+/// Replaces the stored actions with `actions`, oldest first.
+pub fn save_decisions(conn: &mut Connection, actions: &[Action]) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM decisions", [])?;
-    for d in decisions {
-        tx.execute(
-            "INSERT INTO decisions (decision) VALUES (?1)",
-            [to_json(d)?],
-        )?;
+    for (n, a) in actions.iter().enumerate() {
+        for d in &a.decisions {
+            tx.execute(
+                "INSERT INTO decisions (action, kind, decision) VALUES (?1, ?2, ?3)",
+                params![n, to_json(&a.kind)?, to_json(d)?],
+            )?;
+        }
     }
     tx.commit()
 }
@@ -2192,6 +2215,8 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use library::Decision;
+    use types::ReviewAction;
 
     fn summary(conn: &Connection) -> Vec<(String, LibraryStatus)> {
         library(conn, FIRST_ADMIN)
@@ -2645,10 +2670,21 @@ mod tests {
                 over: vec!["/d".into()],
             },
         ];
-        save_decisions(&mut conn, &ds).unwrap();
-        assert_eq!(decisions(&conn).unwrap(), ds);
-        save_decisions(&mut conn, &ds[1..]).unwrap();
-        assert_eq!(decisions(&conn).unwrap(), ds[1..]);
+        // Two actions, the first of two decisions.
+        let actions = [
+            Action {
+                kind: ReviewAction::Join,
+                decisions: ds.to_vec(),
+            },
+            Action {
+                kind: ReviewAction::Split,
+                decisions: ds[..1].to_vec(),
+            },
+        ];
+        save_decisions(&mut conn, &actions).unwrap();
+        assert_eq!(decisions(&conn).unwrap(), actions);
+        save_decisions(&mut conn, &actions[1..]).unwrap();
+        assert_eq!(decisions(&conn).unwrap(), actions[1..]);
     }
 
     /// A planned book with three chunks; its first job leased and failed to start twice, and
@@ -3016,6 +3052,49 @@ mod tests {
         // Another reader sees the book unopened.
         let other = test_user(&conn, "other");
         assert_eq!(position(&conn, other, BookId(1)).unwrap(), Some(None));
+        drop(conn);
+        remove_db(&path);
+    }
+
+    /// v20: each decision stored before actions is an action of its own, of its kind.
+    #[test]
+    fn v19_to_v20_makes_each_decision_an_action() {
+        let path = temp_db("v19");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..17] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(
+                r#"INSERT INTO decisions (decision) VALUES
+                     ('{"kind":"split","a":"/a","b":"/b"}'),
+                     ('{"kind":"keep","keep":"/k","over":["/o"]}');
+                   PRAGMA user_version = 19;"#,
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let s = String::from;
+        assert_eq!(
+            decisions(&conn).unwrap(),
+            [
+                Action {
+                    kind: ReviewAction::Split,
+                    decisions: vec![Decision::Split {
+                        a: s("/a"),
+                        b: s("/b")
+                    }]
+                },
+                Action {
+                    kind: ReviewAction::Choose,
+                    decisions: vec![Decision::Keep {
+                        keep: s("/k"),
+                        over: vec![s("/o")]
+                    }]
+                },
+            ]
+        );
         drop(conn);
         remove_db(&path);
     }

@@ -12,6 +12,7 @@ function Server() {
     <ServerSettings
       client={httpClient}
       onBack={() => navigate({ to: "/settings" })}
+      onLibrary={() => navigate({ to: "/settings/server/library" })}
     />
   );
 }

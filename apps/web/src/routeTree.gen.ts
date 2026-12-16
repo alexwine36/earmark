@@ -18,6 +18,7 @@ import { Route as SettingsAppearanceRouteImport } from './routes/settings/appear
 import { Route as SettingsServerRouteImport } from './routes/settings/server'
 import { Route as BooksIdIndexRouteImport } from './routes/books.$id.index'
 import { Route as BooksIdReadRouteImport } from './routes/books.$id.read'
+import { Route as SettingsServerLibraryRouteImport } from './routes/settings/server_.library'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,6 +65,11 @@ const BooksIdReadRoute = BooksIdReadRouteImport.update({
   path: '/books/$id/read',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsServerLibraryRoute = SettingsServerLibraryRouteImport.update({
+  id: '/settings/server_/library',
+  path: '/settings/server/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/settings/server': typeof SettingsServerRoute
   '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
+  '/settings/server/library': typeof SettingsServerLibraryRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/settings/server': typeof SettingsServerRoute
   '/settings': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
+  '/settings/server/library': typeof SettingsServerLibraryRoute
   '/books/$id': typeof BooksIdIndexRoute
 }
 export interface FileRoutesById {
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/settings/server': typeof SettingsServerRoute
   '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
+  '/settings/server_/library': typeof SettingsServerLibraryRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/settings/server'
     | '/settings/'
     | '/books/$id/read'
+    | '/settings/server/library'
     | '/books/$id/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -121,6 +131,7 @@ export interface FileRouteTypes {
     | '/settings/server'
     | '/settings'
     | '/books/$id/read'
+    | '/settings/server/library'
     | '/books/$id'
   id:
     | '__root__'
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/settings/server'
     | '/settings/'
     | '/books/$id/read'
+    | '/settings/server_/library'
     | '/books/$id/'
   fileRoutesById: FileRoutesById
 }
@@ -144,6 +156,7 @@ export interface RootRouteChildren {
   SettingsServerRoute: typeof SettingsServerRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
   BooksIdReadRoute: typeof BooksIdReadRoute
+  SettingsServerLibraryRoute: typeof SettingsServerLibraryRoute
   BooksIdIndexRoute: typeof BooksIdIndexRoute
 }
 
@@ -212,6 +225,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BooksIdReadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/server_/library': {
+      id: '/settings/server_/library'
+      path: '/settings/server/library'
+      fullPath: '/settings/server/library'
+      preLoaderRoute: typeof SettingsServerLibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -224,6 +244,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsServerRoute: SettingsServerRoute,
   SettingsIndexRoute: SettingsIndexRoute,
   BooksIdReadRoute: BooksIdReadRoute,
+  SettingsServerLibraryRoute: SettingsServerLibraryRoute,
   BooksIdIndexRoute: BooksIdIndexRoute,
 }
 export const routeTree = rootRouteImport

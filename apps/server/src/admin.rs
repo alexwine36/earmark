@@ -241,6 +241,10 @@ mod tests {
             ("PUT", "/api/admin/users/1/password"),
             ("DELETE", "/api/admin/users/1/oidc"),
             ("GET", "/api/admin/audit"),
+            ("GET", "/api/library/decisions"),
+            ("POST", "/api/library/decisions/undo"),
+            ("POST", "/api/books/1/join"),
+            ("POST", "/api/books/1/process"),
         ] {
             let a = call(&app, method, uri, Some(&bob), Some(json!({}))).await;
             assert_eq!(

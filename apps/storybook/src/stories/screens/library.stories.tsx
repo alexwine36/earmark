@@ -19,6 +19,7 @@ const meta = {
     onOpen: fn(),
     onBook: fn(),
     onSettings: fn(),
+    onReview: fn(),
   },
   beforeEach: sized("compact"),
 } satisfies Meta<typeof LibraryScreen>;
@@ -48,6 +49,9 @@ export const Compact: Story = {
     await expect(
       canvas.getByRole("button", { name: /Dracula.*Needs review/ }),
     ).toBeInTheDocument();
+    // An admin can fix matches from here.
+    await userEvent.click(canvas.getByRole("button", { name: /^Fix matches/ }));
+    await expect(args.onReview).toHaveBeenCalled();
     await userEvent.click(canvas.getByRole("radio", { name: "Audiobook" }));
     await expect(canvas.getByText("4 books")).toBeInTheDocument();
   },

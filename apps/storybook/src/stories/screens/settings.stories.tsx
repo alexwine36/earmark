@@ -49,7 +49,7 @@ export const Reader: Story = {
   },
 };
 
-/** With AUTH_DISABLED there are no users to manage: no Server. */
+/** With AUTH_DISABLED everyone is an admin: Server is there, for the library. */
 export const SignInOff: Story = {
   args: {
     client: mockSignedIn({
@@ -57,7 +57,14 @@ export const SignInOff: Story = {
       disabled: true,
     }),
   },
-  play: Reader.play,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText("Earmark 0.1.0");
+    await expect(pages(canvasElement)).toEqual([
+      "Appearance",
+      "Account",
+      "Server",
+    ]);
+  },
 };
 
 /** The server's version, from its health. */

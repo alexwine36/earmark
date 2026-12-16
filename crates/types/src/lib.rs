@@ -92,8 +92,8 @@ pub struct Source {
     pub in_use: bool,
 }
 
-/// The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose` or
-/// `/pair`.
+/// The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose`,
+/// `/pair` or `/join`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
@@ -104,9 +104,274 @@ pub struct Review {
     /// For split and choose: the copy's key.
     #[serde(default)]
     pub key: Option<String>,
-    /// For pair: the other book's id.
+    /// For pair and join: the other book's id.
     #[serde(default)]
     pub with: Option<String>,
+    /// For pair and join: the keys of the other book's `match.sources`, as `seen` is for
+    /// this one.
+    #[serde(default)]
+    pub with_seen: Vec<String>,
+}
+
+/// Something the user decided about the library; the matcher never overrides it. One
+/// `Action` (a join, "Not this book"…) makes several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Decision {
+    /// This ebook and this audiobook are one book.
+    Pair { ebook: String, audiobook: String },
+    /// These two copies are different books.
+    Split { a: String, b: String },
+    /// Of its copies, use `keep`; `over` are the others the user saw.
+    Keep { keep: String, over: Vec<String> },
+    /// These two copies of one format are one book, whatever the matcher thinks.
+    Join { a: String, b: String },
+}
+
+impl Decision {
+    fn keys(&self) -> Vec<&str> {
+        match self {
+            Self::Pair { ebook, audiobook } => vec![ebook, audiobook],
+            Self::Split { a, b } | Self::Join { a, b } => vec![a, b],
+            Self::Keep { keep, over } => std::iter::once(keep)
+                .chain(over)
+                .map(String::as_str)
+                .collect(),
+        }
+    }
+
+    /// Whether this decision, newer, makes `older` moot: a pairing, split or join of the
+    /// same two copies, or a choice among some of the same copies.
+    #[must_use]
+    pub fn replaces(&self, older: &Self) -> bool {
+        let (new, old) = (self.keys(), older.keys());
+        match (self, older) {
+            (Self::Keep { .. }, Self::Keep { .. }) => new.iter().any(|k| old.contains(k)),
+            (Self::Keep { .. }, _) | (_, Self::Keep { .. }) => false,
+            _ => new.iter().all(|k| old.contains(k)),
+        }
+    }
+
+    /// Accepts the book as `m` shows it: its pairing and the copies it uses.
+    #[must_use]
+    pub fn confirm(m: &Match) -> Vec<Self> {
+        let mut out = Vec::new();
+        if let (Some(e), Some(a)) = (in_use(m, Format::Ebook), in_use(m, Format::Audiobook)) {
+            out.push(Self::Pair {
+                ebook: e.key.clone(),
+                audiobook: a.key.clone(),
+            });
+        }
+        for f in [Format::Ebook, Format::Audiobook] {
+            if let Some(keep) = in_use(m, f) {
+                let over = others(m, f, &keep.key);
+                if !over.is_empty() {
+                    out.push(Self::Keep {
+                        keep: keep.key.clone(),
+                        over,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Takes copy `key` out of the book. With other copies of its format it's split from
+    /// each of them, so no join holds it in, and the book keeps one of them (another copy
+    /// in use, if `key` was) paired with its other format. A join that tied `key` to another
+    /// copy (`decided`, the user's decisions) also tied that copy into the book, so it's
+    /// joined again, to the copy that stays. Without other copies of its format, `key` is
+    /// split from the other format. Empty if there's nothing to split `key` from.
+    #[must_use]
+    pub fn split(m: &Match, key: &str, decided: &[Self]) -> Vec<Self> {
+        let Some(s) = m.sources.iter().find(|s| s.key == key) else {
+            return Vec::new();
+        };
+        let siblings = others(m, s.format, key);
+        let Some(stays) = (if s.in_use {
+            siblings.first().cloned()
+        } else {
+            in_use(m, s.format).map(|x| x.key.clone())
+        }) else {
+            return in_use(m, other(s.format))
+                .map(|x| Self::Split {
+                    a: x.key.clone(),
+                    b: key.into(),
+                })
+                .into_iter()
+                .collect();
+        };
+        let splits: Vec<Self> = siblings
+            .into_iter()
+            .map(|a| Self::Split { a, b: key.into() })
+            .collect();
+        let rejoins = decided
+            .iter()
+            .filter(|d| splits.iter().any(|n| n.replaces(d)))
+            .filter_map(|d| match d {
+                Self::Join { a, b } => {
+                    let held = if a == key { b } else { a };
+                    (*held != stays).then(|| Self::Join {
+                        a: stays.clone(),
+                        b: held.clone(),
+                    })
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let pair = in_use(m, other(s.format)).map(|o| match s.format {
+            Format::Ebook => Self::Pair {
+                ebook: stays.clone(),
+                audiobook: o.key.clone(),
+            },
+            Format::Audiobook => Self::Pair {
+                ebook: o.key.clone(),
+                audiobook: stays.clone(),
+            },
+        });
+        splits.into_iter().chain(rejoins).chain(pair).collect()
+    }
+
+    /// Uses copy `key` over the book's other copies of its format.
+    #[must_use]
+    pub fn choose(m: &Match, key: &str) -> Option<Self> {
+        let s = m.sources.iter().find(|s| s.key == key)?;
+        let over = others(m, s.format, key);
+        (!over.is_empty()).then(|| Self::Keep {
+            keep: key.into(),
+            over,
+        })
+    }
+
+    /// Pairs two single-format books of different formats.
+    #[must_use]
+    pub fn pair(a: &Match, b: &Match) -> Option<Self> {
+        let (a, b) = (only_source(a)?, only_source(b)?);
+        let (e, a) = match (a.format, b.format) {
+            (Format::Ebook, Format::Audiobook) => (a, b),
+            (Format::Audiobook, Format::Ebook) => (b, a),
+            _ => return None,
+        };
+        Some(Self::Pair {
+            ebook: e.key.clone(),
+            audiobook: a.key.clone(),
+        })
+    }
+
+    /// Makes book `b` part of book `a`: every copy of a format both have is joined to every
+    /// copy of it in the other (so no older split keeps one out), the copies `a` uses stay
+    /// in use, and its ebook and audiobook are paired. Empty if neither has a copy.
+    #[must_use]
+    pub fn join(a: &Match, b: &Match) -> Vec<Self> {
+        let mut out = Vec::new();
+        let mut used = Vec::new();
+        for f in [Format::Ebook, Format::Audiobook] {
+            let (xs, ys) = (copies(a, f), copies(b, f));
+            out.extend(xs.iter().flat_map(|x| {
+                ys.iter().map(|y| Self::Join {
+                    a: (*x).into(),
+                    b: (*y).into(),
+                })
+            }));
+            let Some(keep) = in_use(a, f).or_else(|| in_use(b, f)) else {
+                continue;
+            };
+            if !xs.is_empty() && !ys.is_empty() {
+                out.push(Self::Keep {
+                    keep: keep.key.clone(),
+                    over: xs
+                        .iter()
+                        .chain(&ys)
+                        .filter(|k| **k != keep.key)
+                        .map(|k| (*k).into())
+                        .collect(),
+                });
+            }
+            used.push(keep.key.clone());
+        }
+        if let [ebook, audiobook] = &used[..] {
+            out.push(Self::Pair {
+                ebook: ebook.clone(),
+                audiobook: audiobook.clone(),
+            });
+        }
+        out
+    }
+}
+
+/// A review action, `POST /api/books/{id}/<action>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewAction {
+    Confirm,
+    Split,
+    Choose,
+    Pair,
+    Join,
+}
+
+/// What the user did (`kind`) and the decisions it made, which newer actions may replace.
+/// Listed by `GET /api/library/decisions`, newest first, and undone as listed by `POST
+/// /api/library/decisions/undo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Action {
+    pub kind: ReviewAction,
+    pub decisions: Vec<Decision>,
+}
+
+impl Action {
+    /// Adds `new` to the user's actions (oldest first), dropping the older decisions it
+    /// replaces, and any action left with none.
+    pub fn record(actions: &mut Vec<Self>, new: Self) {
+        for a in actions.iter_mut() {
+            a.decisions
+                .retain(|old| !new.decisions.iter().any(|n| n.replaces(old)));
+        }
+        actions.retain(|a| !a.decisions.is_empty());
+        actions.push(new);
+    }
+
+    /// Every action's decisions, oldest first, as the matcher takes them.
+    #[must_use]
+    pub fn decisions(actions: &[Self]) -> Vec<Decision> {
+        actions.iter().flat_map(|a| a.decisions.clone()).collect()
+    }
+}
+
+/// The source in use of a single-format book.
+fn only_source(m: &Match) -> Option<&Source> {
+    let mut used = m.sources.iter().filter(|s| s.in_use);
+    match (used.next(), used.next()) {
+        (Some(s), None) => Some(s),
+        _ => None,
+    }
+}
+
+fn in_use(m: &Match, format: Format) -> Option<&Source> {
+    m.sources.iter().find(|s| s.in_use && s.format == format)
+}
+
+fn copies(m: &Match, format: Format) -> Vec<&str> {
+    m.sources
+        .iter()
+        .filter(|s| s.format == format)
+        .map(|s| s.key.as_str())
+        .collect()
+}
+
+fn others(m: &Match, format: Format, key: &str) -> Vec<String> {
+    copies(m, format)
+        .into_iter()
+        .filter(|k| *k != key)
+        .map(String::from)
+        .collect()
+}
+
+const fn other(f: Format) -> Format {
+    match f {
+        Format::Ebook => Format::Audiobook,
+        Format::Audiobook => Format::Ebook,
+    }
 }
 
 /// A book as the library screen shows it.
@@ -598,6 +863,8 @@ mod tests {
             .register::<NewBookmark>()
             .register::<BookmarkNote>()
             .register::<Review>()
+            .register::<Decision>()
+            .register::<Action>()
             .register::<Health>()
             .register::<AuthStatus>()
             .register::<SignIn>()
@@ -619,6 +886,39 @@ mod tests {
         specta_typescript::Typescript::default()
             .export_to(path, &types, specta_serde::Format)
             .unwrap();
+    }
+
+    /// Decisions are stored as this JSON: it must stay loadable.
+    #[test]
+    fn stored_decisions_stay_loadable() {
+        let stored = r#"[
+            {"kind":"pair","ebook":"/e","audiobook":"/a"},
+            {"kind":"split","a":"/a","b":"/b"},
+            {"kind":"keep","keep":"/k","over":["/o"]},
+            {"kind":"join","a":"/x","b":"/y"}
+        ]"#;
+        let s = String::from;
+        assert_eq!(
+            serde_json::from_str::<Vec<Decision>>(stored).unwrap(),
+            [
+                Decision::Pair {
+                    ebook: s("/e"),
+                    audiobook: s("/a")
+                },
+                Decision::Split {
+                    a: s("/a"),
+                    b: s("/b")
+                },
+                Decision::Keep {
+                    keep: s("/k"),
+                    over: vec![s("/o")]
+                },
+                Decision::Join {
+                    a: s("/x"),
+                    b: s("/y")
+                },
+            ]
+        );
     }
 
     #[test]

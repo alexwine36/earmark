@@ -1,4 +1,5 @@
 use super::*;
+use types::{Action, ReviewAction};
 
 /// (path, size) of the files on disk.
 type Files<'a> = &'a [(&'a str, u64)];
@@ -140,6 +141,13 @@ fn pair(e: &str, a: &str) -> Decision {
     Decision::Pair {
         ebook: e.into(),
         audiobook: a.into(),
+    }
+}
+
+fn join(a: &str, b: &str) -> Decision {
+    Decision::Join {
+        a: a.into(),
+        b: b.into(),
     }
 }
 
@@ -428,6 +436,50 @@ fn matches_every_case() {
             vec![
                 "Wonder | R. J. Palacio | e:/e/1.epub | a:- | ".into(),
                 "Wonderland | Jane Doe | e:- | a:/a/2.m4b | ".into(),
+            ],
+        ),
+        (
+            "joined: two ebooks the matcher keeps apart are one book, until a copy is chosen",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+            ],
+            vec![join("/e/2.epub", "/e/1.epub")],
+            vec!["Wonder | R. J. Palacio | e:/e/1.epub | a:- | 2 copies of the ebook | +/e/2.epub".into()],
+        ),
+        (
+            "joined, with a copy chosen",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+            ],
+            vec![join("/e/1.epub", "/e/2.epub"), keep("/e/2.epub", &["/e/1.epub"])],
+            vec!["Wonderland | Jane Doe | e:/e/2.epub | a:- |  | +/e/1.epub".into()],
+        ),
+        (
+            "joins chain: a copy joined to two others makes one book, whatever the scan order",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1), ("/e/3.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+                ("/e/3.epub", "Dune", "Frank Herbert"),
+            ],
+            vec![join("/e/1.epub", "/e/3.epub"), join("/e/2.epub", "/e/3.epub")],
+            vec!["Wonder | R. J. Palacio | e:/e/1.epub | a:- | 3 copies of the ebook | +/e/2.epub +/e/3.epub".into()],
+        ),
+        (
+            "joined, then split: the newer decision wins",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+            ],
+            vec![join("/e/1.epub", "/e/2.epub"), split("/e/2.epub", "/e/1.epub")],
+            vec![
+                "Wonder | R. J. Palacio | e:/e/1.epub | a:- | ".into(),
+                "Wonderland | Jane Doe | e:/e/2.epub | a:- | ".into(),
             ],
         ),
         (
@@ -863,10 +915,11 @@ fn review_actions_become_decisions() {
         by: None,
     };
     assert_eq!(Decision::confirm(&m), [pair(e, a), keep(a, &[dup])]);
-    assert_eq!(Decision::split(&m, a), Some(split(e, a)));
-    assert_eq!(Decision::split(&m, e), Some(split(a, e)));
-    assert_eq!(Decision::split(&m, dup), Some(split(a, dup)));
-    assert_eq!(Decision::split(&m, "/nope"), None);
+    // A copy with others of its format leaves them, and the book stays paired.
+    assert_eq!(Decision::split(&m, a, &[]), [split(dup, a), pair(e, dup)]);
+    assert_eq!(Decision::split(&m, e, &[]), [split(a, e)]);
+    assert_eq!(Decision::split(&m, dup, &[]), [split(a, dup), pair(e, a)]);
+    assert_eq!(Decision::split(&m, "/nope", &[]), []);
     assert_eq!(Decision::choose(&m, dup), Some(keep(dup, &[a])));
     assert_eq!(Decision::choose(&m, e), None, "no other ebook copy");
 
@@ -881,7 +934,229 @@ fn review_actions_become_decisions() {
     assert_eq!(Decision::pair(&au, &eb), Some(pair(e, a)));
     assert_eq!(Decision::pair(&eb, &eb), None);
     assert_eq!(Decision::pair(&m, &eb), None, "already has both formats");
-    assert_eq!(Decision::split(&eb, e), None);
+    assert_eq!(Decision::split(&eb, e, &[]), []);
+
+    // Joining: every copy of a format both have is joined, the first book's copies are
+    // kept in use, and its ebook and audiobook paired.
+    let e2 = single(source("/e2.epub", Format::Ebook, true));
+    assert_eq!(Decision::join(&eb, &au), [pair(e, a)]);
+    assert_eq!(
+        Decision::join(&m, &e2),
+        [join(e, "/e2.epub"), keep(e, &["/e2.epub"]), pair(e, a)]
+    );
+    assert_eq!(
+        Decision::join(&e2, &m),
+        [
+            join("/e2.epub", e),
+            keep("/e2.epub", &[e]),
+            pair("/e2.epub", a)
+        ],
+        "the audiobook pairs with the ebook kept"
+    );
+    let both = Match {
+        sources: vec![
+            source("/e2.epub", Format::Ebook, true),
+            source("/a2.m4b", Format::Audiobook, true),
+        ],
+        ..Match::default()
+    };
+    assert_eq!(
+        Decision::join(&m, &both),
+        [
+            join(e, "/e2.epub"),
+            keep(e, &["/e2.epub"]),
+            join(a, "/a2.m4b"),
+            join(dup, "/a2.m4b"),
+            keep(a, &[dup, "/a2.m4b"]),
+            pair(e, a),
+        ]
+    );
+}
+
+/// Three copies joined into one, the last chosen: taking out the middle one takes out
+/// that one, whatever order the paths sort in.
+#[test]
+fn a_joined_copy_split_off_leaves_alone() {
+    let (a, b, c) = ("/e/1.epub", "/e/2.epub", "/e/3.epub");
+    let found = scan(
+        &[(a, 1), (b, 1), (c, 1)],
+        &[
+            (a, "Wonder", "R. J. Palacio"),
+            (b, "Wonderland", "Jane Doe"),
+            (c, "Dune", "Frank Herbert"),
+        ],
+    );
+    let mut decisions = vec![join(a, b), join(a, c), keep(c, &[a, b])];
+    let m = match_books(&found, &decisions, &HashSet::new())[0]
+        .matched
+        .clone();
+    let split = Decision::split(&m, b, &decisions);
+    record(&mut decisions, split);
+    let got: Vec<String> = match_books(&found, &decisions, &HashSet::new())
+        .iter()
+        .map(summary)
+        .collect();
+    assert_eq!(
+        got,
+        [
+            format!("Dune | Frank Herbert | e:{c} | a:- |  | +{a}"),
+            format!("Wonderland | Jane Doe | e:{b} | a:- | "),
+        ]
+    );
+}
+
+/// `Action::record` on a flat list of decisions.
+fn record(decisions: &mut Vec<Decision>, new: Vec<Decision>) {
+    let action = |decisions| Action {
+        kind: ReviewAction::Join,
+        decisions,
+    };
+    let mut actions = vec![action(std::mem::take(decisions))];
+    Action::record(&mut actions, action(new));
+    *decisions = Action::decisions(&actions);
+}
+
+/// A join, then "Not this book" on the joined copy, then that undone: the split replaced
+/// the join, so the two copies are two books again, not joined.
+#[test]
+fn undoing_a_split_doesnt_bring_back_the_join_it_replaced() {
+    let [a, b, ..] = FOUR.map(|(k, ..)| k);
+    let found = scan(&[(a, 1), (b, 1)], &FOUR[..2]);
+    let mut actions = Vec::new();
+    let act = |actions: &mut Vec<Action>, kind, decisions| {
+        Action::record(actions, Action { kind, decisions });
+    };
+    let flat = Action::decisions;
+    let join = Decision::join(&match_of(&found, &[], a), &match_of(&found, &[], b));
+    act(&mut actions, ReviewAction::Join, join);
+    assert_eq!(books_of(&found, &flat(&actions)).len(), 1);
+    let split = Decision::split(&match_of(&found, &flat(&actions), b), b, &flat(&actions));
+    act(&mut actions, ReviewAction::Split, split);
+    actions.pop();
+    assert_eq!(books_of(&found, &flat(&actions)).len(), 2);
+}
+
+/// The copy in use taken out of a book with another copy of its format: that copy takes
+/// over, still paired.
+#[test]
+fn the_copy_in_use_split_off_leaves_the_book_paired() {
+    let (x1, x2, a) = ("/e/1.epub", "/e/2.epub", "/a/wonder.m4b");
+    let found = scan(
+        &[(x1, 1), (x2, 1), (a, 1)],
+        &[
+            (x1, "Wonder", "R. J. Palacio"),
+            (x2, "Dune", "Frank Herbert"),
+            (a, "Wonder", "R. J. Palacio"),
+        ],
+    );
+    let mut decisions = vec![join(x1, x2), keep(x1, &[x2])];
+    assert_eq!(books_of(&found, &decisions), [vec![x1, x2, a]]);
+    let split = Decision::split(&match_of(&found, &decisions, x1), x1, &decisions);
+    record(&mut decisions, split);
+    let mut got = books_of(&found, &decisions);
+    got.sort();
+    assert_eq!(got, [vec![x1], vec![x2, a]]);
+}
+
+/// Where each copy ends up: per book, its keys in order.
+fn books_of(found: &[Item], decisions: &[Decision]) -> Vec<Vec<String>> {
+    match_books(found, decisions, &HashSet::new())
+        .iter()
+        .map(|b| b.matched.sources.iter().map(|s| s.key.clone()).collect())
+        .collect()
+}
+
+/// The match of the book holding copy `key`.
+fn match_of(found: &[Item], decisions: &[Decision], key: &str) -> Match {
+    match_books(found, decisions, &HashSet::new())
+        .into_iter()
+        .find(|b| b.matched.sources.iter().any(|s| s.key == key))
+        .unwrap()
+        .matched
+}
+
+const FOUR: [(&str, &str, &str); 4] = [
+    ("/e/a.epub", "Wonder", "R. J. Palacio"),
+    ("/e/b.epub", "Wonderland", "Jane Doe"),
+    ("/e/c.epub", "Dune", "Frank Herbert"),
+    ("/e/d.epub", "Emma", "Jane Austen"),
+];
+
+fn four() -> Vec<Item> {
+    let files: Vec<_> = FOUR.iter().map(|(k, ..)| (*k, 1)).collect();
+    scan(&files, &FOUR)
+}
+
+/// Two joined books merged, then a copy that held the chain together taken out: the
+/// copies it held in stay.
+#[test]
+fn a_copy_split_out_of_a_join_chain_leaves_the_rest_joined() {
+    let [a, b, c, d] = FOUR.map(|(k, ..)| k);
+    let found = four();
+    let mut decisions = vec![join(a, b), join(c, d), join(a, c), keep(a, &[b, c, d])];
+    let split = Decision::split(&match_of(&found, &decisions, c), c, &decisions);
+    record(&mut decisions, split);
+    let mut got = books_of(&found, &decisions);
+    got.sort();
+    assert_eq!(got, [vec![a, b, d], vec![c]]);
+}
+
+/// A book joined into one whose copy the user split from it before: the join wins.
+#[test]
+fn joining_overrides_an_older_split() {
+    let [a, b, c, _] = FOUR.map(|(k, ..)| k);
+    let found = scan(&[(a, 1), (b, 1), (c, 1)], &FOUR[..3]);
+    let mut decisions = vec![split(a, b)];
+    let join_ac = Decision::join(
+        &match_of(&found, &decisions, c),
+        &match_of(&found, &decisions, a),
+    );
+    record(&mut decisions, join_ac);
+    let join_b = Decision::join(
+        &match_of(&found, &decisions, c),
+        &match_of(&found, &decisions, b),
+    );
+    record(&mut decisions, join_b);
+    assert_eq!(books_of(&found, &decisions), [vec![c, a, b]]);
+}
+
+/// A copy of the same book follows its copy into a join, however the paths sort.
+#[test]
+fn a_same_book_copy_follows_a_join_in_any_order() {
+    for (first, second) in [("/e/2.epub", "/e/3.epub"), ("/e/3.epub", "/e/2.epub")] {
+        let dune = "/e/1.epub";
+        let found = scan(
+            &[(dune, 1), (first, 1), (second, 1)],
+            &[
+                (dune, "Dune", "Frank Herbert"),
+                (first, "Wonder", "R. J. Palacio"),
+                (second, "Wonder", "R. J. Palacio"),
+            ],
+        );
+        assert_eq!(books_of(&found, &[join(dune, second)]).len(), 1, "{first}");
+    }
+}
+
+/// A join into a book the scan paired keeps it paired, though the copy kept in use isn't
+/// the one the scan paired.
+#[test]
+fn joining_into_a_paired_book_keeps_its_pairing() {
+    let (e, a, x) = ("/e/wonder.epub", "/a/wonder.m4b", "/e/x.epub");
+    let found = scan(
+        &[(e, 1), (a, 1), (x, 1)],
+        &[
+            (e, "Wonder", "R. J. Palacio"),
+            (a, "Wonder", "R. J. Palacio"),
+            (x, "Dune", "Frank Herbert"),
+        ],
+    );
+    let mut decisions = Vec::new();
+    let joined = Decision::join(
+        &match_of(&found, &decisions, x),
+        &match_of(&found, &decisions, e),
+    );
+    record(&mut decisions, joined);
+    assert_eq!(books_of(&found, &decisions), [vec![x, e, a]]);
 }
 
 #[test]
@@ -890,6 +1165,9 @@ fn decisions_replace_older_ones_about_the_same_copies() {
     assert!(!split("/a", "/x").replaces(&pair("/e", "/a")));
     assert!(keep("/a", &["/b"]).replaces(&keep("/b", &["/a"])));
     assert!(!keep("/a", &["/b"]).replaces(&pair("/e", "/a")));
+    assert!(split("/a", "/b").replaces(&join("/b", "/a")));
+    assert!(join("/a", "/b").replaces(&split("/a", "/b")));
+    assert!(!keep("/a", &["/b"]).replaces(&join("/a", "/b")));
 }
 
 #[test]
