@@ -454,9 +454,13 @@ mod tests {
             // Transparent: on white, not black.
             test_book("clear", &[&p("clear.epub")], &[]),
             // The EPUB fails, the audio's art renders.
-            test_book("broken art", &[&p("broken.epub")], &[&p("b.m4a")]),
+            test_book("broken art", &[&p("broken2.epub")], &[&p("c.m4a")]),
         ];
+        // Each book its own files, as a scan finds them: a book with no file of its own is
+        // a new book at every scan.
         std::fs::write(p("broken.epub"), "not a zip").unwrap();
+        std::fs::copy(p("broken.epub"), p("broken2.epub")).unwrap();
+        std::fs::copy(p("b.m4a"), p("c.m4a")).unwrap();
         std::fs::copy(p("bare.epub"), p("bare.epub2")).unwrap();
         let state = AppState::new(
             db::open(Path::new(":memory:")).unwrap(),

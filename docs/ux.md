@@ -65,7 +65,7 @@ Mostly nothing, on purpose. A reader cares about two things: "will it land in th
 
 The library opens with **Continue**: the current book large, with the position in words ("Chapter 1 · about 12 min left in the chapter", from the last saved position; "Author · N%" before a book has one) and two equal buttons, **Read** and **Listen**. Picking up in either mode is the most common thing anyone does here, so it takes one tap from launch.
 
-Below that is a **cover grid**, with filter chips (Reading · Ebook · Audiobook · Needs review) and a **Sort** menu (Recent · Title · Author). Settings › Appearance › Library size picks Compact, Large or List; List brings back rows. Details: "Design push decisions (2026-12-11)", Library.
+Below that is a **cover grid**, with a search box, filter chips (Reading · Ebook · Audiobook · Needs review) and a **Sort** menu (Recent · Title · Author · Added). Settings › Appearance › Library size picks Compact, Large or List; List brings back rows. Details: "Design push decisions (2026-12-11)", Library.
 
 Tapping a book opens its **book page**, from top to bottom: cover and title in the tinted header; **Read / Listen** with the position in words; the synopsis; the needs-review panel, when there is one; the sync map and status; chapters, folded. Downloads join it on mobile. Processing steps and errors sit in the status area, so they're never missed.
 
@@ -263,7 +263,8 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 
 **Library**
 - **Continue** sits at the top, inside the cover-tinted header, with equal **Read** and **Listen** buttons.
-- **Filters** are A's chips: Reading · Ebook · Audiobook · Needs review (amber dot). A **Sort** menu (Recent · Title · Author) sits beside the book count.
+- **Search** is one box above the chips, in the moss area, not the tinted header. It finds books with every word typed in the title or author (series and narrator once the scan reads them), ignoring case, accents (ł, ø, ß too) and curly apostrophes, in the loaded list; nothing goes to the server. It narrows the list together with the chip and the sort, and leaves Continue as it is. No fielded syntax. With no match: "No books match “…”.", or with a chip on, "Nothing in Ebook matches “…”.", since the chip may be what hides the book. The book count is announced to screen readers as it changes.
+- **Filters** are A's chips: Reading · Ebook · Audiobook · Needs review (amber dot). A **Sort** menu (Recent · Title · Author · Added) sits beside the book count. **Added** puts the books the scan found last first; a book keeps when it was first found across rescans, and two books that pair keep the earlier.
 - **Each book** is its cover, then its title (two lines at most), then two format icons, book and headphones. A missing format's icon is faded. The format you used last is drawn in the accent colour.
 - **Progress** is a 4 px bar along the cover's bottom edge, inside the cover, with no extra spacing (5 px at Large size). There's no bar before you start, and a full one once you finish.
 - **List size** rows carry the same cover-edge progress bar, beside the title, author and status line. They have no format icons.

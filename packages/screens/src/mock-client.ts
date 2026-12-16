@@ -22,6 +22,7 @@ const sure: Match = { state: "confident", reasons: [], sources: [] };
 export const mockBooks: LibraryBook[] = [
   {
     id: "willows",
+    addedAt: 1,
     title: "The Wind in the Willows",
     author: "Kenneth Grahame",
     progress: 6,
@@ -37,6 +38,7 @@ export const mockBooks: LibraryBook[] = [
   },
   {
     id: "middlemarch",
+    addedAt: 2,
     title: "Middlemarch",
     author: "George Eliot",
     progress: 0,
@@ -51,6 +53,7 @@ export const mockBooks: LibraryBook[] = [
   },
   {
     id: "frankenstein",
+    addedAt: 4,
     title: "Frankenstein",
     author: "Mary Shelley",
     progress: 0,
@@ -61,6 +64,7 @@ export const mockBooks: LibraryBook[] = [
   },
   {
     id: "dracula",
+    addedAt: 3,
     title: "Dracula",
     author: "Bram Stoker",
     progress: 0,
@@ -90,6 +94,7 @@ export const mockBooks: LibraryBook[] = [
   },
   {
     id: "persuasion",
+    addedAt: 5,
     title: "Persuasion",
     author: "Jane Austen",
     progress: 100,
@@ -105,6 +110,7 @@ export const mockBooks: LibraryBook[] = [
 /** A book with two copies of its ebook: the scan can't tell which to use. */
 export const mockDuplicates: LibraryBook = {
   id: "emma",
+  addedAt: 6,
   title: "Emma",
   author: "Jane Austen",
   progress: 0,

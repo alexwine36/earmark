@@ -89,6 +89,11 @@ export const SORTS = {
       (b.openedAt ?? -1) - (a.openedAt ?? -1) || byTitle(a, b),
   },
   title: { label: "Title", compare: byTitle },
+  added: {
+    label: "Added",
+    compare: (a: LibraryBook, b: LibraryBook) =>
+      (b.addedAt ?? 0) - (a.addedAt ?? 0) || byTitle(a, b),
+  },
   author: {
     label: "Author",
     compare: (a: LibraryBook, b: LibraryBook) =>
@@ -97,8 +102,48 @@ export const SORTS = {
 };
 export type Sort = keyof typeof SORTS;
 
-/** The books to show, filtered and sorted. */
-export function shelf(books: LibraryBook[], filter: Filter | "", sort: Sort) {
+/** Letters that don't decompose into a base letter and an accent, and curly apostrophes. */
+const PLAIN: Record<string, string> = {
+  ł: "l",
+  ø: "o",
+  æ: "ae",
+  œ: "oe",
+  ß: "ss",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ı: "i",
+  "’": "'",
+  "‘": "'",
+};
+/** Case and accents aside: "emile" finds "Émile", "lodz" "Łódź", "ender's" "Ender’s". */
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[łøæœßđðþı’‘]/g, (c) => PLAIN[c] ?? c);
+
+/** What a search looks in. */
+const searched = (b: LibraryBook) => [b.title, b.author];
+
+/**
+ * The books to show: searched, filtered and sorted. A book matches when every word of the
+ * search is in its title or author, in any order.
+ */
+export function shelf(
+  books: LibraryBook[],
+  filter: Filter | "",
+  sort: Sort,
+  search = "",
+) {
   const keep = filter ? FILTERS[filter].keep : () => true;
-  return books.filter(keep).sort(SORTS[sort].compare);
+  const words = fold(search).split(/\s+/).filter(Boolean);
+  const found = (b: LibraryBook) => {
+    const text = fold(searched(b).join(" "));
+    return words.every((w) => text.includes(w));
+  };
+  return books
+    .filter((b) => keep(b) && (!words.length || found(b)))
+    .sort(SORTS[sort].compare);
 }
