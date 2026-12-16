@@ -96,9 +96,7 @@ impl Meta {
                 Some(s.clone()),
                 tag(&["series-part", "mvin", "part"]).cloned(),
             ),
-            None => get("grouping")
-                .and_then(|g| series_in(g))
-                .map_or((None, None), |(s, n)| (Some(s), Some(n))),
+            None => get("grouping").and_then(|g| series_in(g)).unzip(),
         };
         Self {
             title: tag(if parts {
@@ -342,15 +340,15 @@ impl Forms {
             .windows(2)
             .find(|p| SERIES.contains(&p[0].as_str()))
             .and_then(|p| number(&p[1], true));
-        let last = |w: &[String]| match w {
+        let last_number = |w: &[String]| match w {
             [.., p, _] if SERIES.contains(&p.as_str()) => None,
             [.., n] => number(n, false),
             [] => None,
         };
         let last = main_raw
             .split_once(" - ")
-            .and_then(|(head, _)| last(&words(head)))
-            .or_else(|| last(&main));
+            .and_then(|(head, _)| last_number(&words(head)))
+            .or_else(|| last_number(&main));
         let numbers = last
             .into_iter()
             .chain(parts.filter_map(|p| match words(p).as_slice() {
@@ -416,30 +414,15 @@ fn sim(a: &str, b: &str) -> f64 {
 /// After "Book" (`marked`), any Roman numeral and "one" to "twenty" too; elsewhere a year
 /// ("The Martian 2015") or a zero-padded track ("01") isn't one.
 fn number(w: &str, marked: bool) -> Option<u32> {
+    #[rustfmt::skip]
     const SPELLED: [&str; 20] = [
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "six",
-        "seven",
-        "eight",
-        "nine",
-        "ten",
-        "eleven",
-        "twelve",
-        "thirteen",
-        "fourteen",
-        "fifteen",
-        "sixteen",
-        "seventeen",
-        "eighteen",
-        "nineteen",
-        "twenty",
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+        "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen", "twenty",
     ];
     if let Ok(n) = w.parse() {
-        return (marked || !(w.len() == 4 || w.len() > 1 && w.starts_with('0'))).then_some(n);
+        let year_or_track = w.len() == 4 || (w.len() > 1 && w.starts_with('0'));
+        return (marked || !year_or_track).then_some(n);
     }
     if marked && let Some(i) = SPELLED.iter().position(|s| *s == w) {
         return u32::try_from(i + 1).ok();
@@ -605,6 +588,8 @@ struct Side<'a> {
     ids: Vec<String>,
     /// The series and number ([`index`]) its metadata gives, else its names.
     series: Option<(String, Option<String>)>,
+    /// The series' words, to compare.
+    series_words: Vec<String>,
     /// Each narrator's words.
     narrators: Vec<Vec<String>>,
 }
@@ -658,6 +643,7 @@ impl<'a> Side<'a> {
                 .iter()
                 .filter_map(|i| norm_id(i))
                 .collect(),
+            series_words: series.as_ref().map_or_else(Vec::new, |s| words(&s.0)),
             series,
             narrators: item
                 .meta
@@ -673,8 +659,11 @@ impl<'a> Side<'a> {
     /// In one series, whether at the same number; `None` unless both name the series and
     /// a number in it.
     fn same_number(&self, other: &Self) -> Option<bool> {
-        let ((a, x), (b, y)) = (self.series.as_ref()?, other.series.as_ref()?);
-        (words(a) == words(b)).then_some(Some(x.as_ref()? == y.as_ref()?))?
+        let ((_, x), (_, y)) = (self.series.as_ref()?, other.series.as_ref()?);
+        if self.series_words != other.series_words {
+            return None;
+        }
+        Some(x.as_ref()? == y.as_ref()?)
     }
 
     /// Both say who reads them, and no one reads both: different editions.
@@ -1006,11 +995,10 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
     let rivals: Vec<Option<String>> = candidates
         .iter()
         .map(|(_, _, e, a)| {
-            candidates.iter().find_map(|(_, _, e2, a2)| {
-                (e2 == e && side(*a).narrators_differ(side(*a2)))
-                    .then(|| side(*a2).item.meta.narrator.clone())
-                    .flatten()
-            })
+            candidates
+                .iter()
+                .find(|c| c.2 == *e && side(*a).narrators_differ(side(c.3)))
+                .and_then(|c| side(c.3).item.meta.narrator.clone())
         })
         .collect();
     for (c, rival) in candidates.iter_mut().zip(rivals) {
@@ -1073,20 +1061,20 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
             .into_iter()
             .flatten()
             .find_map(|g| sides[groups[g][0]].series.as_ref());
+        // The first of these copies in use whose metadata says.
+        let first = |gs: [Option<usize>; 2], field: &dyn Fn(&Meta) -> Option<String>| {
+            gs.into_iter()
+                .flatten()
+                .find_map(|g| field(&items[groups[g][0]].meta))
+        };
         Book {
             title: main.title.clone(),
             author: main.author.clone(),
             author_sort: main.item.meta.author_sort.clone(),
-            description: [e, a]
-                .into_iter()
-                .flatten()
-                .find_map(|g| items[groups[g][0]].meta.description.clone()),
+            description: first([e, a], &|m| m.description.clone()),
             series: series.map(|s| s.0.clone()),
             series_number: series.and_then(|s| s.1.clone()),
-            narrator: [a, e]
-                .into_iter()
-                .flatten()
-                .find_map(|g| items[groups[g][0]].meta.narrator.clone()),
+            narrator: first([a, e], &|m| m.narrator.clone()),
             ebook: files(e),
             audiobook: files(a),
             keys,
