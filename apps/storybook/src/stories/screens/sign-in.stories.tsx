@@ -4,6 +4,7 @@ import {
   mockClient,
 } from "@repo/screens/mock-client";
 import {
+  ConfirmConnect,
   ConnectScreen,
   SetupScreen,
   SignInScreen,
@@ -194,35 +195,60 @@ export const SetupWithProvider: StoryObj<typeof SetupScreen> = {
   },
 };
 
-/** The mobile app's first run: a refused key shows why; an accepted one goes on. */
+/**
+ * The mobile app's first run: Scan QR code, or the browser at an address, with a warning
+ * for plain http past the home network. A failed pairing says why.
+ */
 export const Connect: StoryObj<typeof ConnectScreen> = {
   render: (args) => <ConnectScreen {...args} />,
   args: {
-    onConnect: fn(async (_server: string, key: string) => {
-      if (key !== "good-key")
-        throw new Error("The server didn't accept that key.");
-    }),
-    onDone: fn(),
+    onScan: fn(),
+    onBrowser: fn(async () => {}),
+    error:
+      "That code didn't work: it was used, or it expired. Show a new one in Settings › Devices and scan again.",
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(
-      canvas.getByLabelText("Server address"),
-      "https://earmark.example.com",
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      /it was used, or it expired/,
     );
-    await userEvent.type(canvas.getByLabelText("API key"), "old-key");
+    await userEvent.click(canvas.getByRole("button", { name: "Scan QR code" }));
+    await expect(args.onScan).toHaveBeenCalled();
+    const address = canvas.getByLabelText("Server address");
+    await userEvent.type(address, "http://earmark.example.com");
+    await expect(canvas.getByText(/unencrypted/)).toBeInTheDocument();
+    await userEvent.clear(address);
+    await userEvent.type(address, "http://192.168.1.20:8080");
+    await expect(canvas.queryByText(/unencrypted/)).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Sign in with the browser" }),
+    );
+    await expect(args.onBrowser).toHaveBeenCalledWith(
+      "http://192.168.1.20:8080",
+    );
+  },
+};
+
+/** After a scan: the app asks before it keeps the tokens, naming the server and the user. */
+export const ConfirmConnecting: StoryObj<typeof ConfirmConnect> = {
+  render: (args) => <ConfirmConnect {...args} />,
+  args: {
+    server: "http://earmark.example.com",
+    username: "ada",
+    onConnect: fn(async () => {}),
+    onCancel: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Connect to http://earmark.example.com as ada?",
+      }),
+    ).toBeInTheDocument();
+    await expect(canvas.getByText(/unencrypted/)).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await expect(args.onCancel).toHaveBeenCalled();
     await userEvent.click(canvas.getByRole("button", { name: "Connect" }));
-    await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "The server didn't accept that key.",
-    );
-    await expect(args.onDone).not.toHaveBeenCalled();
-    await userEvent.clear(canvas.getByLabelText("API key"));
-    await userEvent.type(canvas.getByLabelText("API key"), "good-key");
-    await userEvent.click(canvas.getByRole("button", { name: "Connect" }));
-    await expect(args.onConnect).toHaveBeenLastCalledWith(
-      "https://earmark.example.com",
-      "good-key",
-    );
-    await expect(args.onDone).toHaveBeenCalled();
+    await expect(args.onConnect).toHaveBeenCalled();
   },
 };

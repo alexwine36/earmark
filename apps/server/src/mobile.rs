@@ -462,7 +462,10 @@ pub async fn pair(
 ) -> Result<Json<PairingCode>, Response> {
     let now = Instant::now();
     if let Err((wait, count)) = s.auth.pair_limit.attempt(&user.id.to_string(), now) {
-        eprintln!("pairing code refused: user {} made {count} in 15 minutes", user.id);
+        eprintln!(
+            "pairing code refused: user {} made {count} in 15 minutes",
+            user.id
+        );
         return Err(auth::rate_limited(wait));
     }
     let code = random(32);
@@ -1049,7 +1052,11 @@ pub(crate) mod tests {
         let key = call(&app, "POST", "/api/me/keys", Some(&ada), Some(key)).await;
         let by_key = send(
             &app,
-            with_key("POST", "/api/me/devices/pair", key.body["key"].as_str().unwrap()),
+            with_key(
+                "POST",
+                "/api/me/devices/pair",
+                key.body["key"].as_str().unwrap(),
+            ),
         )
         .await;
         assert_eq!(by_key.code(), "session_required");

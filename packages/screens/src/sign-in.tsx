@@ -10,6 +10,7 @@ import {
 } from "react";
 import { errorMessage, useAuth } from "./account";
 import type { DataClient, OidcSignIn } from "./client";
+import { inTheClear } from "./pairing";
 
 /** The server's shortest password. */
 export const MIN_PASSWORD = 8;
@@ -244,24 +245,34 @@ export function SetupScreen({
 }
 
 /**
- * The mobile app's first run: the server's address and an API key made in the web app
- * (Settings › API keys). `onConnect` rejects with why it can't connect.
+ * The mobile app's first run: scan the QR code from Settings › Devices › Connect a phone,
+ * or sign in with the browser at the server's address. `error`: why the last try failed.
  */
 export function ConnectScreen({
-  onConnect,
-  onDone,
+  onScan,
+  onBrowser,
+  error,
 }: {
-  onConnect: (server: string, key: string) => Promise<unknown>;
-  onDone: () => void;
+  onScan: () => void;
+  onBrowser: (server: string) => Promise<unknown>;
+  error?: string;
 }) {
+  const [server, setServer] = useState("");
   return (
     <AccountForm
       title="Connect to the server"
-      intro="Enter the address you open Earmark at, and an API key from Settings › API keys there."
-      submit="Connect"
-      onSubmit={(f) => onConnect(f("server"), f("key"))}
-      onDone={onDone}
+      intro="On a computer, open Earmark's Settings › Devices › Connect a phone, and scan the code."
+      submit="Sign in with the browser"
+      error={error}
+      onSubmit={(f) => onBrowser(f("server"))}
+      onDone={() => {}}
     >
+      <Button type="button" size="lg" className="w-full" onClick={onScan}>
+        Scan QR code
+      </Button>
+      <p className="pt-2 text-sm text-muted-foreground">
+        Or sign in with the browser:
+      </p>
       <Field
         name="server"
         label="Server address"
@@ -270,15 +281,51 @@ export function ConnectScreen({
         autoComplete="url"
         autoCapitalize="none"
         placeholder="https://earmark.example.com"
+        value={server}
+        onChange={(e) => setServer(e.target.value)}
       />
-      <Field
-        name="key"
-        label="API key"
-        type="password"
-        autoComplete="off"
-        autoCapitalize="none"
-      />
+      <InTheClear server={server} />
     </AccountForm>
+  );
+}
+
+/** Before the app keeps tokens for `server`: "Connect to <server> as <user>?". */
+export function ConfirmConnect({
+  server,
+  username,
+  onConnect,
+  onCancel,
+}: {
+  server: string;
+  username: string;
+  onConnect: () => Promise<unknown>;
+  onCancel: () => void;
+}) {
+  return (
+    <AccountForm
+      title={`Connect to ${server} as ${username}?`}
+      submit="Connect"
+      onSubmit={onConnect}
+      onDone={() => {}}
+      after={
+        <Button variant="ghost" className="w-full" onClick={onCancel}>
+          Cancel
+        </Button>
+      }
+    >
+      <InTheClear server={server} />
+    </AccountForm>
+  );
+}
+
+/** The warning for a plain `http://` server past the home network. */
+function InTheClear({ server }: { server: string }) {
+  if (!inTheClear(server)) return null;
+  return (
+    <p className="text-sm text-destructive">
+      This address starts with http://, so your sign-in would cross the internet
+      unencrypted. Use the server's https:// address if it has one.
+    </p>
   );
 }
 
@@ -352,7 +399,7 @@ function Page({
   return (
     <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
       <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">{title}</h1>
+        <h1 className="text-2xl font-semibold break-words">{title}</h1>
         {intro && <p className="text-muted-foreground">{intro}</p>}
       </div>
       {children}
