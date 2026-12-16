@@ -164,7 +164,49 @@ export function SetupScreen({
   );
 }
 
-type Fields = Record<"code" | "username" | "password", string>;
+/**
+ * The mobile app's first run: the server's address and an API key made in the web app
+ * (Settings › API keys). `onConnect` rejects with why it can't connect.
+ */
+export function ConnectScreen({
+  onConnect,
+  onDone,
+}: {
+  onConnect: (server: string, key: string) => Promise<unknown>;
+  onDone: () => void;
+}) {
+  return (
+    <AccountForm
+      title="Connect to the server"
+      intro="Enter the address you open Earmark at, and an API key from Settings › API keys there."
+      submit="Connect"
+      onSubmit={(f) => onConnect(f.server, f.key)}
+      onDone={onDone}
+    >
+      <Field
+        name="server"
+        label="Server address"
+        type="url"
+        inputMode="url"
+        autoComplete="url"
+        autoCapitalize="none"
+        placeholder="https://earmark.example.com"
+      />
+      <Field
+        name="key"
+        label="API key"
+        type="password"
+        autoComplete="off"
+        autoCapitalize="none"
+      />
+    </AccountForm>
+  );
+}
+
+type Fields = Record<
+  "code" | "username" | "password" | "server" | "key",
+  string
+>;
 
 /** A form whose submit shows the server's message when it's refused. */
 function AccountForm({
@@ -201,6 +243,8 @@ function AccountForm({
         code: field("code"),
         username: field("username"),
         password: field("password"),
+        server: field("server"),
+        key: field("key"),
       });
       onDone();
     } catch (err) {

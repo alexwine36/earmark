@@ -3,7 +3,11 @@ import {
   MOCK_SETUP_CODE,
   mockClient,
 } from "@repo/screens/mock-client";
-import { SetupScreen, SignInScreen } from "@repo/screens/sign-in";
+import {
+  ConnectScreen,
+  SetupScreen,
+  SignInScreen,
+} from "@repo/screens/sign-in";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
@@ -130,5 +134,38 @@ export const SetupWithProvider: StoryObj<typeof SetupScreen> = {
       await canvas.findByRole("button", { name: "Sign in with Authentik" }),
     );
     await expect(args.onProvider).toHaveBeenCalledOnce();
+  },
+};
+
+/** The mobile app's first run: a refused key shows why; an accepted one goes on. */
+export const Connect: StoryObj<typeof ConnectScreen> = {
+  render: (args) => <ConnectScreen {...args} />,
+  args: {
+    onConnect: fn(async (_server: string, key: string) => {
+      if (key !== "good-key")
+        throw new Error("The server didn't accept that key.");
+    }),
+    onDone: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      canvas.getByLabelText("Server address"),
+      "https://earmark.example.com",
+    );
+    await userEvent.type(canvas.getByLabelText("API key"), "old-key");
+    await userEvent.click(canvas.getByRole("button", { name: "Connect" }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "The server didn't accept that key.",
+    );
+    await expect(args.onDone).not.toHaveBeenCalled();
+    await userEvent.clear(canvas.getByLabelText("API key"));
+    await userEvent.type(canvas.getByLabelText("API key"), "good-key");
+    await userEvent.click(canvas.getByRole("button", { name: "Connect" }));
+    await expect(args.onConnect).toHaveBeenLastCalledWith(
+      "https://earmark.example.com",
+      "good-key",
+    );
+    await expect(args.onDone).toHaveBeenCalled();
   },
 };
