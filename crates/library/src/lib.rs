@@ -719,9 +719,8 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
 
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, s) in sides.iter().enumerate() {
-        let fits = |g: &Vec<usize>| {
-            items[g[0]].format == s.item.format && g.iter().all(|&j| !apart(i, j))
-        };
+        let fits =
+            |g: &Vec<usize>| items[g[0]].format == s.item.format && g.iter().all(|&j| !apart(i, j));
         // The group the user joined it to, else one with a copy of the same book.
         let group = groups
             .iter()

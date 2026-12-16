@@ -92,8 +92,8 @@ pub struct Source {
     pub in_use: bool,
 }
 
-/// The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose` or
-/// `/pair`.
+/// The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose`,
+/// `/pair` or `/join`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
@@ -104,7 +104,7 @@ pub struct Review {
     /// For split and choose: the copy's key.
     #[serde(default)]
     pub key: Option<String>,
-    /// For pair: the other book's id.
+    /// For pair and join: the other book's id.
     #[serde(default)]
     pub with: Option<String>,
 }

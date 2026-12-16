@@ -1191,6 +1191,12 @@ pub(crate) mod tests {
         let private = [
             ("GET", "/api/library", "/api/library"),
             ("POST", "/api/library/scan", "/api/library/scan"),
+            ("GET", "/api/library/decisions", "/api/library/decisions"),
+            (
+                "POST",
+                "/api/library/decisions/undo",
+                "/api/library/decisions/undo",
+            ),
             ("GET", "/api/books/{id}", "/api/books/1"),
             ("GET", "/api/books/{id}/map", "/api/books/1/map"),
             ("POST", "/api/books/{id}/process", "/api/books/1/process"),
@@ -1198,6 +1204,7 @@ pub(crate) mod tests {
             ("POST", "/api/books/{id}/split", "/api/books/1/split"),
             ("POST", "/api/books/{id}/choose", "/api/books/1/choose"),
             ("POST", "/api/books/{id}/pair", "/api/books/1/pair"),
+            ("POST", "/api/books/{id}/join", "/api/books/1/join"),
             ("GET", "/api/books/{id}/content", "/api/books/1/content"),
             ("GET", "/api/books/{id}/search", "/api/books/1/search?q=a"),
             (

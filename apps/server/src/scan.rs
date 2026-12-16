@@ -1,6 +1,6 @@
 //! The library scan: walks `LIBRARY_DIRS`, reads the metadata of new and changed copies,
 //! matches them into books (`library`) and stores them. Also the review endpoints, which
-//! record the user's decisions and match again.
+//! record the user's decisions and match again, and the list of decisions with their undo.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -388,8 +388,7 @@ async fn review(
         let mut decisions = db::decisions(&s.db()).map_err(internal)?;
         decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
         decisions.extend(new);
-        db::save_decisions(&mut s.db(), &decisions).map_err(internal)?;
-        rematch(&s, items.as_deref()).map_err(internal)?;
+        save(&s, items.as_deref(), &decisions)?;
         // Before the lock goes, so no scan rematches in between.
         let now = match stays {
             Some(k) => db::book_with_key(&s.db(), &k).map_err(internal)?,
@@ -400,6 +399,46 @@ async fn review(
         // the scan may be rendering the whole library.
         covers::update_soon(&s);
         Ok(Json(now.unwrap_or(id).to_string()))
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// Stores the decisions and matches the library again; the caller holds the `items` lock.
+fn save(s: &Shared, items: Option<&[Item]>, decisions: &[Decision]) -> Result<(), ApiError> {
+    db::save_decisions(&mut s.db(), decisions).map_err(internal)?;
+    rematch(s, items).map_err(internal)?;
+    Ok(())
+}
+
+/// The user's decisions, newest first.
+pub async fn decisions(
+    _: crate::auth::Admin,
+    State(s): State<Shared>,
+) -> Result<Json<Vec<Decision>>, ApiError> {
+    let mut d = db::decisions(&s.db()).map_err(internal)?;
+    d.reverse();
+    Ok(Json(d))
+}
+
+/// Forgets a decision: the matcher decides about those copies again.
+pub async fn undo(
+    _: crate::auth::Admin,
+    State(s): State<Shared>,
+    Json(d): Json<Decision>,
+) -> Result<StatusCode, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        let items = s.items();
+        let mut decisions = db::decisions(&s.db()).map_err(internal)?;
+        let n = decisions
+            .iter()
+            .position(|x| *x == d)
+            .ok_or_else(not_found)?;
+        decisions.remove(n);
+        save(&s, items.as_deref(), &decisions)?;
+        drop(items);
+        covers::update_soon(&s);
+        Ok(StatusCode::NO_CONTENT)
     })
     .await
     .map_err(internal)?
@@ -459,17 +498,39 @@ pub async fn pair(
     Json(r): Json<Review>,
 ) -> Result<Json<String>, ApiError> {
     review(s, id, r, |s, m, r| {
-        let with = r
-            .with
-            .as_deref()
-            .and_then(|w| w.parse().ok())
-            .map(db::BookId)
-            .ok_or_else(|| (StatusCode::BAD_REQUEST, "`with` must be a book id".into()))?;
-        let d = Decision::pair(m, &match_of(s, with)?)
+        let d = Decision::pair(m, &match_of(s, with(r)?)?)
             .ok_or_else(|| conflict("pairing needs an ebook-only and an audiobook-only book"))?;
         Ok(vec![d])
     })
     .await
+}
+
+/// Makes book `with` part of this one: the formats both have are joined (copies to choose
+/// from), else the two are paired.
+pub async fn join(
+    _: crate::auth::Admin,
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<db::BookId>,
+    Json(r): Json<Review>,
+) -> Result<Json<String>, ApiError> {
+    review(s, id, r, move |s, m, r| {
+        let with = with(r)?;
+        if with == id {
+            return Err((StatusCode::BAD_REQUEST, "a book can't join itself".into()));
+        }
+        Decision::join(m, &match_of(s, with)?)
+            .ok_or_else(|| conflict("those books can't be joined"))
+    })
+    .await
+}
+
+/// `Review::with`, the other book.
+fn with(r: &Review) -> Result<db::BookId, ApiError> {
+    r.with
+        .as_deref()
+        .and_then(|w| w.parse().ok())
+        .map(db::BookId)
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "`with` must be a book id".into()))
 }
 
 #[cfg(test)]
