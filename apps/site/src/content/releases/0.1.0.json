@@ -1,0 +1,17 @@
+{
+  "title": "[0.1.0](https://github.com/alexwine36/earmark/releases/tag/v0.1.0) (2026-12-13)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Settings shows Earmark's version, from /api/health",
+          "details_markdown": null,
+          "change_type": "feat"
+        }
+      ]
+    }
+  ]
+}

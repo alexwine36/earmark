@@ -85,7 +85,7 @@ An email the token doesn't say is verified never links. With `OIDC_AUTO_REGISTER
 
 When several accounts match (two share an email), none is linked: `oidc_no_account`, logged as such. Once linked, the account is found by (issuer, `sub`) only. A later change of email at the provider changes nothing.
 
-Authentik sends `email_verified: false` unless a scope mapping says otherwise. The [Authentik guide](authentik.md) shows the mapping.
+Authentik sends `email_verified: false` unless a scope mapping says otherwise. The [Authentik guide](https://alexwine36.github.io/earmark/docs/authentik/) shows the mapping.
 
 #### Connecting an identity
 
@@ -428,7 +428,7 @@ Tests: a mock provider in-process (an axum router serving discovery, JWKS, token
 - API keys (migration v13: `api_keys`), in Settings for every user.
 - Audit log (v13: `audit`): sign-ins and failures, sign-outs, and every admin action, with user, IP and time. Kept 90 days. Shown to admins.
 - `TRUSTED_PROXIES`, the client IP from `X-Forwarded-For` only through them, a per-IP sign-in limit (failures only), and a per-IP limit on `GET /api/auth/oidc/start`.
-- `docs/authentik.md`: the provider (confidential client, grant types limited to authorization code and refresh token, the redirect URIs), the `email_verified` scope mapping, the `groups` scope mapping, Traefik labels, the variables, and a compose example with `_FILE` secrets.
+- The Authentik guide (`apps/site/src/content/docs/docs/authentik.md`): the provider (confidential client, grant types limited to authorization code and refresh token, the redirect URIs), the `email_verified` scope mapping, the `groups` scope mapping, Traefik labels, the variables, and a compose example with `_FILE` secrets.
 
 Acceptance: an admin manages users without the database; a key works as `Bearer`, stops when revoked or expired, and is shown only once; the audit log records a failed sign-in with its reason; behind a trusted proxy the log shows the real client IP, and an untrusted `X-Forwarded-For` is ignored.
 

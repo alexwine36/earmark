@@ -1,0 +1,27 @@
+{
+  "title": "[0.2.1](https://github.com/alexwine36/earmark/releases/tag/v0.2.1) (2026-12-14)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Hardlinked copies of one audiobook (another downloader's) are one file, not \"2 copies\" to choose between; authors sort and show by the EPUB's own sort key, so \"Le Guin\", \"van Beethoven\" and organisations sort right.",
+          "details_markdown": null,
+          "change_type": "fix"
+        },
+        {
+          "summary": "The book page counts sync against the narrated chapters, so front matter and notes no longer make it say \"Synced through chapter 0\", with a note saying so; a book with nothing synced says \"Not synced yet\".",
+          "details_markdown": "Endnote sections sit under Notes in the chapter list, and the player's sentence no longer moves anything when it changes length",
+          "change_type": "fix"
+        },
+        {
+          "summary": "Models download into HF_HOME (the image also sets HOME=/data), so the server runs under any user.",
+          "details_markdown": "If the model cache isn't writable, the server warns at startup, naming the folder. A model that can't load stops the book once, as Needs attention with the reason, instead of retrying every chunk, and errors name the file or folder. The book page shows why processing stopped, with Sync again, which a Ready book where part of processing failed has too. Workers that start together wait for one model download instead of failing, and a passing network or share blip is tried again before a book stops",
+          "change_type": "fix"
+        }
+      ]
+    }
+  ]
+}

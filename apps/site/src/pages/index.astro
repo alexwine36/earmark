@@ -1,0 +1,366 @@
+---
+import "../styles/site.css";
+import { Picture } from "astro:assets";
+import { buttonVariants } from "@repo/ui/components/button";
+import type { ImageMetadata } from "astro";
+import Demo from "../components/Demo.astro";
+import { releases } from "../lib";
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const github = "https://github.com/alexwine36/earmark";
+const raw = "https://raw.githubusercontent.com/alexwine36/earmark/main";
+
+const [latest] = await releases();
+const upgrades =
+  latest?.data.sections.flatMap((s) => s.entries.filter((e) => e.upgrade)) ??
+  [];
+const news =
+  latest?.data.sections.flatMap((s) => s.entries.filter((e) => !e.upgrade)) ??
+  [];
+const date = (d?: string) =>
+  d &&
+  new Date(d).toLocaleDateString("en-GB", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  });
+
+// Captured from the Storybook stories at build time (scripts/screenshots.ts): the real UI.
+const shots = import.meta.glob<ImageMetadata>("../assets/screens/*.png", {
+  eager: true,
+  import: "default",
+});
+const screen = (name: string) => shots[`../assets/screens/${name}.png`];
+const gallery = [
+  {
+    name: "library",
+    alt: "The library: Continue reading at the top, then the books as covers.",
+  },
+  {
+    name: "book-page",
+    alt: "A book's page: its cover, Read and Listen, how much is synced, and the chapters.",
+  },
+  {
+    name: "player",
+    alt: "The player, in the cover's colour, showing the sentence being read.",
+  },
+].filter((s) => screen(s.name));
+
+// The three landings, from docs/ux.md ("Listen → Read").
+const landings = [
+  {
+    name: "Sure",
+    text: "It lands on the paragraph, with a short wash and a dot in the margin.",
+    wash: [1],
+  },
+  {
+    name: "Close",
+    text: "A wider, fainter wash over where it might be, and a nudge either way.",
+    wash: [0, 1, 2],
+    bar: "Close match",
+  },
+  {
+    name: "Not synced yet",
+    text: "It goes back to the last sure point, and says so.",
+    wash: [0],
+    bar: "Synced up to here",
+  },
+];
+const lines = [
+  "“This is fine!” he said to himself. “This is better than whitewashing!”",
+  "The sunshine struck hot on his fur, soft breezes caressed his heated brow.",
+  "He pursued his way across the meadow till he reached the hedge.",
+];
+---
+
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Earmark: read it, hear it, at the same paragraph</title>
+    <meta
+      name="description"
+      content="Earmark pairs each ebook with its audiobook on your own server, so you can stop reading and keep listening from the same paragraph."
+    />
+    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+  </head>
+  <body class="min-h-dvh overflow-x-clip bg-background text-foreground antialiased">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-60 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+      >Skip to content</a
+    >
+
+    <header class="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
+      <a href={base} class="flex items-center gap-2 font-reading text-xl font-semibold">
+        <svg viewBox="0 0 16 22" class="h-5 w-auto text-primary" aria-hidden="true">
+          <path d="M0 0h16v22l-8-6-8 6z" fill="currentColor"></path>
+        </svg>
+        Earmark
+      </a>
+      <nav aria-label="Site" class="flex items-center gap-1 text-sm">
+        <a class={buttonVariants({ variant: "ghost", size: "sm" })} href={`${base}docs/install/`}>Docs</a>
+        <a class={buttonVariants({ variant: "ghost", size: "sm" })} href={`${base}docs/releases/`}
+          >What's new</a
+        >
+        <a class={buttonVariants({ variant: "ghost", size: "sm" })} href={github}>GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section
+        class="lamp relative mx-auto grid max-w-6xl items-center gap-14 px-5 pt-10 pb-24 sm:px-8 lg:grid-cols-[1fr_30rem] lg:gap-16 lg:pt-16 lg:pb-32"
+      >
+        <div class="relative">
+          <h1
+            class="font-reading text-[clamp(2.5rem,6vw,4.5rem)] leading-[1.05] font-semibold tracking-[-0.02em] [text-wrap:balance]"
+          >
+            Stop reading.<br />Keep listening.<br /><span class="text-primary">Same paragraph.</span>
+          </h1>
+          <p class="mt-7 max-w-[34rem] text-xl leading-relaxed text-muted-foreground">
+            Earmark pairs each ebook with its audiobook on your own server. Put the page down and
+            the narrator picks up where your eyes left off; open the book again and it’s at the
+            sentence you last heard.
+          </p>
+          <div class="mt-9 flex flex-wrap items-center gap-3">
+            <a
+              class={buttonVariants({ variant: "pill", className: "h-12 px-6 text-base" })}
+              href={`${base}docs/install/`}>Install with Docker</a
+            >
+            <a
+              class={buttonVariants({ variant: "ghost", className: "h-12 px-5 text-base" })}
+              href={github}>Source on GitHub</a
+            >
+          </div>
+          {
+            latest && (
+              <p class="mt-8 text-sm text-muted-foreground">
+                <a class="underline-offset-4 hover:underline" href={`${base}docs/releases/`}>
+                  Earmark {latest.id}
+                </a>
+                , {date(latest.data.date)}. Free software, AGPL.
+              </p>
+            )
+          }
+        </div>
+        <div class="relative">
+          <Demo />
+          <p class="mt-6 text-center text-sm text-muted-foreground">
+            Try it: tap a paragraph, then <span class="text-foreground">Listen from here</span>.
+          </p>
+        </div>
+      </section>
+
+      <section class="border-t border-border/60">
+        <div class="mx-auto max-w-6xl px-5 py-24 sm:px-8 lg:py-32">
+          <div class="max-w-2xl">
+            <h2 class="font-reading text-[clamp(1.875rem,3.5vw,2.75rem)] leading-tight font-semibold [text-wrap:balance]">
+              No badges. The highlight shows how sure it is.
+            </h2>
+            <p class="mt-5 text-lg leading-relaxed text-muted-foreground">
+              Earmark matches the audiobook to the text by listening to it. Where it’s sure, a
+              switch lands on the paragraph. Where it isn’t, you see it in the width of the
+              highlight, never in a percentage.
+            </p>
+          </div>
+          <ol class="mt-16 grid gap-10 md:grid-cols-3 md:gap-8">
+            {
+              landings.map((l, n) => (
+                <li class:list={["flex flex-col gap-5", n === 1 && "md:translate-y-10", n === 2 && "md:translate-y-20"]}>
+                  <div data-page="dusk" class="relative rounded-md bg-page px-7 pt-6 pb-8 font-reading text-[0.9375rem] leading-[1.6] text-page-ink ring-1 ring-border" aria-hidden="true">
+                    {lines.map((line, i) => (
+                      <p
+                        data-block
+                        data-mark={l.wash[0] === i && l.wash.length === 1 ? "" : undefined}
+                        class:list={["mb-2", l.wash.includes(i) && (l.wash.length > 1 ? "wash-faint" : "wash")]}
+                      >
+                        {line}
+                      </p>
+                    ))}
+                    {l.bar && (
+                      <div class="mt-4 flex items-center gap-2 rounded-lg border bg-popover px-3 py-2 font-sans text-xs text-popover-foreground">
+                        <span class:list={["size-2 rounded-full", l.bar === "Close match" ? "bg-sync-guessed" : "bg-muted-foreground"]} />
+                        <span class="flex-1">{l.bar}</span>
+                        {l.bar === "Close match" && <span class="text-muted-foreground">‹ Earlier · Later ›</span>}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <h3 class="font-reading text-xl font-semibold">{l.name}</h3>
+                    <p class="mt-1.5 text-muted-foreground">{l.text}</p>
+                  </div>
+                </li>
+              ))
+            }
+          </ol>
+        </div>
+      </section>
+
+      {
+        gallery.length > 0 && (
+          <section class="border-t border-border/60 bg-card/40">
+            <div class="mx-auto max-w-6xl px-5 py-24 sm:px-8 lg:py-32">
+              <h2 class="max-w-2xl font-reading text-[clamp(1.875rem,3.5vw,2.75rem)] leading-tight font-semibold [text-wrap:balance]">
+                One book, one place in it.
+              </h2>
+              <p class="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+                The library, each book’s page and the player, as they are in the current release.
+                The cover’s colour carries through; the reading stays on the page.
+              </p>
+              <ul class="-mx-5 mt-14 flex snap-x snap-mandatory gap-6 overflow-x-auto px-5 pb-4 sm:mx-0 sm:px-0 md:grid md:grid-cols-3 md:overflow-visible">
+                {gallery.map((s, i) => (
+                  <li class:list={["w-[16rem] shrink-0 snap-center md:w-auto", i === 1 && "md:-translate-y-8"]}>
+                    <Picture
+                      src={screen(s.name)}
+                      alt={s.alt}
+                      formats={["avif", "webp"]}
+                      widths={[320, 640]}
+                      sizes="(min-width: 768px) 22rem, 16rem"
+                      class="w-full rounded-[1.25rem] shadow-[0_24px_60px_-24px_oklch(0_0_0/0.8)] ring-1 ring-border"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        )
+      }
+
+      <section class="border-t border-border/60">
+        <div class="mx-auto grid max-w-6xl gap-14 px-5 py-24 sm:px-8 lg:grid-cols-2 lg:gap-20 lg:py-32">
+          <div>
+            <h2 class="font-reading text-[clamp(1.875rem,3.5vw,2.75rem)] leading-tight font-semibold [text-wrap:balance]">
+              On your server, from your folders.
+            </h2>
+            <dl class="mt-10 grid gap-7">
+              <div>
+                <dt class="font-semibold">Any folder layout</dt>
+                <dd class="mt-1 text-muted-foreground">
+                  EPUBs, M4Bs and folders of MP3s, as they are. Earmark pairs each ebook with its
+                  audiobook and asks only when it isn’t sure.
+                </dd>
+              </div>
+              <div>
+                <dt class="font-semibold">Nothing leaves the server</dt>
+                <dd class="mt-1 text-muted-foreground">
+                  Speech-to-text runs on your own CPU. No account anywhere, no cloud.
+                </dd>
+              </div>
+              <div>
+                <dt class="font-semibold">Everyone keeps their own place</dt>
+                <dd class="mt-1 text-muted-foreground">
+                  Accounts with their own positions and bookmarks, and sign-in through your own
+                  provider if you have one.
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div class="min-w-0 self-center">
+            <pre
+              class="overflow-x-auto rounded-xl bg-card p-6 text-[0.8125rem] leading-relaxed ring-1 ring-border"><code><span class="text-muted-foreground"># compose.yaml and the settings, pinned to the latest release</span>
+curl -fsSLO \
+  {raw}/compose.yaml
+curl -fsSL -o .env \
+  {raw}/.env.example
+<span class="text-muted-foreground"># point the books volume at your folder, then</span>
+docker compose up -d</code></pre>
+            <a
+              class={buttonVariants({ variant: "link", className: "mt-4 px-0 text-base" })}
+              href={`${base}docs/install/`}>The full install guide →</a
+            >
+          </div>
+        </div>
+      </section>
+
+      {
+        latest && (
+          <section class="border-t border-border/60">
+            <div class="mx-auto max-w-6xl px-5 py-24 sm:px-8 lg:py-28">
+              <h2 class="font-reading text-[clamp(1.5rem,2.5vw,2rem)] font-semibold">
+                New in {latest.id}
+                <span class="ml-2 font-sans text-base font-normal text-muted-foreground">
+                  {date(latest.data.date)}
+                </span>
+              </h2>
+              {upgrades.map((e) => (
+                <div class="mt-6 max-w-3xl rounded-lg bg-warning/15 px-5 py-4 ring-1 ring-warning/40">
+                  <p class="font-semibold">
+                    Before you upgrade: <span set:html={e.summary} />
+                  </p>
+                  <div class="mt-1 text-muted-foreground" set:html={e.details} />
+                </div>
+              ))}
+              <ul class="mt-6 grid max-w-3xl gap-3 text-muted-foreground">
+                {news.slice(0, 4).map((e) => (
+                  <li class="flex gap-3">
+                    <span aria-hidden="true" class="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary" />
+                    <span set:html={e.summary} />
+                  </li>
+                ))}
+              </ul>
+              <a
+                class={buttonVariants({ variant: "link", className: "mt-4 px-0 text-base" })}
+                href={`${base}docs/releases/`}>Every release →</a
+              >
+            </div>
+          </section>
+        )
+      }
+    </main>
+
+    <footer class="border-t border-border/60">
+      <div
+        class="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-10 text-sm text-muted-foreground sm:flex-row sm:justify-between sm:px-8"
+      >
+        <p>Earmark is free software under the AGPL.</p>
+        <p>
+          Demo text: <cite>The Wind in the Willows</cite>, Kenneth Grahame, from{" "}
+          <a class="underline underline-offset-4" href="https://www.gutenberg.org/ebooks/289">Project Gutenberg</a>.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  /* The reading lamp (docs/ux.md, "Direction"): the page sits in the light, the rest in shadow. */
+  .lamp::before {
+    content: "";
+    position: absolute;
+    inset: -10% -20% 0 30%;
+    z-index: -1;
+    background: radial-gradient(
+      closest-side,
+      oklch(0.42 0.06 85 / 0.55),
+      oklch(0.3 0.04 95 / 0.25) 55%,
+      transparent
+    );
+    animation: lamp 1.2s var(--ease-out-quint) both;
+    pointer-events: none;
+  }
+  @keyframes lamp {
+    from {
+      opacity: 0.4;
+    }
+  }
+  @media (max-width: 1023px) {
+    .lamp::before {
+      inset: 30% -40% -10% -40%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lamp::before {
+      animation: none;
+    }
+  }
+  /* The landing washes, still: the app animates them, a picture of them can't. */
+  .wash {
+    background: var(--page-now);
+    box-shadow: 0 0 0 8px var(--page-now);
+  }
+  .wash-faint {
+    background: color-mix(in oklch, var(--page-now) 70%, transparent);
+    box-shadow: 0 0 0 8px color-mix(in oklch, var(--page-now) 70%, transparent);
+  }
+</style>

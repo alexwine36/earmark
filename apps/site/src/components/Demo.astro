@@ -1,0 +1,270 @@
+---
+// The switch, live: the reader and the player over one paragraph, built from the app's own
+// components (rendered here without React on the page) and its reader styles.
+import { BookCover, titleHue } from "@repo/ui/components/book-cover";
+import { ModeSwitch } from "@repo/ui/components/mode-switch";
+import { Progress } from "@repo/ui/components/progress";
+
+const title = "The Wind in the Willows";
+const author = "Kenneth Grahame";
+const noop = () => {};
+
+// Chapter I, from Project Gutenberg's #289 (public domain), one sentence per string.
+const paragraphs = [
+  [
+    "The Mole had been working very hard all the morning, spring-cleaning his little home.",
+    "First with brooms, then with dusters; then on ladders and steps and chairs, with a brush and a pail of whitewash; till he had dust in his throat and eyes, and splashes of whitewash all over his black fur, and an aching back and weary arms.",
+    "Spring was moving in the air above and in the earth below and around him, penetrating even his dark and lowly little house with its spirit of divine discontent and longing.",
+    "It was small wonder, then, that he suddenly flung down his brush on the floor, said “Bother!” and “O blow!” and also “Hang spring-cleaning!” and bolted out of the house without even waiting to put on his coat.",
+  ],
+  [
+    "Something up above was calling him imperiously, and he made for the steep little tunnel which answered in his case to the gravelled carriage-drive owned by animals whose residences are nearer to the sun and air.",
+    "So he scraped and scratched and scrabbled and scrooged and then he scrooged again and scrabbled and scratched and scraped, working busily with his little paws and muttering to himself, “Up we go! Up we go!” till at last, pop! his snout came out into the sunlight, and he found himself rolling in the warm grass of a great meadow.",
+  ],
+  [
+    "“This is fine!” he said to himself. “This is better than whitewashing!”",
+    "The sunshine struck hot on his fur, soft breezes caressed his heated brow, and after the seclusion of the cellarage he had lived in so long the carol of happy birds fell on his dulled hearing almost like a shout.",
+    "Jumping off all his four legs at once, in the joy of living and the delight of spring without its cleaning, he pursued his way across the meadow till he reached the hedge on the further side.",
+  ],
+  [
+    "“Hold up!” said an elderly rabbit at the gap. “Sixpence for the privilege of passing by the private road!”",
+    "He was bowled over in an instant by the impatient and contemptuous Mole, who trotted along the side of the hedge chaffing the other rabbits as they peeped hurriedly from their holes to see what the row was about.",
+  ],
+];
+---
+
+<div
+  data-demo
+  data-paragraphs={JSON.stringify(paragraphs)}
+  class="demo relative grid h-[34rem] grid-rows-[minmax(0,1fr)] w-full max-w-[30rem] justify-self-center sm:h-[36rem]"
+>
+  <section
+    data-view="read"
+    aria-label="Reading"
+    data-page="sepia"
+    class="view relative flex flex-col overflow-hidden rounded-md bg-page text-page-ink shadow-[0_30px_80px_-20px_oklch(0_0_0/0.7)]"
+  >
+    <p class="pt-4 text-center text-xs text-page-muted">{title}</p>
+    <div
+      data-scroller
+      class="fade min-h-0 flex-1 overflow-y-auto overscroll-contain px-9 pt-6 pb-24 font-reading text-[1.1875rem] leading-[1.6] [text-wrap:pretty] sm:h-[28rem]"
+    >
+      <h3 class="mb-5 text-center text-sm tracking-[0.2em] text-page-muted">
+        I. THE RIVER BANK
+      </h3>
+      {
+        paragraphs.map((p, i) => (
+          <p
+            data-block
+            data-mark={i === 0 ? "" : undefined}
+            class:list={["cursor-pointer", i > 0 && "indent-[1.4em]"]}
+          >
+            {p.join(" ")}
+          </p>
+        ))
+      }
+    </div>
+    <div data-switch class="absolute inset-x-0 bottom-5 flex justify-center">
+      <ModeSwitch to="listen" label="Listen from here" onSwitch={noop} />
+    </div>
+  </section>
+
+  <section
+    data-view="listen"
+    aria-label="Listening"
+    inert
+    class="view tint flex flex-col gap-5 rounded-xl bg-tint p-6 text-tint-foreground shadow-[0_30px_80px_-20px_oklch(0_0_0/0.7)]"
+    style={{ "--tint-h": titleHue(title), "--tint-c": 1 }}
+  >
+    <div class="flex items-center gap-3.5">
+      <BookCover title={title} author={author} className="w-12" />
+      <div class="min-w-0">
+        <p class="font-semibold">{title}</p>
+        <p class="text-sm text-tint-muted-foreground">
+          {author} · read by Mark F. Smith
+        </p>
+      </div>
+    </div>
+    <p
+      data-now
+      aria-live="off"
+      class="fade min-h-0 flex-1 overflow-hidden pt-6 font-reading [--fade-end:2rem] text-[1.375rem] leading-[1.5] [text-wrap:pretty]"
+    >
+    </p>
+    <div>
+      <Progress value={0} aria-label="Chapter progress" />
+      <p
+        class="mt-1.5 flex justify-between text-xs text-tint-muted-foreground tabular-nums"
+      >
+        <span data-elapsed>0:00</span><span>I. The River Bank</span>
+      </p>
+    </div>
+    <div class="flex items-center justify-between">
+      <button
+        data-play
+        type="button"
+        aria-label="Pause"
+        class="grid size-14 place-items-center rounded-full bg-tint-button text-tint-button-foreground transition-transform duration-150 ease-out-quint active:scale-[0.97] focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none motion-reduce:transition-none"
+      >
+        <svg data-icon="pause" viewBox="0 0 24 24" class="size-6" aria-hidden="true"
+          ><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"
+          ></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"
+          ></rect></svg
+        >
+        <svg data-icon="play" viewBox="0 0 24 24" class="hidden size-6" aria-hidden="true"
+          ><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z" fill="currentColor"
+          ></path></svg
+        >
+      </button>
+      <div data-switch>
+        <ModeSwitch to="read" onSwitch={noop} />
+      </div>
+    </div>
+  </section>
+
+  <p data-status role="status" class="sr-only"></p>
+</div>
+
+<style>
+  /* Both views share one cell and crossfade; the hidden one is inert. */
+  .demo > .view {
+    grid-area: 1 / 1;
+    transition:
+      opacity 220ms var(--ease-out-quint),
+      visibility 220ms;
+  }
+  /* Text fades in and out at the edges instead of being cut. */
+  .fade {
+    mask-image: linear-gradient(transparent, #000 1.5rem, #000 calc(100% - var(--fade-end, 5rem)), transparent);
+  }
+  .demo > .view[inert] {
+    opacity: 0;
+    visibility: hidden;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .demo > .view {
+      transition-duration: 120ms;
+    }
+  }
+</style>
+
+<script>
+  // The app's lead: playback starts 1.5 s before the paragraph (docs/ux.md, "The switch moment").
+  const LEAD_S = 1.5;
+  // A narrator's pace, about 15 characters a second.
+  const CHARS_PER_S = 15;
+
+  const demo = document.querySelector<HTMLElement>("[data-demo]")!;
+  const paragraphs: string[][] = JSON.parse(demo.dataset.paragraphs!);
+  const read = demo.querySelector<HTMLElement>('[data-view="read"]')!;
+  const listen = demo.querySelector<HTMLElement>('[data-view="listen"]')!;
+  const scroller = read.querySelector<HTMLElement>("[data-scroller]")!;
+  const blocks = [...read.querySelectorAll<HTMLElement>("[data-block]")];
+  const now = listen.querySelector<HTMLElement>("[data-now]")!;
+  const fill = listen.querySelector<HTMLElement>('[data-slot="progress-indicator"]')!;
+  const elapsed = listen.querySelector<HTMLElement>("[data-elapsed]")!;
+  const play = listen.querySelector<HTMLButtonElement>("[data-play]")!;
+  const status = demo.querySelector<HTMLElement>("[data-status]")!;
+  const [toListen, toRead] = [read, listen].map(
+    (v) => v.querySelector<HTMLButtonElement>("[data-switch] button")!,
+  );
+
+  // Each sentence's start, in seconds, through the chapter.
+  const sentences = paragraphs.flatMap((p, para) => p.map((text) => ({ para, text })));
+  const starts: number[] = [];
+  let total = 0;
+  for (const s of sentences) {
+    starts.push(total);
+    total += s.text.length / CHARS_PER_S;
+  }
+  const sentenceAt = (t: number) => starts.findLastIndex((s) => s <= t);
+
+  let here = 0;
+  let t = 0;
+  let playing = false;
+  let shown = -1;
+
+  const time = (s: number) =>
+    `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+  function render() {
+    const i = sentenceAt(t);
+    fill.style.transform = `translateX(-${100 - (t / total) * 100}%)`;
+    elapsed.textContent = time(t);
+    if (i === shown) return;
+    shown = i;
+    const { para } = sentences[i];
+    const first = sentences.findIndex((s) => s.para === para);
+    now.replaceChildren(
+      ...paragraphs[para].map((text, j) => {
+        const span = document.createElement("span");
+        span.textContent = `${text} `;
+        // The sentence being read in full ink, the rest of the paragraph quieter.
+        if (first + j !== i) span.className = "text-tint-muted-foreground";
+        return span;
+      }),
+    );
+    // Keep the sentence being read in view, a line below the top.
+    const current = now.children[i - first] as HTMLElement;
+    now.scrollTop = Math.max(0, current.offsetTop - now.offsetTop - 24);
+  }
+
+  function setPlaying(on: boolean) {
+    playing = on;
+    play.setAttribute("aria-label", on ? "Pause" : "Play");
+    play.querySelector('[data-icon="pause"]')!.classList.toggle("hidden", !on);
+    play.querySelector('[data-icon="play"]')!.classList.toggle("hidden", on);
+  }
+
+  function show(view: "read" | "listen") {
+    read.inert = view !== "read";
+    listen.inert = view !== "listen";
+    (view === "read" ? toListen : toRead).focus({ preventScroll: true });
+  }
+
+  toListen.addEventListener("click", () => {
+    const first = sentences.findIndex((s) => s.para === here);
+    t = Math.max(0, starts[first] - LEAD_S);
+    shown = -1;
+    render();
+    setPlaying(true);
+    show("listen");
+    status.textContent = `Listening from paragraph ${here + 1}.`;
+  });
+
+  toRead.addEventListener("click", () => {
+    setPlaying(false);
+    here = sentences[sentenceAt(t)].para;
+    for (const b of blocks) {
+      b.removeAttribute("data-mark");
+      b.removeAttribute("data-land");
+      b.removeAttribute("data-picked");
+    }
+    const block = blocks[here];
+    show("read");
+    // The narrator's paragraph at the reading line, about 30% down, with the landing wash.
+    scroller.scrollTop = block.offsetTop - scroller.clientHeight * 0.3;
+    void block.offsetWidth; // restart the wash's animation
+    block.dataset.mark = "";
+    block.dataset.land = "anchored";
+    status.textContent = `Reading at paragraph ${here + 1}, where the narrator was.`;
+  });
+
+  // Tapping a paragraph picks it: Listen from here starts there.
+  blocks.forEach((b, i) =>
+    b.addEventListener("click", () => {
+      for (const o of blocks) o.removeAttribute("data-picked");
+      b.dataset.picked = "";
+      here = i;
+    }),
+  );
+
+  play.addEventListener("click", () => setPlaying(!playing));
+
+  setInterval(() => {
+    if (!playing || document.hidden) return;
+    t = Math.min(total, t + 0.25);
+    if (t === total) setPlaying(false);
+    render();
+  }, 250);
+</script>

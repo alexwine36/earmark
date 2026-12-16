@@ -1,0 +1,63 @@
+{
+  "title": "[0.2.0](https://github.com/alexwine36/earmark/releases/tag/v0.2.0) (2026-12-14)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Books without a cover get a generated one, coloured from the title, and square audiobook art is no longer cropped",
+          "details_markdown": null,
+          "change_type": "feat"
+        },
+        {
+          "summary": "The reader shows only the text, the book title and the page number; tap the middle of the page for the controls (contents, a page scrubber and Listen from here) and the edges to turn the page",
+          "details_markdown": null,
+          "change_type": "feat"
+        },
+        {
+          "summary": "The player takes the cover's colour and shows the cover, the sentence being read and a sleep timer",
+          "details_markdown": null,
+          "change_type": "feat"
+        },
+        {
+          "summary": "The library is a grid of covers with Continue in the cover's colour, and each book has its own page with Read and Listen, the sync map, chapters and a \"needs review\" panel",
+          "details_markdown": null,
+          "change_type": "feat"
+        },
+        {
+          "summary": "Reading along with the narrator shows a mini player in the cover's colour, a way back to the narrator's page, and Play from here on a tapped paragraph",
+          "details_markdown": null,
+          "change_type": "feat"
+        },
+        {
+          "summary": "Tapping a chapter on the book page opens the book there, and an audiobook alone opens in the player with its own chapters.",
+          "details_markdown": "Chapters are named one way everywhere, without the front matter. The library's Continue line says where you are in words, Author sorts by surname, and a missing format is a quiet line instead of a faded button",
+          "change_type": "feat"
+        },
+        {
+          "summary": "The reader's page follows the app theme (Day in light, Dusk in dark) until you pick one in Aa; tapping a disabled \"Listen from here\" says why; the player shows the whole sentence being read; the narrator's highlight stays after switching to Read; no more focus ring or grey band after a tap in the reader; no dead Search button; the web app has a favicon",
+          "details_markdown": null,
+          "change_type": "feat"
+        }
+      ]
+    },
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Play from here starts playing even while paused and says when it starts at the last synced point; the mini player's time left and the sleep timer stay with the narrator's chapter; the player has Aa for text size and Keep playing while I read.",
+          "details_markdown": null,
+          "change_type": "fix"
+        },
+        {
+          "summary": "A folder the scan can't read no longer stops every scan, and its books are kept as they were; an audiobook ripped into CD1/CD2 folders is one book; a broken file's cover is no longer redone on every scan.",
+          "details_markdown": null,
+          "change_type": "fix"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+---
+// Starlight's own, plus @repo/ui's dark tokens, which hang off the .dark class.
+---
+
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    const stored = localStorage.getItem("starlight-theme");
+    const theme =
+      stored ||
+      (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    root.dataset.theme = theme === "light" ? "light" : "dark";
+    const sync = () =>
+      root.classList.toggle("dark", root.dataset.theme === "dark");
+    sync();
+    new MutationObserver(sync).observe(root, { attributeFilter: ["data-theme"] });
+  })();
+</script>
