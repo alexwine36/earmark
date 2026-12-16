@@ -963,9 +963,9 @@ export const TapListensFromReadingLine: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await laidOut(canvasElement);
-    const second = block(canvasElement, 3);
+    const third = block(canvasElement, 3);
     // The tap only shows the controls; it doesn't pick the paragraph.
-    await userEvent.click(second);
+    await userEvent.click(third);
     await userEvent.click(
       canvas.getByRole("button", { name: "Listen from here" }),
     );

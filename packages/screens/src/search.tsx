@@ -35,8 +35,6 @@ function searchWords(state: "searching" | "failed" | number | undefined) {
   return state === 1 ? "1 match" : `${state} matches`;
 }
 
-type Found = { hits?: SearchHit[]; failed?: true };
-
 /** The reader's search: type, see where it's found, tap one to go there. */
 export function SearchSheet({
   open,
@@ -56,17 +54,17 @@ export function SearchSheet({
   onPick: (i: number) => void;
 }) {
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<Found>();
+  const [found, setFound] = useState<SearchHit[] | "searching" | "failed">();
   const query = q.trim();
   useEffect(() => {
     if (query.length < 2) return setFound(undefined);
-    setFound({});
+    setFound("searching");
     let live = true;
     const t = setTimeout(
       () =>
         search(query).then(
-          (hits) => live && setFound({ hits }),
-          () => live && setFound({ failed: true }),
+          (hits) => live && setFound(hits),
+          () => live && setFound("failed"),
         ),
       DEBOUNCE_MS,
     );
@@ -76,18 +74,10 @@ export function SearchSheet({
     };
   }, [query, search]);
   const placed = useMemo(
-    () => placeHits(blocks, list, found?.hits ?? []),
+    () => placeHits(blocks, list, Array.isArray(found) ? found : []),
     [blocks, list, found],
   );
-  const words = searchWords(
-    found === undefined
-      ? undefined
-      : found.failed
-        ? "failed"
-        : found.hits
-          ? placed.length
-          : "searching",
-  );
+  const words = searchWords(Array.isArray(found) ? placed.length : found);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 sm:max-w-md">

@@ -87,7 +87,7 @@ export interface DataClient {
   getMap(id: string): Promise<BlockMap | null>;
   /** `null` before the book is first opened. */
   getPosition(id: string): Promise<Position | null>;
-  /** Where `q` is in the book's text: up to 100 hits, exact ones (case and accents aside) in
+  /** Where `q` is in the book's text: a capped number of hits, exact ones (case and accents aside) in
    * reading order, else close ones for a typo. */
   search(id: string, q: string): Promise<SearchHit[]>;
   savePosition(id: string, position: Position): Promise<void>;
