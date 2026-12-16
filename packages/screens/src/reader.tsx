@@ -328,6 +328,16 @@ export function Reader(p: ReaderProps) {
     [page, pages, toChapter, toPageHere],
   );
 
+  /**
+   * Tabbing to a contents entry on another page scrolls the clipped pages part-way to it:
+   * turn to its whole page instead.
+   */
+  const onFocus = (e: React.FocusEvent) => {
+    const hit = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+    const k = hit ? pageOf(Number(hit.dataset.i)) : undefined;
+    if (k !== undefined) toPageHere(k);
+  };
+
   /** Goes to block `i` by hand: Contents. */
   const go = (i: number) => {
     onManual();
@@ -502,6 +512,7 @@ export function Reader(p: ReaderProps) {
         >
           <article
             aria-label="Book text"
+            onFocus={paged ? onFocus : undefined}
             className="hyphens-auto text-justify font-reading leading-[1.6] text-pretty [&_h2+p]:indent-0 [&>p:first-child]:indent-0"
             style={
               paged
@@ -582,7 +593,8 @@ export function Reader(p: ReaderProps) {
         ) : (
           <>
             {pageNotice && (
-              <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
+              // Above the contents entries, which sit above the page's tap zones.
+              <div className="absolute inset-x-3 bottom-full z-20 mx-auto flex max-w-xl flex-col items-center gap-2">
                 {notice}
               </div>
             )}

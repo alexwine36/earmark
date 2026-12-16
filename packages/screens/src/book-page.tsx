@@ -270,45 +270,51 @@ export function BookPage({
 
         {rows.length > 0 && (
           // Folded under the synopsis; open once started, to show where the book is up to.
-          <details open={here >= 0} className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
-              <h2 className="font-semibold">Chapters</h2>
-              <span className="text-muted-foreground">{rows.length}</span>
-              <ChevronDown
-                aria-hidden
-                className="ml-auto size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
-              />
-            </summary>
-            <ol>
-              {rows.map((c, k) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
-                  key={k}
-                  className={cn(
-                    "border-b",
-                    c.nested && "pl-5 text-muted-foreground",
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={c.open}
-                    aria-current={k === here || undefined}
-                    className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors duration-150 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold aria-[current]:text-primary"
-                  >
-                    <span className="flex-1">{c.title}</span>
-                    {c.state && (
-                      <span
-                        className={cn(
-                          "size-2 rounded-full",
-                          STATE_FILL[c.state],
-                        )}
-                      />
+          // The heading sits outside the toggle, whose contents a screen reader flattens.
+          <section aria-labelledby="chapters">
+            <h2 id="chapters" className="sr-only">
+              Chapters
+            </h2>
+            <details open={!!position} className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                <span className="font-semibold">Chapters</span>
+                <span className="text-muted-foreground">{rows.length}</span>
+                <ChevronDown
+                  aria-hidden
+                  className="ml-auto size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+                />
+              </summary>
+              <ol>
+                {rows.map((c, k) => (
+                  <li
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
+                    key={k}
+                    className={cn(
+                      "border-b",
+                      c.nested && "pl-5 text-muted-foreground",
                     )}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </details>
+                  >
+                    <button
+                      type="button"
+                      onClick={c.open}
+                      aria-current={k === here || undefined}
+                      className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors duration-150 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold aria-[current]:text-primary"
+                    >
+                      <span className="flex-1">{c.title}</span>
+                      {c.state && (
+                        <span
+                          className={cn(
+                            "size-2 rounded-full",
+                            STATE_FILL[c.state],
+                          )}
+                        />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </section>
         )}
       </div>
     </main>
@@ -320,11 +326,20 @@ function Synopsis({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
-  // shortcut: measured once (keyed by the text), not on resize; observe it if a rotation
-  // leaves More wrong.
+  const opened = useRef(open);
+  opened.current = open;
+  // Measured while clamped (open, nothing overflows), again on a resize (rotation) and once
+  // the reading font has loaded: it swaps in after the first layout.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
+    if (!el) return;
+    const measure = () =>
+      opened.current || setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    document.fonts?.ready.then(measure);
+    return () => ro.disconnect();
   }, []);
   return (
     <section aria-label="About this book">
