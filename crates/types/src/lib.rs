@@ -515,6 +515,11 @@ pub struct Position {
     /// it, whose saves keep the stored one.
     #[serde(default)]
     pub rate: Option<f64>,
+    /// Unix ms when playback paused here, set by the client; `None` while playing. Resuming
+    /// rewinds by how long ago that was, even after a reload or on another device.
+    #[serde(default)]
+    #[specta(type = Option<f64>)]
+    pub paused_at: Option<i64>,
 }
 
 /// A book's chunk jobs by state.
