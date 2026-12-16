@@ -638,12 +638,59 @@ const added = fn(async (_: string, b: object) => {
     ...b,
   };
 });
-/** In the player, the bookmark keeps the playhead with its block; a double tap marks it once. */
+const removed = fn(async () => {
+  await new Promise((r) => setTimeout(r, 100));
+});
+/**
+ * In the player, the bookmark keeps the playhead with its block. A double tap is two taps,
+ * each on what the one before left: marked once, then unmarked.
+ */
 export const BookmarkWhileListening: Story = {
   args: {
     mode: "listen",
     client: {
       ...client(book({ index: 2, ms: start(2) + 500, mode: "listen" })),
+      addBookmark: added,
+      removeBookmark: removed,
+    },
+  },
+  beforeEach: () => {
+    added.mockClear();
+    removed.mockClear();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mark = await canvas.findByRole("button", { name: "Bookmark" });
+    await expect(mark).toHaveAttribute("aria-pressed", "false");
+    await expectPlayhead(start(2) + 500);
+    await userEvent.dblClick(mark);
+    await waitFor(() => expect(removed).toHaveBeenCalledOnce());
+    await expect(added).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "false"));
+    const [, sent] = added.mock.calls[0] ?? [];
+    await expect(sent).toEqual({
+      blockId: id(2),
+      ms: expect.closeTo(start(2) + 500, -3),
+    });
+  },
+};
+
+/**
+ * Listening before there's a map: the place is the playhead, not the block the reader was
+ * at. A bookmark at 1:00 isn't here at 6:40, and a tap marks 6:40 without a block.
+ */
+export const BookmarkListeningWithoutMap: Story = {
+  args: {
+    mode: "listen",
+    client: {
+      ...client({
+        ...bookmarked(
+          book({ index: 2, ms: 400_000, mode: "listen" }),
+          2,
+          60_000,
+        ),
+        map: null,
+      }),
       addBookmark: added,
     },
   },
@@ -653,16 +700,13 @@ export const BookmarkWhileListening: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const mark = await canvas.findByRole("button", { name: "Bookmark" });
+    await expectPlayhead(400_000);
     await expect(mark).toHaveAttribute("aria-pressed", "false");
-    await expectPlayhead(start(2) + 500);
-    // A double tap marks it once.
-    await userEvent.dblClick(mark);
+    await userEvent.click(mark);
     await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "true"));
-    await expect(added).toHaveBeenCalledOnce();
-    const [, sent] = added.mock.calls[0] ?? [];
-    await expect(sent).toEqual({
-      blockId: id(2),
-      ms: expect.closeTo(start(2) + 500, -3),
+    await expect(added.mock.calls[0]?.[1]).toEqual({
+      blockId: "",
+      ms: expect.closeTo(400_000, -3),
     });
   },
 };

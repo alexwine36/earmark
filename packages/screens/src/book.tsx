@@ -1,4 +1,4 @@
-import type { Mode, State } from "@repo/bindings";
+import type { Bookmark, Mode, State } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
 import { LandingBar } from "@repo/ui/components/landing-bar";
 import { ModeSwitch } from "@repo/ui/components/mode-switch";
@@ -30,7 +30,12 @@ import {
   tocAt,
   unavailable,
 } from "./book-state";
-import { BookmarkButton, bookmarkAt, TICK_MS, useBookmarks } from "./bookmarks";
+import {
+  BookmarkButton,
+  bookmarkAt,
+  bookmarkNear,
+  useBookmarks,
+} from "./bookmarks";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import {
   cover,
@@ -256,7 +261,7 @@ function Book({
   const chapters = book.audioChapters;
   const audioAt = usePlayerState(player, (p) => audioChapterAt(chapters, p.ms));
   const tick = usePlayerState(player, (p) =>
-    hasText ? 0 : Math.floor(p.ms / TICK_MS),
+    hasText ? 0 : Math.floor(p.ms / 10_000),
   );
   // A pause is saved at once, so a reload or another device rewinds by it.
   const pausedAt = useResumeRewind(player, map, position);
@@ -288,16 +293,26 @@ function Book({
 
   const start = map ? listenStart(map, index) : null;
 
-  // The place to bookmark: the block, with the playhead while listening.
+  // The place to bookmark: the block, with the playhead while listening. Listening without a
+  // map (or without text), the block isn't where the audio is: the playhead alone decides.
+  const byTime = mode === "listen" && !map;
+  const find = (l: Bookmark[], ms: number) =>
+    byTime ? bookmarkNear(l, ms) : bookmarkAt(l, blocks, map, at);
   const here = () => ({
-    blockId: blocks[at]?.id ?? "",
+    blockId: byTime ? "" : (blocks[at]?.id ?? ""),
     ms: mode === "listen" ? Math.round(player.ms) : null,
   });
-  const marked = bookmarkAt(bookmarks.list, blocks, map, at, tick);
+  // By time, re-renders when the bookmark here changes, not on every playback tick.
+  const near = usePlayerState(player, (p) =>
+    byTime ? (bookmarkNear(bookmarks.list, p.ms)?.id ?? null) : null,
+  );
   const bookmark = (
     <BookmarkButton
-      on={!!marked}
-      onToggle={() => bookmarks.toggle(here(), marked)}
+      on={byTime ? near != null : !!bookmarkAt(bookmarks.list, blocks, map, at)}
+      onToggle={() => {
+        const ms = player.ms;
+        bookmarks.toggle(here(), (l) => find(l, ms));
+      }}
     />
   );
 
@@ -400,7 +415,7 @@ function Book({
   // How far the narrator is through the book, 0–100: the player's and the mini player's bar.
   const listened = hasText
     ? (100 * (starts[nowIndex] ?? 0)) / (starts.at(-1) || 1)
-    : (100 * tick * TICK_MS) / (totalMs || 1);
+    : (100 * tick * 10_000) / (totalMs || 1);
   const coverArt = {
     title: book.title,
     author: book.author,

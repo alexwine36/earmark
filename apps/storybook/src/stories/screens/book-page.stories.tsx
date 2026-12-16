@@ -9,7 +9,7 @@ import {
 } from "@repo/screens/mock-client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 /** The fixture book, as `b`; `opened`: read up to block 2. Unopened, it's not synced either. */
 const as = (b: Partial<BookDetail>, opened = true): MockBook => ({
@@ -269,6 +269,44 @@ export const Bookmarks: Story = {
       }),
     );
     await expect(await within(list).findAllByRole("listitem")).toHaveLength(1);
+  },
+};
+
+/**
+ * Removing while a note is open saves the note, then removes, quick taps each count; with the
+ * last one gone, so is the section. A note the server refuses stays open, as typed.
+ */
+export const BookmarksRemoveAll: Story = {
+  args: { client: mockClient(undefined, withBookmarks(as({}))) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const list = await canvas.findByRole("region", { name: /Bookmarks/ });
+    const rows = within(list).getAllByRole("listitem") as HTMLElement[];
+    const [first, second] = rows as [HTMLElement, HTMLElement];
+    await userEvent.click(
+      within(first).getByRole("button", { name: "Add a note" }),
+    );
+    const long = "x".repeat(501);
+    const note = canvas.getByRole("textbox", { name: "Note" });
+    await userEvent.click(note);
+    await userEvent.paste(long);
+    await userEvent.keyboard("{Enter}");
+    await expect(await within(list).findByRole("alert")).toHaveTextContent(
+      "Keep the note under 500 characters.",
+    );
+    await expect(canvas.getByRole("textbox", { name: "Note" })).toHaveValue(
+      long,
+    );
+    // The blur saves (and is refused again), then both removes run.
+    await userEvent.click(
+      within(first).getByRole("button", { name: "Remove the bookmark" }),
+    );
+    await userEvent.click(
+      within(second).getByRole("button", { name: "Remove the bookmark" }),
+    );
+    await waitFor(() =>
+      expect(canvas.queryByRole("region", { name: /Bookmarks/ })).toBeNull(),
+    );
   },
 };
 

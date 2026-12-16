@@ -135,7 +135,8 @@ export async function loadBook(
   const [book, position, bookmarks] = await Promise.all([
     client.getBook(id),
     client.getPosition(id),
-    client.bookmarks(id),
+    // Bookmarks are extra: without them the book still opens.
+    client.bookmarks(id).catch(() => []),
   ]);
   const text = formats(book).ebook;
   const [blocks, map] = await Promise.all([

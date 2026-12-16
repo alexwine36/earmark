@@ -2419,6 +2419,34 @@ mod tests {
     }
 
     #[test]
+    fn a_bookmark_belongs_to_its_book_and_goes_with_it() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("a", &["/a.epub"], &[]),
+                test_book("b", &["/b.epub"], &[]),
+            ],
+        )
+        .unwrap();
+        let (a, b) = (id_of(&conn, "/a.epub"), id_of(&conn, "/b.epub"));
+        let m: i64 = mark(&conn, FIRST_ADMIN, a, "b1", None).id.parse().unwrap();
+        // Under another book's URL, it isn't there.
+        assert_eq!(
+            set_bookmark_note(&conn, FIRST_ADMIN, b, m, Some("x")).unwrap(),
+            None
+        );
+        assert!(!delete_bookmark(&conn, FIRST_ADMIN, b, m).unwrap());
+        assert_eq!(marks(&conn, FIRST_ADMIN, a), [("b1".into(), None)]);
+        // A rescan without the book takes its bookmarks with it.
+        replace_library(&mut conn, &[test_book("b", &["/b.epub"], &[])]).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM bookmarks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
     fn library_books_carry_the_last_mode_when_they_were_opened_and_text_progress() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_library(

@@ -91,7 +91,9 @@ export const httpClient: DataClient = {
   setBookmarkNote: async (id, bookmark, note) =>
     (await send("PUT", bookmarkUrl(id, bookmark), { note })).json(),
   removeBookmark: async (id, bookmark) => {
-    await send("DELETE", bookmarkUrl(id, bookmark), null);
+    const res = await fetch(bookmarkUrl(id, bookmark), { method: "DELETE" });
+    // Already removed (on another device) is removed.
+    if (res.status !== 404) await check(res);
   },
   review: async (id, action, review) =>
     (await send("POST", `${book(id)}/${action}`, review)).json(),

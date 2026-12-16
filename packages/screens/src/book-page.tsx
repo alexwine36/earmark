@@ -269,20 +269,18 @@ export function BookPage({
           </section>
         )}
 
-        {data.bookmarks.length > 0 && (
-          <Bookmarks
-            data={data}
-            client={client}
-            // The mode the book was last in, where it has that format.
-            mode={
-              !f.ebook || (f.audiobook && position?.mode === "listen")
-                ? "listen"
-                : "read"
-            }
-            totalMs={totalMs}
-            onOpen={onOpen}
-          />
-        )}
+        <Bookmarks
+          data={data}
+          client={client}
+          // The mode the book was last in, where it has that format.
+          mode={
+            !f.ebook || (f.audiobook && position?.mode === "listen")
+              ? "listen"
+              : "read"
+          }
+          totalMs={totalMs}
+          onOpen={onOpen}
+        />
 
         {rows.length > 0 && (
           // Folded under the synopsis; open once started, to show where the book is up to.
@@ -359,7 +357,7 @@ function Bookmarks({
       map={map}
       audioChapters={book.audioChapters}
       totalMs={totalMs}
-      onOpen={(b) => onOpen(mode, bookmarkOpen(b, mode, blocks, map))}
+      onOpen={(b) => onOpen(...bookmarkOpen(b, mode, blocks, map))}
     />
   );
 }
