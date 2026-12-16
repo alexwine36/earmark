@@ -112,6 +112,11 @@ export type BookDetail = {
 	 *  blank line. `null` when its files don't say.
 	 */
 	description?: string | null,
+	/**
+	 *  The speed this reader last listened at: their position's, or after "Mark as not
+	 *  started", the one it had. `null` before they ever listened.
+	 */
+	rate?: number | null,
 } & LibraryBook;
 
 /**  A marked place in a book, one reader's own: `GET /api/books/:id/bookmarks`. */
@@ -234,6 +239,13 @@ export type LibraryBook = {
 	place?: Place | null,
 	/**  When the scan first found the book (Unix ms), for the library's Added sort. */
 	addedAt: number | null,
+	/**
+	 *  When this reader finished the book (Unix ms): at its end, or marked by hand; `null`
+	 *  while it isn't.
+	 */
+	finishedAt?: number | null,
+	/**  How many times this reader has finished the book. */
+	timesFinished: number,
 };
 
 /**  A book's library status, computed by the server from its files and its processing. */

@@ -195,7 +195,13 @@ fn router(state: Shared) -> Router {
         .route("/api/books/{id}/cover/{size}", get(covers::cover))
         .route(
             "/api/books/{id}/position",
-            get(reader::position).put(reader::save_position),
+            get(reader::position)
+                .put(reader::save_position)
+                .delete(reader::forget_position),
+        )
+        .route(
+            "/api/books/{id}/finished",
+            put(reader::finish).delete(reader::unfinish),
         )
         .route(
             "/api/books/{id}/bookmarks",
@@ -953,6 +959,39 @@ mod tests {
             .unwrap();
         // Through the end of block 1: the text was parsed when the client loaded it.
         assert_eq!(text_pct, Some(200 / blocks.len()));
+
+        // Finished, then "not started": unopened again.
+        let library = || async {
+            let (_, _, body, _) = call(get("/api/library")).await;
+            serde_json::from_slice::<Vec<LibraryBook>>(&body).unwrap()[0].clone()
+        };
+        let done = call(
+            Request::put("/api/books/1/finished")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .0;
+        assert_eq!(done, StatusCode::NO_CONTENT);
+        assert!(library().await.finished_at.is_some());
+        let gone = call(
+            Request::delete("/api/books/1/position")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .0;
+        assert_eq!(gone, StatusCode::NO_CONTENT);
+        let book = library().await;
+        assert_eq!((book.finished_at, book.opened_at), (None, None));
+        let missing = call(
+            Request::put("/api/books/9/finished")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .0;
+        assert_eq!(missing, StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(dir).ok();
     }
 

@@ -331,6 +331,29 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE decisions ADD COLUMN kind TEXT;
      UPDATE decisions SET action = id, kind = '\"' || CASE json_extract(decision, '$.kind')
        WHEN 'keep' THEN 'choose' ELSE json_extract(decision, '$.kind') END || '\"';",
+    // v21: each reader's marks on each book, appended, never changed: `finished` (at its end
+    // or by hand), `unfinished` ("Mark as not finished", or reading on from a place short of
+    // the end: it cancels the `finished` before it), `reading` (reading a finished book
+    // again from its start) and `restarted` ("Mark as not started", with the position it
+    // replaced as JSON in `place`). The latest decides whether the book is finished; the
+    // `finished` ones not cancelled count the times it was read. `at` is unix ms.
+    // Like positions, they move with the book when it is paired. Positions already at the
+    // end (as `progress` reckons it) count as finished then.
+    "CREATE TABLE reading_events (
+       id INTEGER PRIMARY KEY,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+       kind TEXT NOT NULL CHECK (kind IN ('finished', 'unfinished', 'reading', 'restarted')),
+       at INTEGER NOT NULL,
+       place TEXT
+     );
+     CREATE INDEX reading_events_by_book ON reading_events (user_id, book_id, id);
+     INSERT INTO reading_events (user_id, book_id, kind, at)
+     SELECT p.user_id, p.book_id, 'finished', p.updated_at
+     FROM positions p JOIN books b ON b.id = p.book_id
+     WHERE CASE WHEN (SELECT sum(json_extract(value, '$.ms')) FROM json_each(b.audio)) > 0
+       THEN p.ms >= (SELECT sum(json_extract(value, '$.ms')) FROM json_each(b.audio))
+       ELSE coalesce(p.text_pct, 0) >= 100 END;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -475,6 +498,9 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
             )?
             .execute([id, into])?;
             tx.prepare_cached("UPDATE bookmarks SET book_id = ?2 WHERE book_id = ?1")?
+                .execute([id, into])?;
+            // Both books' marks; the latest decides.
+            tx.prepare_cached("UPDATE reading_events SET book_id = ?2 WHERE book_id = ?1")?
                 .execute([id, into])?;
             // Added when the first of the two was.
             tx.prepare_cached(
@@ -628,14 +654,36 @@ pub fn requeue(conn: &mut Connection, id: BookId) -> rusqlite::Result<Requeue> {
     Ok(Requeue::Queued)
 }
 
-const BOOKS: &str = "
+/// SQL: column `$col` of the reader's (`?1`) latest event in book `$book`.
+macro_rules! latest_event {
+    ($col:literal, $book:literal) => {
+        concat!(
+            "(SELECT ",
+            $col,
+            " FROM reading_events WHERE user_id = ?1 AND book_id = ",
+            $book,
+            " ORDER BY id DESC LIMIT 1)"
+        )
+    };
+}
+
+const BOOKS: &str = concat!(
+    "
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
   process, coalesce(kept_sync, sync), error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
-  author_sort, added_at
-FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
+  author_sort, added_at, ",
+    latest_event!("CASE kind WHEN 'finished' THEN at END", "books.id"),
+    ",
+  (SELECT count(*) FROM reading_events e
+   WHERE e.user_id = ?1 AND e.book_id = books.id AND e.kind = 'finished'
+     AND (SELECT kind FROM reading_events n
+          WHERE n.user_id = ?1 AND n.book_id = books.id AND n.id > e.id
+          ORDER BY n.id LIMIT 1) IS NOT 'unfinished')
+FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1"
+);
 
 /// Nullable stored JSON.
 fn json_opt<T: DeserializeOwned>(r: &Row, idx: usize) -> rusqlite::Result<Option<T>> {
@@ -739,6 +787,8 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         opened_at: r.get(14)?,
         place: json_opt(r, 16)?,
         added_at: r.get(19)?,
+        finished_at: r.get(20)?,
+        times_finished: r.get(21)?,
     })
 }
 
@@ -770,6 +820,16 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
     let description = conn.query_row("SELECT description FROM books WHERE id = ?1", [id], |r| {
         r.get(0)
     })?;
+    // The position's speed; after "Mark as not started", the one it had.
+    let rate = conn.query_row(
+        "SELECT coalesce(
+           (SELECT rate FROM positions WHERE user_id = ?1 AND book_id = ?2),
+           (SELECT json_extract(place, '$.rate') FROM reading_events
+            WHERE user_id = ?1 AND book_id = ?2 AND kind = 'restarted'
+            ORDER BY id DESC LIMIT 1))",
+        params![user, id],
+        |r| r.get(0),
+    )?;
     let (round, jobs) = conn.query_row(
         "SELECT max(round),
            count(*) FILTER (WHERE state = 'queued'),
@@ -801,6 +861,7 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
         audio_ms,
         audio_chapters: audio_chapters.unwrap_or_default(),
         description,
+        rate,
     }))
 }
 
@@ -1097,6 +1158,63 @@ pub fn save_position(
             ],
         )?;
     }
+    Ok(exists)
+}
+
+/// Adds the user's `kind` event to the book now, with the position it replaces for
+/// `restarted`; with `when_finished`, only if whether the book is finished is that. False if
+/// there's no such book.
+fn add_event(
+    conn: &Connection,
+    user: i64,
+    id: BookId,
+    kind: &str,
+    when_finished: Option<bool>,
+) -> rusqlite::Result<bool> {
+    let exists = book_exists(conn, id)?;
+    if exists {
+        conn.execute(
+            concat!(
+                "INSERT INTO reading_events (user_id, book_id, kind, at, place)
+                 SELECT ?1, ?2, ?3, CAST(unixepoch('subsec') * 1000 AS INTEGER),
+                   (SELECT json_object('blockId', block_id, 'ms', ms, 'mode', mode,
+                      'updatedAt', updated_at, 'place', json(place), 'rate', rate,
+                      'pausedAt', paused_at, 'textPct', text_pct)
+                    FROM positions WHERE user_id = ?1 AND book_id = ?2 AND ?3 = 'restarted')
+                 WHERE ?4 IS NULL OR ?4 = (",
+                latest_event!("kind", "?2"),
+                " IS 'finished')"
+            ),
+            params![user, id, kind, when_finished],
+        )?;
+    }
+    Ok(exists)
+}
+
+/// Marks the book finished for the user, unless it is already; false if there's no such
+/// book.
+pub fn finish(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<bool> {
+    add_event(conn, user, id, "finished", Some(false))
+}
+
+/// "Mark as not finished" (`again` false: the finish is cancelled, it doesn't count), or
+/// reading the finished book again from its start (`again`). Its position stays. False if
+/// there's no such book.
+pub fn unfinish(conn: &Connection, user: i64, id: BookId, again: bool) -> rusqlite::Result<bool> {
+    let kind = if again { "reading" } else { "unfinished" };
+    add_event(conn, user, id, kind, Some(true))
+}
+
+/// "Mark as not started": the user's position goes into the event, and the book is unopened
+/// again; its speed stays (`BookDetail::rate`). False if there's no such book.
+pub fn not_started(conn: &mut Connection, user: i64, id: BookId) -> rusqlite::Result<bool> {
+    let tx = conn.transaction()?;
+    let exists = add_event(&tx, user, id, "restarted", None)?;
+    tx.execute(
+        "DELETE FROM positions WHERE user_id = ?1 AND book_id = ?2",
+        params![user, id],
+    )?;
+    tx.commit()?;
     Ok(exists)
 }
 
@@ -2557,6 +2675,94 @@ mod tests {
     }
 
     #[test]
+    fn finished_is_each_readers_own_and_a_log_the_marks_add_to() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("e", &["/p.epub"], &[]),
+                test_book("a", &[], &["/p.m4b"]),
+            ],
+        )
+        .unwrap();
+        let (e, a) = (id_of(&conn, "/p.epub"), id_of(&conn, "/p.m4b"));
+        let other = test_user(&conn, "other");
+        let state = |conn: &Connection, user: i64, id: BookId| {
+            let b = library(conn, user)
+                .unwrap()
+                .into_iter()
+                .find(|b| b.id == id.to_string())
+                .unwrap();
+            (b.finished_at.is_some(), b.times_finished)
+        };
+        let p = Position {
+            block_id: "b9".into(),
+            ms: 5,
+            mode: Mode::Listen,
+            updated_at: 1,
+            place: None,
+            rate: Some(1.5),
+            paused_at: None,
+        };
+        save_position(&conn, FIRST_ADMIN, e, &p, None).unwrap();
+
+        // Finished once, however often it's marked; another reader's book isn't.
+        assert!(finish(&conn, FIRST_ADMIN, e).unwrap());
+        finish(&conn, FIRST_ADMIN, e).unwrap();
+        assert_eq!(state(&conn, FIRST_ADMIN, e), (true, 1));
+        assert_eq!(state(&conn, other, e), (false, 0));
+        assert!(!finish(&conn, FIRST_ADMIN, BookId(99)).unwrap());
+        // Not finished: a mistake, so it isn't counted, and the place is where it was.
+        assert!(unfinish(&conn, FIRST_ADMIN, e, false).unwrap());
+        unfinish(&conn, FIRST_ADMIN, e, false).unwrap();
+        assert_eq!(state(&conn, FIRST_ADMIN, e), (false, 0));
+        assert_eq!(
+            position(&conn, FIRST_ADMIN, e).unwrap(),
+            Some(Some(p.clone()))
+        );
+        // Finished, then read again from the start: that finish counts, and so does the next.
+        finish(&conn, FIRST_ADMIN, e).unwrap();
+        assert!(unfinish(&conn, FIRST_ADMIN, e, true).unwrap());
+        assert_eq!(state(&conn, FIRST_ADMIN, e), (false, 1));
+        finish(&conn, FIRST_ADMIN, e).unwrap();
+        assert_eq!(state(&conn, FIRST_ADMIN, e), (true, 2));
+
+        // Not started: unopened and not finished, the old place kept in the log, the speed
+        // still the book's.
+        assert!(not_started(&mut conn, FIRST_ADMIN, e).unwrap());
+        assert_eq!(state(&conn, FIRST_ADMIN, e), (false, 2));
+        assert_eq!(position(&conn, FIRST_ADMIN, e).unwrap(), Some(None));
+        let kept: String = conn
+            .query_row(
+                "SELECT json_extract(place, '$.blockId') FROM reading_events
+                 WHERE kind = 'restarted'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, "b9");
+        let detail = book(&conn, FIRST_ADMIN, e).unwrap().unwrap();
+        assert_eq!((detail.book.opened_at, detail.rate), (None, Some(1.5)));
+        assert!(!not_started(&mut conn, FIRST_ADMIN, BookId(99)).unwrap());
+
+        // Paired, the book keeps the ebook's id and both books' marks: the latest decides.
+        finish(&conn, other, e).unwrap();
+        finish(&conn, other, a).unwrap();
+        finish(&conn, FIRST_ADMIN, a).unwrap();
+        replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
+        let id = id_of(&conn, "/p.m4b");
+        assert_eq!(id, e);
+        assert_eq!(state(&conn, FIRST_ADMIN, id), (true, 3));
+        assert_eq!(state(&conn, other, id), (true, 2));
+        // Gone with the reader.
+        assert!(delete_user(&conn, other).unwrap());
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM reading_events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 7);
+    }
+
+    #[test]
     fn a_bookmark_belongs_to_its_book_and_goes_with_it() {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_library(
@@ -3152,6 +3358,49 @@ mod tests {
             marks(&conn, FIRST_ADMIN, BookId(1)),
             [("b".into(), Some(5))]
         );
+        drop(conn);
+        remove_db(&path);
+    }
+
+    /// v21: positions at the end, by the audio or the text, count as finished once.
+    #[test]
+    fn v20_to_v21_marks_positions_at_the_end_finished() {
+        let path = temp_db("v20");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..18] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(
+                r#"INSERT INTO books (id, title, author, files_sig, audio) VALUES
+                     (1, 'A', 'A', '', '[{"path":"a","ms":50}]'),
+                     (2, 'B', 'A', '', NULL),
+                     (3, 'C', 'A', '', '[{"path":"a","ms":5}]');
+                   INSERT INTO positions
+                     (user_id, book_id, block_id, ms, mode, updated_at, text_pct)
+                   VALUES (1, 1, 'b', 5, 'listen', 7, NULL), (1, 2, 'z', 0, 'read', 8, 100),
+                          (1, 3, '', 5, 'listen', 9, NULL);
+                   PRAGMA user_version = 20;"#,
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        // B was read to the end of its text, C listened to the end; A is a tenth in.
+        let finished = |conn: &Connection| -> Vec<(String, u32)> {
+            library(conn, FIRST_ADMIN)
+                .unwrap()
+                .into_iter()
+                .filter(|b| b.finished_at.is_some())
+                .map(|b| (b.id, b.times_finished))
+                .collect()
+        };
+        assert_eq!(finished(&conn), [("2".into(), 1), ("3".into(), 1)]);
+        finish(&conn, FIRST_ADMIN, BookId(1)).unwrap();
+        drop(conn);
+        // Reopened, the marks are kept.
+        let conn = open(&path).unwrap();
+        assert_eq!(finished(&conn).len(), 3);
         drop(conn);
         remove_db(&path);
     }

@@ -478,7 +478,47 @@ pub async fn save_position(
         return Err((StatusCode::BAD_REQUEST, "rate is from 0.5 to 4".to_owned()));
     }
     let pct = text_pct(&s, id, &p.block_id);
-    if db::save_position(&s.db(), user.id, id, &p, pct).map_err(internal)? {
+    done(db::save_position(&s.db(), user.id, id, &p, pct))
+}
+
+/// `PUT /api/books/{id}/finished`: the caller finished the book (its end, or by hand).
+pub async fn finish(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath(id): UrlPath<db::BookId>,
+) -> Result<StatusCode, ApiError> {
+    done(db::finish(&s.db(), user.id, id))
+}
+
+#[derive(Deserialize)]
+pub struct Again {
+    #[serde(default)]
+    again: bool,
+}
+
+/// `DELETE /api/books/{id}/finished`: "Mark as not finished"; with `?again=true`, the
+/// caller is reading the finished book again from its start.
+pub async fn unfinish(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath(id): UrlPath<db::BookId>,
+    Query(Again { again }): Query<Again>,
+) -> Result<StatusCode, ApiError> {
+    done(db::unfinish(&s.db(), user.id, id, again))
+}
+
+/// `DELETE /api/books/{id}/position`: "Mark as not started", for the caller.
+pub async fn forget_position(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath(id): UrlPath<db::BookId>,
+) -> Result<StatusCode, ApiError> {
+    done(db::not_started(&mut s.db(), user.id, id))
+}
+
+/// 204 when the book exists, else 404.
+fn done(exists: rusqlite::Result<bool>) -> Result<StatusCode, ApiError> {
+    if exists.map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())

@@ -1,6 +1,12 @@
 import type { Mode, State } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@repo/ui/components/sheet";
 import { cn } from "@repo/ui/lib/utils";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import {
@@ -132,6 +138,16 @@ export function BookPage({
     }
   };
 
+  /** A mark on the book (finished or not, not started); done once the page shows it. */
+  const mark = async (change: () => Promise<void>) => {
+    try {
+      await change();
+      await load();
+    } catch (e) {
+      if (shown.current === bookId) setError(`Couldn't save that (${e}).`);
+    }
+  };
+
   const tint = useTint(data?.book.tint);
   const back = (
     <Button
@@ -165,6 +181,12 @@ export function BookPage({
   const sync = syncOf(list, totalMs);
   const at = startIndex(blocks, position?.blockId);
   const audio = book.audioChapters;
+  const finished = book.finishedAt != null;
+  const place = finished
+    ? "Finished"
+    : position
+      ? placeWords(placeOf(blocks, map, audio, at, position.ms, totalMs))
+      : "Not started";
   // The chapters to list: the text's, or an audiobook alone's own.
   const rows = blocks.length
     ? list.map((c) => ({
@@ -220,12 +242,15 @@ export function BookPage({
           </p>
         )}
         <section aria-label="Read or listen">
-          <p className="mb-2 text-sm text-muted-foreground">
-            {position
-              ? placeWords(
-                  placeOf(blocks, map, audio, at, position.ms, totalMs),
-                )
-              : "Not started"}
+          <p className="mb-2 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+            <span className="mr-auto">{place}</span>
+            <Marks
+              client={client}
+              bookId={bookId}
+              finished={finished}
+              opened={!!position}
+              mark={mark}
+            />
           </p>
           <ReadListen
             read={f.ebook ? () => onOpen("read") : undefined}
@@ -346,6 +371,72 @@ export function BookPage({
         )}
       </div>
     </main>
+  );
+}
+
+/**
+ * The marks at the end of the place line, small text buttons rather than controls to reach
+ * for (docs/ux.md, Finished). "Mark as not started" forgets the place, so it asks first.
+ */
+function Marks({
+  client,
+  bookId,
+  finished,
+  opened,
+  mark,
+}: {
+  client: DataClient;
+  bookId: string;
+  finished: boolean;
+  opened: boolean;
+  mark: (change: () => Promise<void>) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const act = (change: () => Promise<void>) => {
+    setBusy(true);
+    setAsking(false);
+    mark(change).finally(() => setBusy(false));
+  };
+  const quiet = (label: string, onClick: () => void) => (
+    <Button
+      variant="link"
+      size="sm"
+      className="h-auto px-0 text-muted-foreground"
+      disabled={busy}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <>
+      {quiet(finished ? "Mark as not finished" : "Mark as finished", () =>
+        act(() => client.setFinished(bookId, !finished)),
+      )}
+      {(opened || finished) &&
+        quiet("Mark as not started", () => setAsking(true))}
+      <Sheet open={asking} onOpenChange={setAsking}>
+        <SheetContent
+          side="bottom"
+          className="mx-auto max-w-xl rounded-t-2xl px-5 pt-5 pb-9"
+        >
+          <SheetTitle className="text-lg">Mark as not started?</SheetTitle>
+          <SheetDescription>
+            This forgets where you are in the book. Your bookmarks and listening
+            speed stay.
+          </SheetDescription>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setAsking(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => act(() => client.forgetPosition(bookId))}>
+              Mark as not started
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
 

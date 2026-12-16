@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
 import {
+  afterSave,
+  atEnd,
   blockAtPage,
   bookPages,
   chapterTitle,
   charStarts,
   charsPerPage,
+  narratedEnd,
   pageAt,
   savedMs,
   sentenceAt,
@@ -143,4 +146,48 @@ test("Listen says in a line why it can't start", () => {
   expect(unavailable(book, content, none, 2)?.reason).toBe(
     "Audio sync doesn't reach this part of the book yet.",
   );
+});
+
+test("the end is the last narrated block, or the audio's last seconds", () => {
+  const titled = (titles: string[]) =>
+    titles.flatMap((t, spine): ContentBlock[] => [
+      { id: `${spine}h`, spine, kind: "heading", text: t },
+      { id: `${spine}p`, spine, kind: "paragraph", text: "x" },
+    ]);
+  // The notes and the index aren't narrated: the end is Two's last block.
+  const end = narratedEnd(titled(["One", "Two", "Notes", "Index"]));
+  expect(end).toBe(3);
+  expect(atEnd(end, 2, "read", 0, 0)).toBe(false);
+  expect(atEnd(end, 3, "read", 0, 0)).toBe(true);
+  // Jumping to the notes or the index from mid-book isn't the end.
+  expect(atEnd(end, 4, "read", 0, 0)).toBe(false);
+  expect(atEnd(end, 7, "read", 0, 0)).toBe(false);
+  // An audiobook alone: its last 30 s, while listening; a short one, its second half.
+  const none = narratedEnd([]);
+  expect(atEnd(none, 0, "listen", 60_000, 100_000)).toBe(false);
+  expect(atEnd(none, 0, "listen", 75_000, 100_000)).toBe(true);
+  expect(atEnd(none, 0, "read", 75_000, 100_000)).toBe(false);
+  expect(atEnd(none, 0, "listen", 0, 20_000)).toBe(false);
+  expect(atEnd(none, 0, "listen", 10_000, 20_000)).toBe(true);
+});
+
+test("a book finishes at its end; one finished before stays so until the reader moves on", () => {
+  const at = (blockId: string, ms = 0) => ({ blockId, ms });
+  // Read to the end: finished, and paging back doesn't undo it.
+  let s = afterSave({ finished: false }, at("a"), false);
+  expect(s.finished).toBe(false);
+  s = afterSave(s, at("z"), true);
+  expect(s.finished).toBe(true);
+  expect(afterSave(s, at("y"), false).finished).toBe(true);
+  // Opened finished at "a": saves there keep it finished and keep where it opened.
+  s = afterSave({ finished: true, from: at("a") }, at("a"), false);
+  expect(s).toEqual({ finished: true, from: at("a") });
+  // Moved on: reading again, until the end finishes it again.
+  s = afterSave(s, at("b"), false);
+  expect(s).toEqual({ finished: false });
+  expect(afterSave(s, at("a"), false).finished).toBe(false);
+  expect(afterSave(s, at("z"), true).finished).toBe(true);
+  // Listening moves on by time, the block aside.
+  s = afterSave({ finished: true, from: at("", 0) }, at("", 2000), false);
+  expect(s.finished).toBe(false);
 });

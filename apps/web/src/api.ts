@@ -86,6 +86,14 @@ export const httpClient: DataClient = {
   savePosition: async (id, position) => {
     await send("PUT", `${book(id)}/position`, position, { keepalive: true });
   },
+  // keepalive: reaching the end is noticed by a save, which may be on page hide.
+  setFinished: async (id, finished, again) => {
+    const url = `${book(id)}/finished${again ? "?again=true" : ""}`;
+    await send(finished ? "PUT" : "DELETE", url, null, { keepalive: true });
+  },
+  forgetPosition: async (id) => {
+    await send("DELETE", `${book(id)}/position`, null);
+  },
   bookmarks: (id) => get(`${book(id)}/bookmarks`),
   addBookmark: async (id, b) =>
     (await send("POST", `${book(id)}/bookmarks`, b)).json(),

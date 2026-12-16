@@ -1220,6 +1220,17 @@ pub(crate) mod tests {
             ),
             ("GET", "/api/books/{id}/position", "/api/books/1/position"),
             ("PUT", "/api/books/{id}/position", "/api/books/1/position"),
+            (
+                "DELETE",
+                "/api/books/{id}/position",
+                "/api/books/1/position",
+            ),
+            ("PUT", "/api/books/{id}/finished", "/api/books/1/finished"),
+            (
+                "DELETE",
+                "/api/books/{id}/finished",
+                "/api/books/1/finished",
+            ),
             ("GET", "/api/books/{id}/bookmarks", "/api/books/1/bookmarks"),
             (
                 "POST",

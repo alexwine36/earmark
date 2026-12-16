@@ -75,6 +75,54 @@ const UNNARRATED =
 export const unnarrated = (c: TocEntry) =>
   !!c.nested || NOTES.test(c.title) || UNNARRATED.test(c.title);
 
+/**
+ * The narrated book's last block: the end of the last chapter that isn't notes or back
+ * matter (`unnarrated`), else the last block; -1 without text.
+ */
+export const narratedEnd = (blocks: ContentBlock[], list = toc(blocks)) =>
+  list.filter((c) => !unnarrated(c)).at(-1)?.last ?? blocks.length - 1;
+
+/** The audio's last 30 s, where the closing credits are, count as its end. */
+const END_MS = 30_000;
+
+/**
+ * Whether a save at block `i` and audio `ms` is at the book's end: at its last narrated
+ * block (`end`, from `narratedEnd`), not in the notes or back matter after it; or while
+ * listening, in the audio's closing seconds (at most its second half, for a short one).
+ */
+export const atEnd = (
+  end: number,
+  i: number,
+  mode: Mode,
+  ms: number,
+  totalMs: number,
+) =>
+  (end >= 0 && i === end) ||
+  (mode === "listen" &&
+    totalMs > 0 &&
+    ms >= totalMs - Math.min(END_MS, totalMs / 2));
+
+type Place = { blockId: string; ms: number };
+
+/**
+ * The reader's finished state between saves. `from`: for a book finished when it was opened,
+ * the place it opened at, until the reader moves off it; nothing is saved till then.
+ */
+export type Finishing = { finished: boolean; from?: Place };
+
+/**
+ * The state after a save at `p` (docs/ux.md, Finished): reaching the end finishes the book.
+ * A book finished when it was opened stays finished until a save moves off where it
+ * opened; then it's being read again.
+ */
+export function afterSave(s: Finishing, p: Place, end: boolean): Finishing {
+  if (s.from)
+    return p.blockId === s.from.blockId && p.ms === s.from.ms
+      ? s
+      : { finished: end };
+  return end ? { finished: true } : s;
+}
+
 /** A chapter of the book: its name, its first and last block index, and if it's a section of the notes. */
 export type TocEntry = {
   title: string;
