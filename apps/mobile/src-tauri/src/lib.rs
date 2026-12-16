@@ -70,7 +70,7 @@ fn disconnect(c: State<Connection>) -> Result<(), String> {
 
 /// The most one response holds: the protocol answers with whole bodies, so an audiobook
 /// file is fetched in ranges of this size, never at once.
-const CHUNK: u64 = 2 << 20;
+const CHUNK: u64 = 2 * 1024 * 1024;
 
 /// `range`, a single `bytes=` range, cut to at most `CHUNK` bytes; an open end (`bytes=0-`)
 /// gets one. Anything else (a suffix range, several ranges) passes as it is.

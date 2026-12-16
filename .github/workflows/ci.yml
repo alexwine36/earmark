@@ -134,7 +134,7 @@ jobs:
       # Formatting only: compiling Tauri needs the iOS (or a desktop web view) toolchain.
       - name: rustfmt
         if: ${{ !cancelled() }}
-        run: cargo fmt --check --manifest-path apps/mobile/src-tauri/Cargo.toml
+        run: bun run fmt:rust
 
   bindings:
     name: Bindings drift

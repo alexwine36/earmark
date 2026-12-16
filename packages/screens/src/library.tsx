@@ -31,7 +31,7 @@ type Props = {
   onBook: (id: string) => void;
   onSettings: () => void;
   /** Opens Settings › Server › Library at the books that need review (admins); none in the
-   * mobile app, where matches are fixed on the web. */
+   * mobile app, which has no Settings › Server. */
   onReview?: () => void;
 };
 

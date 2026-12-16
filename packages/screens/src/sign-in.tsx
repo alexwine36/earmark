@@ -109,7 +109,7 @@ export function SignInScreen({
     <AccountForm
       title="Sign in"
       submit="Sign in"
-      onSubmit={(f) => client.signIn(f.username, f.password)}
+      onSubmit={(f) => client.signIn(f("username"), f("password"))}
       onDone={onSignedIn}
       {...provider(oidc, props)}
     >
@@ -141,7 +141,7 @@ export function SetupScreen({
       title="Set up Earmark"
       intro="Enter the setup code from the server's log, then choose the admin's username and password."
       submit="Create admin"
-      onSubmit={(f) => client.setup(f.code, f.username, f.password)}
+      onSubmit={(f) => client.setup(f("code"), f("username"), f("password"))}
       onDone={onDone}
       {...provider(oidc, props)}
     >
@@ -180,7 +180,7 @@ export function ConnectScreen({
       title="Connect to the server"
       intro="Enter the address you open Earmark at, and an API key from Settings › API keys there."
       submit="Connect"
-      onSubmit={(f) => onConnect(f.server, f.key)}
+      onSubmit={(f) => onConnect(f("server"), f("key"))}
       onDone={onDone}
     >
       <Field
@@ -203,11 +203,6 @@ export function ConnectScreen({
   );
 }
 
-type Fields = Record<
-  "code" | "username" | "password" | "server" | "key",
-  string
->;
-
 /** A form whose submit shows the server's message when it's refused. */
 function AccountForm({
   title,
@@ -222,7 +217,8 @@ function AccountForm({
   title: string;
   intro?: string;
   submit: string;
-  onSubmit: (fields: Fields) => Promise<unknown>;
+  /** `field(name)`: what the form's field `name` holds. */
+  onSubmit: (field: (name: string) => string) => Promise<unknown>;
   onDone: () => void;
   /** Shown until the form is sent. */
   error?: string;
@@ -239,13 +235,7 @@ function AccountForm({
     setBusy(true);
     setError(undefined);
     try {
-      await onSubmit({
-        code: field("code"),
-        username: field("username"),
-        password: field("password"),
-        server: field("server"),
-        key: field("key"),
-      });
+      await onSubmit(field);
       onDone();
     } catch (err) {
       setError(errorMessage(err));

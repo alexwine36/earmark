@@ -1,9 +1,9 @@
 import { signInUrl } from "@repo/screens/account";
-import { httpClient as client } from "@repo/screens/http-client";
+import { httpClient as makeHttpClient } from "@repo/screens/http-client";
 
 /** The server's API, same origin (in dev, vite proxies `/api` to the server); a session that
  * ran out goes to sign in. */
-export const { client: httpClient, createPlayer } = client("", () =>
+export const { client: httpClient, createPlayer } = makeHttpClient("", () =>
   location.assign(signInUrl(location.pathname + location.search)),
 );
 
