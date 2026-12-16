@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** What's playing, for the system's controls: the lock screen, a headset, media keys. */
-export type NowPlaying = {
+type NowPlaying = {
   title: string;
   author: string;
   chapter?: string;
