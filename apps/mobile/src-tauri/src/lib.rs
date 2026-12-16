@@ -58,6 +58,21 @@ impl Connection {
         self.server.lock().unwrap().clone()
     }
 
+    /// Replaces the connection whose access token is `from` with `to`, unless the app has
+    /// connected anew meanwhile (a refresh that ends after a new sign-in mustn't write the old
+    /// server back); whether it did.
+    fn swap(&self, from: &str, to: Option<Server>) -> bool {
+        let mut server = self.server.lock().unwrap();
+        if server.as_ref().map(|s| s.access.as_str()) != Some(from) {
+            return false;
+        }
+        if let Err(e) = keychain::save(to.as_ref()) {
+            eprintln!("the Keychain refused the tokens: {e}");
+        }
+        *server = to;
+        true
+    }
+
     /// Connects to `server` from now on, or to none, here and in the Keychain.
     fn set(&self, server: Option<Server>) -> Result<(), String> {
         keychain::save(server.as_ref())?;
@@ -115,13 +130,29 @@ const DEVICE: &str = "iPhone";
 /// Where the browser's sign-in comes back to (the server's `MOBILE_REDIRECT_URIS`).
 const REDIRECT: &str = "earmark://auth";
 
-/// The server's URL as typed or scanned: no trailing slash, http(s) only.
-fn server_url(url: &str) -> Result<String, String> {
-    let url = url.trim().trim_end_matches('/');
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("The server's address must start with https:// or http://.".into());
+/// The server's address as typed or scanned, as the user is shown it: `scheme://host[:port]`,
+/// the host in its ASCII (punycode) form. Anything that could make one address look like
+/// another is refused: a user name or password (`https://earmark.example.com@evil.net`),
+/// a path, a query or a fragment.
+fn server_url(input: &str) -> Result<String, String> {
+    let bad = || "That isn't a server address. It looks like https://earmark.example.com.";
+    let url = reqwest::Url::parse(input.trim()).map_err(|_| bad())?;
+    let plain = matches!(url.scheme(), "http" | "https")
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !plain {
+        return Err(bad().into());
     }
-    Ok(url.to_owned())
+    Ok(url.origin().ascii_serialization())
+}
+
+/// Whether `a` and `b` are the same, in a time that doesn't tell how much of them is.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 /// The server's tokens answer (`MobileTokens`).
@@ -200,8 +231,18 @@ async fn sign_in(c: &Connection, url: &str, grant: Value, refused: &str) -> Resu
             .unwrap_or("you")
             .to_owned(),
     };
-    *c.pending.lock().unwrap() = Some(server);
+    let replaced = c.pending.lock().unwrap().replace(server);
+    if let Some(old) = replaced {
+        let _ = sign_out(c, &old).await;
+    }
     Ok(asked)
+}
+
+/// Ends the device `server`'s tokens are for, with its own access token.
+async fn sign_out(c: &Connection, server: &Server) -> Result<(), String> {
+    let url = format!("{}/api/auth/sign-out", server.url);
+    let res = c.http.post(url).bearer_auth(&server.access).send().await;
+    res.map(drop).map_err(|e| unreachable(&e))
 }
 
 /// The server's URL, or none before the first run is done.
@@ -261,9 +302,7 @@ fn browser(app: AppHandle, c: State<'_, Connection>, server: String) -> Result<(
 #[tauri::command]
 async fn finish(c: State<'_, Connection>, code: String, state: String) -> Result<Asked, String> {
     let again = "The sign-in didn't work. Try again.";
-    let started = c.started.lock().unwrap().take();
-    // Not the sign-in this app started: someone else's link.
-    let started = started.filter(|s| s.state == state).ok_or(again)?;
+    let started = take_started(&c.started, &state).ok_or(again)?;
     let grant = json!({
         "grant": "code",
         "code": code,
@@ -273,25 +312,36 @@ async fn finish(c: State<'_, Connection>, code: String, state: String) -> Result
     sign_in(&c, &started.url, grant, again).await
 }
 
-/// The user said yes: the app is connected to the server it signed in at.
+/// The sign-in this app started in the browser, if `state` is its own; else it is left
+/// waiting: a stray `earmark://auth` from some page mustn't cancel it.
+fn take_started(started: &Mutex<Option<Started>>, state: &str) -> Option<Started> {
+    let mut started = started.lock().unwrap();
+    let ours = started.as_ref().is_some_and(|s| same(&s.state, state));
+    if ours { started.take() } else { None }
+}
+
+/// The user said yes: the app is connected to the server it signed in at. The device it
+/// was connected as before is signed out.
 #[tauri::command]
-fn keep(c: State<'_, Connection>) -> Result<(), String> {
+async fn keep(c: State<'_, Connection>) -> Result<(), String> {
     let pending = c.pending.lock().unwrap().take();
-    c.set(Some(
-        pending.ok_or("Nothing to connect to. Scan the code again.")?,
-    ))
+    let new = pending.ok_or("Nothing to connect to. Scan the code again.")?;
+    let old = c.current();
+    c.set(Some(new))?;
+    if let Some(old) = old {
+        let _ = sign_out(&c, &old).await;
+    }
+    Ok(())
 }
 
 /// The user said no: the device it signed in as is signed out again.
 #[tauri::command]
 async fn discard(c: State<'_, Connection>) -> Result<(), String> {
     let pending = c.pending.lock().unwrap().take();
-    if let Some(s) = pending {
-        let sign_out = format!("{}/api/auth/sign-out", s.url);
-        let res = c.http.post(sign_out).bearer_auth(&s.access).send().await;
-        res.map_err(|e| unreachable(&e))?;
+    match pending {
+        Some(s) => sign_out(&c, &s).await,
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Forgets the server and the tokens: back to the first run.
@@ -362,7 +412,7 @@ async fn refresh(c: &Connection, used: &Server) -> Result<Server, Response<Vec<u
             Ok(new) => break new,
             Err(None) => {
                 eprintln!("refresh refused: signing out");
-                let _ = c.set(None);
+                c.swap(&used.access, None);
                 return Err(signed_out());
             }
             // The answer may have been lost on the way: the server takes the same refresh
@@ -371,9 +421,9 @@ async fn refresh(c: &Connection, used: &Server) -> Result<Server, Response<Vec<u
             Err(Some(e)) => return Err(failure(StatusCode::BAD_GATEWAY, "unreachable", &e)),
         }
     };
-    if let Err(e) = c.set(Some(new.clone())) {
-        eprintln!("refreshed, but the Keychain refused the new tokens: {e}");
-        *c.server.lock().unwrap() = Some(new.clone());
+    if !c.swap(&used.access, Some(new.clone())) {
+        let why = "The app connected to another server meanwhile.";
+        return Err(failure(StatusCode::CONFLICT, "changed", why));
     }
     Ok(new)
 }
@@ -498,6 +548,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
         .setup(|app| {
+            // The spike kept the server and an API key here, in the clear.
+            let _ = std::fs::remove_file(app.path().app_data_dir()?.join("server.json"));
             app.manage(Connection {
                 server: Mutex::new(keychain::load()),
                 pending: Mutex::default(),
@@ -543,6 +595,50 @@ mod tests {
             page(&format!("bytes={near_end}-")).unwrap(),
             format!("bytes={near_end}-{}", u64::MAX)
         );
+    }
+
+    #[test]
+    fn a_server_address_is_only_scheme_host_and_port() {
+        let ok = |a| server_url(a).unwrap();
+        assert_eq!(
+            ok("https://earmark.example.com/"),
+            "https://earmark.example.com"
+        );
+        assert_eq!(ok(" http://192.168.1.20:8080 "), "http://192.168.1.20:8080");
+        assert_eq!(
+            ok("https://EARMARK.example.com:443"),
+            "https://earmark.example.com"
+        );
+        // Shown as the ASCII the DNS sees, not a look-alike in another script.
+        assert_eq!(
+            ok("https://bücher.example"),
+            "https://xn--bcher-kva.example"
+        );
+        for refused in [
+            "https://earmark.example.com@evil.net",
+            "https://user:pw@earmark.example.com",
+            "https://earmark.example.com/earmark",
+            "https://earmark.example.com/?next=x",
+            "https://earmark.example.com/#x",
+            "ftp://earmark.example.com",
+            "earmark.example.com",
+        ] {
+            assert!(server_url(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn only_its_own_state_finishes_the_browsers_sign_in() {
+        let started = Mutex::new(Some(Started {
+            url: "https://earmark.example.com".into(),
+            state: "ours".into(),
+            verifier: "v".into(),
+        }));
+        assert!(take_started(&started, "stray").is_none());
+        assert!(take_started(&started, "our").is_none());
+        assert!(take_started(&started, "ours").is_some());
+        assert!(take_started(&started, "ours").is_none(), "once");
+        assert!(same("abc", "abc") && !same("abc", "abd") && !same("ab", "abc"));
     }
 
     #[test]

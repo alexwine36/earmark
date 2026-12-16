@@ -235,6 +235,22 @@ export const Connect: StoryObj<typeof ConnectScreen> = {
   },
 };
 
+/** A host in another script is shown as the DNS sees it, not as a look-alike. */
+export const ConfirmConnectingPunycode: StoryObj<typeof ConfirmConnect> = {
+  render: (args) => <ConfirmConnect {...args} />,
+  args: {
+    server: "https://xn--bcher-kva.example",
+    username: "ada",
+    onConnect: fn(async () => {}),
+    onCancel: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("xn--bcher-kva.example")).toBeInTheDocument();
+    await expect(canvas.queryByText(/unencrypted/)).toBeNull();
+  },
+};
+
 /** After a scan: the app asks before it keeps the tokens, naming the server and the user. */
 export const ConfirmConnecting: StoryObj<typeof ConfirmConnect> = {
   render: (args) => <ConfirmConnect {...args} />,
@@ -247,10 +263,10 @@ export const ConfirmConnecting: StoryObj<typeof ConfirmConnect> = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole("heading", {
-        name: "Connect to http://earmark.example.com as ada?",
-      }),
+      canvas.getByRole("heading", { name: "Connect to this server?" }),
     ).toBeInTheDocument();
+    await expect(canvas.getByText("earmark.example.com")).toBeInTheDocument();
+    await expect(canvas.getByText("as ada")).toBeInTheDocument();
     await expect(canvas.getByText(/unencrypted/)).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
     await expect(args.onCancel).toHaveBeenCalled();

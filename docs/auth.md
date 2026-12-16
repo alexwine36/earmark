@@ -518,7 +518,7 @@ Every refused grant is `401 {code: "signed_out"}`; the reason is in the server's
 
 **Pairing with a QR code** ([#99](https://github.com/alexwine36/earmark/issues/99)). A signed-in browser's Settings › Devices › Connect a phone makes a pairing code (`POST /api/me/devices/pair` → `PairingCode {code, server, expiresIn}`) and shows `earmark://connect?server=<server>&pair=<code>` as a QR code. `server` is `PUBLIC_URL`'s origin, or `null`: then the page's own origin. The app trades it for tokens with `{"grant": "pair", "code": "…", "device": "<name>"}`, which makes a device like any other sign-in.
 - Only a browser's session makes a code (`403 session_required` for an access token or an API key): a device mustn't make more devices. It is a POST, so `check_origin` guards it.
-- The code is 32 random bytes, kept hashed in memory, bound to its user, and works once within 3 minutes. A restart voids every code. At 10,000 waiting, `503 oidc_busy`.
+- The code is 32 random bytes, kept hashed in memory, and works once within 3 minutes. It is bound to the browser session that showed it, and the device is that session's user's: when the session ends (sign-out, a password reset, the user turned off), so does the code. A restart voids every code. At 10,000 waiting, `503 oidc_busy`.
 - A user makes 5 codes in 15 minutes, then one per 30 seconds (`429 rate_limited`). Not configurable, like the other limits.
 - A turned-off user's code gets no tokens. A refused pairing is `401 signed_out`, as for every grant.
 - No PKCE: the code goes straight from the screen to the camera, never through a redirect another app could catch. Whoever can read the screen within the 3 minutes can pair, which is why the code stays hidden until **Show code**.

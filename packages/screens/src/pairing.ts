@@ -24,8 +24,30 @@ export function readConnectLink(
   const code = url.searchParams.get("pair");
   if (url.protocol !== "earmark:" || at !== "connect" || !server || !code)
     return undefined;
-  if (!/^https?:\/\//.test(server)) return undefined;
-  return { server, code };
+  return serverHost(server) ? { server, code } : undefined;
+}
+
+/**
+ * The host (and port) the user is shown for `server`, in its ASCII (punycode) form, or none
+ * when the address could pass for another: not http(s), or with a user name
+ * (`https://earmark.example.com@evil.net`), a path, a query or a fragment. The app's
+ * `server_url` checks the same.
+ */
+export function serverHost(server: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(server);
+  } catch {
+    return undefined;
+  }
+  const plain =
+    (url.protocol === "https:" || url.protocol === "http:") &&
+    !url.username &&
+    !url.password &&
+    url.pathname === "/" &&
+    !url.search &&
+    !url.hash;
+  return plain ? url.host : undefined;
 }
 
 /**
@@ -40,10 +62,23 @@ export function inTheClear(server: string): boolean {
     return false;
   }
   if (url.protocol !== "http:") return false;
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const home =
+  return !atHome(url.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+}
+
+/** Whether `host` is this device or on a home or private network (a VPN's included). */
+function atHome(host: string): boolean {
+  // An IPv4 address written as IPv6 (::ffff:c0a8:114 is 192.168.1.20).
+  const [, high, low] =
+    /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host) ?? [];
+  if (high && low) {
+    const [hi, lo] = [Number.parseInt(high, 16), Number.parseInt(low, 16)];
+    return atHome(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return (
     host === "localhost" ||
-    host.endsWith(".local") ||
+    // A single label (`nas`): only a local network's DNS answers it.
+    !/[.:]/.test(host) ||
+    /\.(local|lan|internal|home\.arpa)$/.test(host) ||
     /^127\./.test(host) ||
     /^10\./.test(host) ||
     /^192\.168\./.test(host) ||
@@ -51,6 +86,8 @@ export function inTheClear(server: string): boolean {
     /^169\.254\./.test(host) ||
     host === "::1" ||
     /^f[cd][0-9a-f]{2}:/.test(host) ||
-    /^fe80:/.test(host);
-  return !home;
+    /^fe80:/.test(host) ||
+    // Tailscale and other carrier-grade NAT: 100.64.0.0/10.
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
+  );
 }

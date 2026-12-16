@@ -44,9 +44,12 @@ const { client, createPlayer } = httpClient(base, forget);
 /** Signed in, waiting for "Connect to <server> as <username>?". */
 type Asked = { server: string; username: string };
 
-/** The link that launched the app, taken once: StrictMode runs effects twice, and a code
- * works once. */
-let launchedWith: Promise<string[] | null> | undefined = getCurrent();
+/**
+ * Where the link that launched the app is remembered once handled: the plugin gives it again
+ * after every reload (StrictMode's second effect, Connect, a sign-out), and a code works once.
+ * Session storage outlives a reload, not a fresh launch.
+ */
+const LAUNCH_LINK = "earmark:launch-link";
 
 /**
  * Signs in with what a link brings: a QR code's `earmark://connect` (the camera or the
@@ -95,14 +98,17 @@ function App() {
       setConnected(url !== null);
       if (url !== null) loadPreferences();
     });
-    // The link that launched the app, then each one opened while it runs.
-    const opened = (urls: string[] | null) => {
+    // The link that launched the app, once, then each one opened while it runs.
+    getCurrent().then((urls) => {
       const link = urls?.[0];
+      if (!link || sessionStorage.getItem(LAUNCH_LINK) === link) return;
+      sessionStorage.setItem(LAUNCH_LINK, link);
+      open(async () => link);
+    });
+    const off = onOpenUrl((urls) => {
+      const link = urls[0];
       if (link) open(async () => link);
-    };
-    launchedWith?.then(opened);
-    launchedWith = undefined;
-    const off = onOpenUrl(opened);
+    });
     return () => {
       off.then((stop) => stop());
     };
@@ -131,45 +137,69 @@ function App() {
         onBrowser={(server) => invoke("browser", { server })}
       />
     );
-  switch (screen.to) {
-    case "library":
-      return (
-        <LibraryScreen
-          client={client}
-          onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
-          onBook={(id) => go({ to: "book", id })}
-          onSettings={() => go({ to: "settings" })}
-        />
-      );
-    case "settings":
-      return <AppearanceSettings onBack={() => go({ to: "library" })} />;
-    case "book":
-      return (
-        <BookPage
-          key={screen.id}
-          client={client}
-          bookId={screen.id}
-          onOpen={(mode, at) =>
-            go({ to: "read", id: screen.id, ...opening(mode, at) })
-          }
-          onBook={(id) => go({ to: "book", id })}
-          onBack={() => go({ to: "library" })}
-        />
-      );
-    case "read":
-      return (
-        <BookScreen
-          key={screen.id}
-          client={client}
-          createPlayer={createPlayer}
-          bookId={screen.id}
-          mode={screen.mode}
-          block={screen.block}
-          ms={screen.ms}
-          onOpened={() => go({ to: "read", id: screen.id, ...spent(screen) })}
-          onBack={() => go({ to: "book", id: screen.id })}
-        />
-      );
+  return (
+    <>
+      {error && (
+        // A link that failed while connected: the screens below stay as they were.
+        <div
+          role="alert"
+          className="fixed inset-x-4 top-[calc(env(safe-area-inset-top)+0.5rem)] z-50 flex items-start gap-3 rounded-md bg-destructive p-3 text-sm text-white shadow-lg"
+        >
+          <p className="flex-1">{error}</p>
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => setError(undefined)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {page()}
+    </>
+  );
+
+  function page() {
+    switch (screen.to) {
+      case "library":
+        return (
+          <LibraryScreen
+            client={client}
+            onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
+            onBook={(id) => go({ to: "book", id })}
+            onSettings={() => go({ to: "settings" })}
+          />
+        );
+      case "settings":
+        return <AppearanceSettings onBack={() => go({ to: "library" })} />;
+      case "book":
+        return (
+          <BookPage
+            key={screen.id}
+            client={client}
+            bookId={screen.id}
+            onOpen={(mode, at) =>
+              go({ to: "read", id: screen.id, ...opening(mode, at) })
+            }
+            onBook={(id) => go({ to: "book", id })}
+            onBack={() => go({ to: "library" })}
+          />
+        );
+      case "read":
+        return (
+          <BookScreen
+            key={screen.id}
+            client={client}
+            createPlayer={createPlayer}
+            bookId={screen.id}
+            mode={screen.mode}
+            block={screen.block}
+            ms={screen.ms}
+            onOpened={() => go({ to: "read", id: screen.id, ...spent(screen) })}
+            onBack={() => go({ to: "book", id: screen.id })}
+          />
+        );
+    }
   }
 }
 

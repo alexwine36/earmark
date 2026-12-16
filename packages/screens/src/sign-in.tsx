@@ -10,7 +10,7 @@ import {
 } from "react";
 import { errorMessage, useAuth } from "./account";
 import type { DataClient, OidcSignIn } from "./client";
-import { inTheClear } from "./pairing";
+import { inTheClear, serverHost } from "./pairing";
 
 /** The server's shortest password. */
 export const MIN_PASSWORD = 8;
@@ -288,7 +288,10 @@ export function ConnectScreen({
   );
 }
 
-/** Before the app keeps tokens for `server`: "Connect to <server> as <user>?". */
+/**
+ * Before the app keeps tokens for `server`: "Connect to <server> as <user>?". The host is
+ * what to check, so it stands alone, in the ASCII form the DNS sees (no look-alike script).
+ */
 export function ConfirmConnect({
   server,
   username,
@@ -302,7 +305,7 @@ export function ConfirmConnect({
 }) {
   return (
     <AccountForm
-      title={`Connect to ${server} as ${username}?`}
+      title="Connect to this server?"
       submit="Connect"
       onSubmit={onConnect}
       after={
@@ -311,6 +314,10 @@ export function ConfirmConnect({
         </Button>
       }
     >
+      <p className="text-2xl font-semibold break-all">
+        {serverHost(server) ?? server}
+      </p>
+      <p className="text-muted-foreground">as {username}</p>
       <InTheClear server={server} />
     </AccountForm>
   );

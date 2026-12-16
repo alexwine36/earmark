@@ -42,8 +42,9 @@ pub struct Mobile {
     starts: Expiring<Start>,
     /// One-time codes sent to the app, by their hash.
     codes: Expiring<Code>,
-    /// Pairing codes shown as a QR code, by their hash: whose they are.
-    pairs: Expiring<i64>,
+    /// Pairing codes shown as a QR code, by their hash: the hash of the browser session that
+    /// showed it, so the code ends with that session (sign-out, a password reset).
+    pairs: Expiring<String>,
 }
 
 impl Mobile {
@@ -390,13 +391,18 @@ pub async fn token(
         }
         MobileGrant::Pair { code, device } => {
             let device = auth::valid_name(&device, "device", "the device")?;
-            let user = s
+            let session = s
                 .auth
                 .mobile
                 .pairs
                 .take(&token_hash(&code), Instant::now())
                 .ok_or_else(|| refused("the pairing code is unknown, used or expired"))?;
-            new_device(&s, &ip, (user, &device), None, "device_paired")
+            let max_age = s.auth.config.max_age();
+            let shown_by = db::session_user(&s.db(), &session, now, max_age);
+            let (user, _) = shown_by
+                .map_err(server_error)?
+                .ok_or_else(|| refused("the browser that showed the pairing code signed out"))?;
+            new_device(&s, &ip, (user.id, &device), None, "device_paired")
         }
         MobileGrant::Refresh { refresh_token } => {
             let Some((family, _)) = refresh_token.split_once('.') else {
@@ -455,7 +461,7 @@ fn new_device(
 /// A pairing code for the app, for Settings › Devices to show as a QR code. Only from a
 /// browser's session: a device or an API key mustn't make more devices.
 pub async fn pair(
-    _: Session,
+    Session(session): Session,
     State(s): State<Shared>,
     ip: ClientIp,
     axum::Extension(user): axum::Extension<User>,
@@ -469,7 +475,7 @@ pub async fn pair(
         return Err(auth::rate_limited(wait));
     }
     let code = random(32);
-    if !s.auth.mobile.pairs.put(token_hash(&code), user.id, now) {
+    if !s.auth.mobile.pairs.put(token_hash(&code), session, now) {
         return Err(busy());
     }
     auth::audit(&s, &ip, db::Who::Id(user.id), "pair_code_created", None);
@@ -1034,6 +1040,34 @@ pub(crate) mod tests {
         assert!(!events(&s).iter().any(|(e, _)| e == "device_paired"));
     }
 
+    /// A code ends with the browser session that showed it: at its sign-out, and when the
+    /// user's password is reset (which signs them out everywhere).
+    #[tokio::test]
+    async fn a_pairing_code_ends_with_the_session_that_showed_it() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        let (id, bob) = bob(&app, &ada).await;
+        let code = pairing(&app, &bob).await.body["code"].clone();
+        call(&app, "POST", "/api/auth/sign-out", Some(&bob), None).await;
+        let a = grant(&app, pair(&code)).await;
+        assert_eq!(
+            (a.status, a.code()),
+            (StatusCode::UNAUTHORIZED, "signed_out")
+        );
+
+        let bob = sign_in(&app, "bob", "bobs password").await.cookie();
+        let code = pairing(&app, &bob).await.body["code"].clone();
+        let reset = json!({ "password": "a new password" });
+        let uri = format!("/api/admin/users/{id}/password");
+        let a = call(&app, "PUT", &uri, Some(&ada), Some(reset)).await;
+        assert!(a.status.is_success(), "{:?}", a.body);
+        assert_eq!(
+            grant(&app, pair(&code)).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(!events(&s).iter().any(|(e, _)| e == "device_paired"));
+    }
+
     /// A device or an API key can't make more devices, another site can't make a code, and
     /// a user makes a few at most before waiting.
     #[tokio::test]
@@ -1079,7 +1113,13 @@ pub(crate) mod tests {
         let (s, app) = server(on());
         let ada = set_up(&s, &app).await;
         for n in 0..auth::MAX_TRACKED {
-            assert!(s.auth.mobile.pairs.put(n.to_string(), 1, Instant::now()));
+            let session = String::new();
+            assert!(
+                s.auth
+                    .mobile
+                    .pairs
+                    .put(n.to_string(), session, Instant::now())
+            );
         }
         let a = pairing(&app, &ada).await;
         assert_eq!(
