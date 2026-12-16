@@ -716,6 +716,14 @@ pub struct MobileSignIn {
     pub password: String,
 }
 
+/// `GET /api/auth/mobile/pending/{id}`: the sign-in the app started, for the page to ask
+/// whether to go on with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MobilePending {
+    /// The name the app gave its device.
+    pub device: String,
+}
+
 /// Where the browser goes once the app's sign-in is done: the app's URI, with the code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct MobileSignedIn {
@@ -969,6 +977,7 @@ mod tests {
             .register::<CreatedApiKey>()
             .register::<AuditEntry>()
             .register::<MobileSignIn>()
+            .register::<MobilePending>()
             .register::<MobileSignedIn>()
             .register::<MobileGrant>()
             .register::<MobileTokens>()

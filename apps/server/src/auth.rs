@@ -303,6 +303,13 @@ impl<V> Expiring<V> {
         let (at, v) = self.map().remove(key)?;
         (now - at < self.ttl).then_some(v)
     }
+
+    /// Runs `f` on what waits under `key`, leaving it there; `None` if nothing does in time.
+    pub fn with<R>(&self, key: &str, now: Instant, f: impl FnOnce(&mut V) -> R) -> Option<R> {
+        let mut map = self.map();
+        let (at, v) = map.get_mut(key)?;
+        (now - *at < self.ttl).then(|| f(v))
+    }
 }
 
 /// Longer usernames are refused before they are counted or looked up.
@@ -523,12 +530,18 @@ pub fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
+/// Whether two secrets (or their hashes) are equal, in a time that doesn't tell how much of
+/// them is.
+pub fn same(a: &str, b: &str) -> bool {
+    subtle::ConstantTimeEq::ct_eq(a.as_bytes(), b.as_bytes()).into()
+}
+
 /// The token of an `Authorization: Bearer` header, which a browser never sends by itself.
 #[derive(Clone, Copy)]
 enum Bearer<'a> {
-    /// An API key (`ek_…`).
+    /// An API key (`ek_…`), or a token that is neither.
     Key(&'a str),
-    /// The app's access token (docs/auth.md, Mobile sign-in).
+    /// The app's access token (`ea_…`, docs/auth.md, Mobile sign-in).
     App(&'a str),
 }
 
@@ -538,15 +551,17 @@ fn bearer(headers: &HeaderMap) -> Option<Bearer<'_>> {
         .to_str()
         .ok()?
         .strip_prefix("Bearer ")?;
-    Some(if token.starts_with(KEY_PREFIX) {
-        Bearer::Key(token)
-    } else {
+    Some(if token.starts_with(APP_PREFIX) {
         Bearer::App(token)
+    } else {
+        Bearer::Key(token)
     })
 }
 
 /// API keys start with this, so a leaked one is easy to recognise.
 const KEY_PREFIX: &str = "ek_";
+/// The app's access tokens start with this, so they are never looked up as keys.
+pub const APP_PREFIX: &str = "ea_";
 
 /// The caller: the first admin with `AUTH_DISABLED`, else the user of their API key or the
 /// app's access token (with `Authorization: Bearer`) or of their session, and whether that
@@ -1302,6 +1317,8 @@ pub(crate) mod tests {
             ("GET", "/api/auth/oidc/start"),
             ("GET", "/api/auth/oidc/callback"),
             ("GET", "/api/auth/mobile/start"),
+            ("GET", "/api/auth/mobile/pending/{id}"),
+            ("POST", "/api/auth/mobile/pending/{id}"),
             ("POST", "/api/auth/mobile/sign-in"),
             ("POST", "/api/auth/mobile/token"),
         ];

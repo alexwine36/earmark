@@ -349,6 +349,15 @@ export type Me = {
 export type MobileGrant = { grant: "code"; code: string; state: string; codeVerifier: string } | { grant: "refresh"; refreshToken: string };
 
 /**
+ *  `GET /api/auth/mobile/pending/{id}`: the sign-in the app started, for the page to ask
+ *  whether to go on with it.
+ */
+export type MobilePending = {
+	/**  The name the app gave its device. */
+	device: string,
+};
+
+/**
  *  `POST /api/auth/mobile/sign-in`: the password form of a sign-in the app started at
  *  `/api/auth/mobile/start` (`mobile`: its id, from the sign-in page's `?mobile=`).
  */

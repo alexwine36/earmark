@@ -365,7 +365,9 @@ const MIGRATIONS: &[&str] = &[
     // name the app gave (NULL: a browser), `refresh_family` the hash of the part of the
     // refresh token that stays the same across rotations (an old one is a reuse),
     // `refresh_hash` the current one's, `expires_at` the access token's, `ip` where the
-    // device last refreshed from. Rebuilt, as SQLite can't add a primary key.
+    // device last refreshed from, `previous_hash` the refresh token before the current one
+    // (accepted again for a short while: the app may have lost the answer). Rebuilt, as
+    // SQLite can't add a primary key.
     "CREATE TABLE sessions_v23 (
        id INTEGER PRIMARY KEY,
        token_hash TEXT NOT NULL UNIQUE,
@@ -376,6 +378,7 @@ const MIGRATIONS: &[&str] = &[
        device TEXT,
        refresh_family TEXT UNIQUE,
        refresh_hash TEXT,
+       previous_hash TEXT,
        expires_at INTEGER,
        ip TEXT
      );
@@ -2352,8 +2355,13 @@ pub enum Refreshed {
     Unknown,
 }
 
+/// How long after a refresh the refresh token it replaced still works: the app may not have
+/// got the answer, and tries again with the token it has.
+pub const REFRESH_GRACE: u64 = 30;
+
 /// Rotates a device's tokens: the refresh token whose `family` and whole `hash` are given
-/// becomes `new`, if it is the current one and was used in the last `max_age` seconds.
+/// becomes `new`, if it is the current one and was used in the last `max_age` seconds, or
+/// the one before it within `REFRESH_GRACE` of that refresh (the window doesn't move).
 pub fn refresh_device(
     conn: &Connection,
     (family, hash): (&str, &str),
@@ -2381,11 +2389,13 @@ pub fn refresh_device(
         conn.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
         return Ok(Refreshed::Unknown);
     }
-    // Only if it is still the current one: of two refreshes with it, the second is a reuse.
+    // Only if it is still the current one (or the one before, just after): of two refreshes
+    // with it, the second is a reuse. One statement, so two at once can't both pass.
     let n = conn.execute(
-        "UPDATE sessions SET token_hash = ?3, refresh_hash = ?4, expires_at = ?5, seen_at = ?6,
-           ip = ?7
-         WHERE id = ?1 AND refresh_hash = ?2",
+        "UPDATE sessions SET token_hash = ?3, refresh_hash = ?4, expires_at = ?5, ip = ?7,
+           previous_hash = CASE WHEN refresh_hash = ?2 THEN refresh_hash ELSE previous_hash END,
+           seen_at = CASE WHEN refresh_hash = ?2 THEN ?6 ELSE seen_at END
+         WHERE id = ?1 AND (refresh_hash = ?2 OR (previous_hash = ?2 AND seen_at + ?8 > ?6))",
         params![
             id,
             hash,
@@ -2393,7 +2403,8 @@ pub fn refresh_device(
             new.refresh,
             new.expires_at,
             now,
-            new.ip
+            new.ip,
+            REFRESH_GRACE
         ],
     )?;
     if n == 1 {

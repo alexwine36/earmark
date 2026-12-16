@@ -380,8 +380,20 @@ fn unreachable(back: &str, e: impl std::fmt::Display) -> Response {
     refuse_to(back, "oidc_provider", None, &why)
 }
 
-/// Sends the browser to the provider to sign in.
-pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>) -> Response {
+/// Sends the browser to the provider to sign in; for a sign-in the app started, only once
+/// its user said yes to it in this browser (else back to the page that asks).
+pub async fn start(
+    State(s): State<Shared>,
+    ip: ClientIp,
+    headers: HeaderMap,
+    Query(q): Query<Start>,
+) -> Response {
+    if let Some(m) = &q.mobile
+        && !mobile::confirmed(&s, m, &headers)
+    {
+        eprintln!("OIDC sign-in held: the app's sign-in wasn't said yes to in this browser");
+        return Redirect::to(&back(false, Some(m))).into_response();
+    }
     begin(&s, &ip, safe_next(q.next.as_deref()), None, q.mobile).await
 }
 
@@ -600,12 +612,9 @@ async fn finish(
     let id_token = id_token.to_string();
     match pending.mobile {
         Some(m) => {
-            let url = mobile::signed_in(s, &m, user, Some(&id_token)).ok_or_else(|| {
-                refuse(
-                    "mobile_expired",
-                    None,
-                    "the app's sign-in started too long ago",
-                )
+            let url = mobile::signed_in(s, &m, headers, user, Some(&id_token)).map_err(|code| {
+                let why = "the app's sign-in is gone, wasn't said yes to here, or codes are full";
+                refuse(code, None, why)
             })?;
             let mut res = Redirect::to(&url).into_response();
             res.extensions_mut().insert(auth::Outcome::SignedIn(user));
@@ -1410,11 +1419,15 @@ mod tests {
     /// the browser; a refusal goes back to the sign-in page still for the app.
     #[tokio::test]
     async fn a_sign_in_the_app_started_returns_to_it_with_a_code_and_no_session() {
-        use crate::mobile::tests::{returned, started};
+        use crate::mobile::tests::{confirmed, returned};
         let t = test(|_| {}).await;
-        let mobile = started(&t.app).await;
+        let (mobile, yes) = confirmed(&t.app).await;
         let uri = format!("/api/auth/oidc/start?mobile={mobile}");
-        let (to, cookie) = t.start_at(&uri, None).await;
+        // Not said yes to in this browser: back to the page that asks, not to the provider.
+        let a = call(&t.app, "GET", &uri, None, None).await;
+        assert_eq!(location(&a), format!("/sign-in?mobile={mobile}"));
+        let (to, cookie) = t.start_at(&uri, Some(&yes)).await;
+        let cookie = format!("{cookie}; {yes}");
         let refused = t
             .answer(&to, &cookie, &key(1, "k1"), |c| c["groups"] = json!([]))
             .await;
@@ -1422,8 +1435,10 @@ mod tests {
         assert!(location(&refused).starts_with(&format!("/sign-in?mobile={mobile}&")));
 
         t.linked("ada", "ada-sub", false);
-        let (to, cookie) = t.start_at(&uri, None).await;
-        let a = t.answer(&to, &cookie, &key(1, "k1"), |_| {}).await;
+        let (to, cookie) = t.start_at(&uri, Some(&yes)).await;
+        let a = t
+            .answer(&to, &format!("{cookie}; {yes}"), &key(1, "k1"), |_| {})
+            .await;
         assert_eq!(returned(location(&a))["state"], "st8");
         let session = a
             .headers

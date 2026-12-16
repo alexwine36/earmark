@@ -177,6 +177,10 @@ fn router(state: Shared) -> Router {
         .route("/api/auth/oidc/start", get(oidc::start))
         .route("/api/auth/oidc/callback", get(oidc::callback))
         .route("/api/auth/mobile/start", get(mobile::start))
+        .route(
+            "/api/auth/mobile/pending/{id}",
+            get(mobile::pending).post(mobile::confirm),
+        )
         .route("/api/auth/mobile/sign-in", post(mobile::sign_in))
         .route("/api/auth/mobile/token", post(mobile::token));
     let private = Router::new()

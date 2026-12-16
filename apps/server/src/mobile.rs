@@ -2,23 +2,32 @@
 //! `start`, the user signs in on the normal sign-in page (password or the provider), and the
 //! browser returns to the app's URI with a one-time code, which `token` turns into an access
 //! and a refresh token. The browser is left without a session. Each device is a session.
+//!
+//! Anyone can start a sign-in and send someone the link, so no code is made until the user
+//! has said yes to it on the page, in that browser (`confirm`): its cookie is then needed to
+//! sign in with a password, to go to the provider, and for the code.
 
 use std::time::{Duration, Instant};
 
 use axum::{
     Json,
     extract::{Path as UrlPath, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use types::{Device, MobileGrant, MobileSignIn, MobileSignedIn, MobileTokens, SignIn};
+use types::{
+    Device, MobileGrant, MobilePending, MobileSignIn, MobileSignedIn, MobileTokens, SignIn,
+};
 
 use crate::{
     ApiError, Shared,
-    auth::{self, ClientIp, Expiring, Outcome, failure, random, server_error, token_hash},
+    auth::{
+        self, APP_PREFIX, ClientIp, Expiring, Outcome, failure, random, same, server_error,
+        token_hash,
+    },
     db::{self, User},
     internal, now,
 };
@@ -34,11 +43,14 @@ pub struct Mobile {
 impl Mobile {
     pub fn new() -> Self {
         Self {
-            starts: Expiring::new(Duration::from_secs(10 * 60)),
+            starts: Expiring::new(STARTS_WAIT),
             codes: Expiring::new(Duration::from_secs(60)),
         }
     }
 }
+
+/// How long a sign-in the app started waits for the user.
+const STARTS_WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// A sign-in the app started: where to return, what it said, and its PKCE challenge.
 struct Start {
@@ -46,7 +58,14 @@ struct Start {
     state: String,
     device: String,
     challenge: String,
+    /// The hash of the `CONFIRMED` cookie of the browser whose user said yes to it.
+    browser: Option<String>,
 }
+
+/// The cookie of the browser that said yes to a sign-in the app started, sent with every
+/// `/api/auth` request: the password form, the provider's start and its callback.
+const CONFIRMED: &str = "earmark_app_sign_in";
+const CONFIRMED_PATH: &str = "/api/auth";
 
 /// A code sent to the app: for whom, and from which start.
 struct Code {
@@ -72,6 +91,14 @@ fn bad(code: &'static str, message: &str) -> Response {
     failure(StatusCode::BAD_REQUEST, code, message)
 }
 
+fn busy() -> Response {
+    failure(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "oidc_busy",
+        "Too many sign-ins are in progress. Try again in a minute.",
+    )
+}
+
 /// The app opens this in the system browser: it checks what the app sent, and shows the
 /// normal sign-in page for it.
 pub async fn start(
@@ -92,11 +119,7 @@ pub async fn start(
     }
     let id = random(32);
     if !s.auth.mobile.starts.put(id.clone(), start, Instant::now()) {
-        return Err(failure(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "oidc_busy",
-            "Too many sign-ins are in progress. Try again in a minute.",
-        ));
+        return Err(busy());
     }
     // The id is base64url: nothing to escape.
     Ok(Redirect::to(&format!("/sign-in?mobile={id}")))
@@ -132,16 +155,94 @@ fn checked(s: &Shared, q: StartQuery) -> Result<Start, Response> {
         state,
         device,
         challenge,
+        browser: None,
     })
 }
 
-/// How a sign-in the app started ends, once `user` has signed in (`id_token`: through the
-/// provider): the app's URI with a one-time code and its `state`. `None`: the start is gone
-/// (used, or older than ten minutes).
-pub fn signed_in(s: &Shared, mobile: &str, user: i64, id_token: Option<&str>) -> Option<String> {
+/// The app's sign-in is gone: used, or older than ten minutes.
+fn expired() -> Response {
+    bad(
+        "mobile_expired",
+        "The sign-in took too long. Start again in the app.",
+    )
+}
+
+/// The sign-in the app started, for the page to ask about: the device it named.
+pub async fn pending(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<MobilePending>, Response> {
+    let device = s
+        .auth
+        .mobile
+        .starts
+        .with(&id, Instant::now(), |st| st.device.clone());
+    Ok(Json(MobilePending {
+        device: device.ok_or_else(expired)?,
+    }))
+}
+
+/// The user said yes to the sign-in the app started, on the page: this browser may finish
+/// it. A POST, so another site can't (`check_origin`).
+pub async fn confirm(
+    State(s): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Response, Response> {
+    let secret = random(32);
+    let hash = token_hash(&secret);
+    let found = s
+        .auth
+        .mobile
+        .starts
+        .with(&id, Instant::now(), |st| st.browser = Some(hash));
+    found.ok_or_else(expired)?;
+    let cookie = auth::set_cookie(
+        &s,
+        CONFIRMED,
+        CONFIRMED_PATH,
+        &secret,
+        STARTS_WAIT.as_secs(),
+    )?;
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}
+
+/// Whether the browser that sent `headers` said yes to `start`.
+fn confirmed_by(start: &Start, headers: &HeaderMap) -> bool {
+    let cookie = auth::cookie_value(headers, CONFIRMED);
+    match (cookie, &start.browser) {
+        (Some(c), Some(hash)) => same(&token_hash(c), hash),
+        _ => false,
+    }
+}
+
+/// Whether this browser said yes to the sign-in the app started as `mobile`, still waiting.
+pub fn confirmed(s: &Shared, mobile: &str, headers: &HeaderMap) -> bool {
     let now = Instant::now();
-    let start = s.auth.mobile.starts.take(mobile, now)?;
-    let mut url = url::Url::parse(&start.redirect_uri).ok()?;
+    let yes = s
+        .auth
+        .mobile
+        .starts
+        .with(mobile, now, |st| confirmed_by(st, headers));
+    yes == Some(true)
+}
+
+/// How a sign-in the app started ends, once `user` has signed in in the browser that sent
+/// `headers` (`id_token`: through the provider): the app's URI with a one-time code and its
+/// `state`. Else why not, as a code: `mobile_expired` (gone, or not said yes to in this
+/// browser: either way it is gone now) or `oidc_busy`.
+pub fn signed_in(
+    s: &Shared,
+    mobile: &str,
+    headers: &HeaderMap,
+    user: i64,
+    id_token: Option<&str>,
+) -> Result<String, &'static str> {
+    let now = Instant::now();
+    let start = s.auth.mobile.starts.take(mobile, now);
+    let start = start
+        .filter(|st| confirmed_by(st, headers))
+        .ok_or("mobile_expired")?;
+    let mut url = url::Url::parse(&start.redirect_uri).map_err(|_| "mobile_expired")?;
     let code = random(32);
     url.query_pairs_mut()
         .append_pair("code", &code)
@@ -152,9 +253,10 @@ pub fn signed_in(s: &Shared, mobile: &str, user: i64, id_token: Option<&str>) ->
         start,
         id_token: id_token.map(str::to_owned),
     };
-    // Each code takes a start, so there are never more codes than starts allowed.
-    s.auth.mobile.codes.put(hash, code, now);
-    Some(url.into())
+    if !s.auth.mobile.codes.put(hash, code, now) {
+        return Err("oidc_busy");
+    }
+    Ok(url.into())
 }
 
 /// The sign-in page's password form, for a sign-in the app started: as `/api/auth/sign-in`,
@@ -162,6 +264,7 @@ pub fn signed_in(s: &Shared, mobile: &str, user: i64, id_token: Option<&str>) ->
 pub async fn sign_in(
     State(s): State<Shared>,
     ip: ClientIp,
+    headers: HeaderMap,
     Json(b): Json<MobileSignIn>,
 ) -> Response {
     let MobileSignIn {
@@ -171,11 +274,9 @@ pub async fn sign_in(
     } = b;
     let form = SignIn { username, password };
     auth::with_password(&s, &ip, form, |s, user| {
-        let url = signed_in(s, &mobile, user, None).ok_or_else(|| {
-            bad(
-                "mobile_expired",
-                "The sign-in took too long. Start again in the app.",
-            )
+        let url = signed_in(s, &mobile, &headers, user, None).map_err(|code| match code {
+            "oidc_busy" => busy(),
+            _ => expired(),
         })?;
         let mut res = Json(MobileSignedIn { url }).into_response();
         res.extensions_mut().insert(Outcome::SignedIn(user));
@@ -202,7 +303,7 @@ struct Tokens {
 
 impl Tokens {
     fn new(s: &Shared, now: u64, family: &str) -> Self {
-        let access = random(32);
+        let access = format!("{APP_PREFIX}{}", random(32));
         let refresh = format!("{family}.{}", random(32));
         Self {
             hashes: (token_hash(&access), token_hash(&refresh)),
@@ -231,6 +332,13 @@ impl Tokens {
     }
 }
 
+/// A PKCE code verifier as RFC 7636 has it: 43 to 128 of `A-Z a-z 0-9 - . _ ~`.
+fn verifier_ok(v: &str) -> bool {
+    (43..=128).contains(&v.len())
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+}
+
 /// The app's one-time code, or its refresh token, for new tokens. A refresh token used a
 /// second time signs its device out: someone else may hold it.
 pub async fn token(
@@ -255,11 +363,16 @@ pub async fn token(
                 .codes
                 .take(&token_hash(&code), Instant::now())
                 .ok_or_else(|| refused("the code is unknown, used or expired"))?;
-            if c.start.state != state {
+            if !same(&c.start.state, &state) {
                 return Err(refused("the state isn't the one the sign-in started with"));
             }
+            if !verifier_ok(&code_verifier) {
+                return Err(refused(
+                    "the code verifier isn't 43 to 128 unreserved characters",
+                ));
+            }
             let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
-            if challenge != c.start.challenge {
+            if !same(&challenge, &c.start.challenge) {
                 return Err(refused("the code verifier doesn't match the challenge"));
             }
             let family = random(32);
@@ -336,11 +449,14 @@ pub async fn revoke_device(
 pub(crate) mod tests {
     use std::collections::HashMap;
 
-    use axum::{Router, http::header};
+    use axum::{
+        Router,
+        http::{HeaderValue, header},
+    };
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::auth::tests::{Answer, call, on, send, server, set_up, with_key};
+    use crate::auth::tests::{Answer, call, on, request, send, server, set_up, with_key};
 
     pub(crate) const VERIFIER: &str = "a-verifier-the-app-keeps-to-itself-0123456789";
 
@@ -368,12 +484,36 @@ pub(crate) mod tests {
         .await
     }
 
-    /// A sign-in the app started: its id, from the sign-in page's `?mobile=`.
-    pub(crate) async fn started(app: &Router) -> String {
-        let a = start_with(app, None).await;
+    /// A sign-in the app started (with `change`): its id, from the sign-in page's `?mobile=`.
+    pub(crate) async fn started(app: &Router, change: Option<(&str, &str)>) -> String {
+        let a = start_with(app, change).await;
         assert_eq!(a.status, StatusCode::SEE_OTHER, "{:?}", a.body);
         let to = a.headers[header::LOCATION].to_str().unwrap();
         to.strip_prefix("/sign-in?mobile=").unwrap().to_owned()
+    }
+
+    fn pending_uri(mobile: &str) -> String {
+        format!("/api/auth/mobile/pending/{mobile}")
+    }
+
+    /// The page says yes to the sign-in `mobile`, as the user would: the browser's cookie.
+    pub(crate) async fn confirm_in_browser(app: &Router, mobile: &str) -> String {
+        let a = call(app, "POST", &pending_uri(mobile), None, None).await;
+        assert_eq!(a.status, StatusCode::NO_CONTENT, "{:?}", a.body);
+        a.cookie()
+    }
+
+    /// A sign-in the app started, said yes to: its id and the browser's cookie.
+    pub(crate) async fn confirmed(app: &Router) -> (String, String) {
+        let mobile = started(app, None).await;
+        let cookie = confirm_in_browser(app, &mobile).await;
+        (mobile, cookie)
+    }
+
+    /// The password form for the sign-in `mobile`, in the browser with `cookie`.
+    async fn password_form(app: &Router, mobile: &str, cookie: Option<&str>) -> Answer {
+        let body = json!({ "mobile": mobile, "username": "ada", "password": "correct horse" });
+        call(app, "POST", "/api/auth/mobile/sign-in", cookie, Some(body)).await
     }
 
     /// The query of the app's URI the browser went back to.
@@ -385,9 +525,14 @@ pub(crate) mod tests {
 
     /// Ada (set up first) signs the app in with her password: the app URI's query.
     async fn password(app: &Router) -> HashMap<String, String> {
-        let mobile = started(app).await;
-        let body = json!({ "mobile": mobile, "username": "ada", "password": "correct horse" });
-        let a = call(app, "POST", "/api/auth/mobile/sign-in", None, Some(body)).await;
+        password_with(app, None).await
+    }
+
+    /// As `password`, for a sign-in started with `change`.
+    async fn password_with(app: &Router, change: Option<(&str, &str)>) -> HashMap<String, String> {
+        let mobile = started(app, change).await;
+        let cookie = confirm_in_browser(app, &mobile).await;
+        let a = password_form(app, &mobile, Some(&cookie)).await;
         assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
         assert!(
             a.headers.get(header::SET_COOKIE).is_none(),
@@ -478,6 +623,17 @@ pub(crate) mod tests {
         let q = password(&app).await;
         let missing = json!({ "grant": "code", "code": q["code"], "state": "st8" });
         assert!(grant(&app, missing).await.status.is_client_error());
+        // A verifier RFC 7636 doesn't allow, even one that matches its challenge.
+        for verifier in [
+            "a".repeat(42),
+            "a".repeat(129),
+            format!("{}+", "a".repeat(42)),
+        ] {
+            let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier));
+            let q = password_with(&app, Some(("code_challenge", &challenge))).await;
+            let a = grant(&app, code(&q, "st8", &verifier)).await;
+            assert_eq!(a.status, StatusCode::UNAUTHORIZED, "{verifier}");
+        }
 
         let q = password(&app).await;
         let a = grant(&app, code(&q, "st8", VERIFIER)).await;
@@ -514,13 +670,73 @@ pub(crate) mod tests {
     async fn the_password_form_needs_a_start_that_is_still_waiting() {
         let (s, app) = server(on());
         set_up(&s, &app).await;
-        let body = json!({ "mobile": "made-up", "username": "ada", "password": "correct horse" });
-        let a = call(&app, "POST", "/api/auth/mobile/sign-in", None, Some(body)).await;
+        let a = password_form(&app, "made-up", None).await;
         assert_eq!(
             (a.status, a.code()),
             (StatusCode::BAD_REQUEST, "mobile_expired")
         );
         assert!(a.headers.get(header::SET_COOKIE).is_none());
+        let a = call(&app, "GET", &pending_uri("made-up"), None, None).await;
+        assert_eq!(a.code(), "mobile_expired");
+    }
+
+    /// Anyone can start a sign-in and send its link: no code until the user says yes to it,
+    /// with a POST from this site, in the browser that signs in.
+    #[tokio::test]
+    async fn no_code_without_a_yes_in_the_browser_that_signs_in() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        // The page shows what the app called its device. A GET says no yes.
+        let mobile = started(&app, None).await;
+        let a = call(&app, "GET", &pending_uri(&mobile), None, None).await;
+        assert_eq!(a.body, json!({ "device": "Ada's iPhone" }));
+        assert!(a.headers.get(header::SET_COOKIE).is_none());
+        let a = password_form(&app, &mobile, None).await;
+        assert_eq!(a.code(), "mobile_expired");
+        // Without a yes, the try used the start up.
+        let a = call(&app, "POST", &pending_uri(&mobile), None, None).await;
+        assert_eq!(a.code(), "mobile_expired");
+
+        // Another site can't say yes for the user.
+        let mobile = started(&app, None).await;
+        let mut req = request("POST", &pending_uri(&mobile), None, None);
+        req.headers_mut()
+            .insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        assert_eq!(send(&app, req).await.status, StatusCode::FORBIDDEN);
+
+        // Whoever started it says yes in their own browser: the user's browser still can't.
+        let (mobile, _theirs) = confirmed(&app).await;
+        let a = password_form(&app, &mobile, Some("earmark_app_sign_in=guess")).await;
+        assert_eq!(a.code(), "mobile_expired");
+        assert!(!events(&s).iter().any(|(e, _)| e == "device_signed_in"));
+    }
+
+    /// When the codes waiting are at the cap, the app gets a refusal, not a dead code.
+    #[tokio::test]
+    async fn a_sign_in_past_the_cap_of_codes_is_refused() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        for n in 0..auth::MAX_TRACKED {
+            let start = Start {
+                redirect_uri: String::new(),
+                state: String::new(),
+                device: String::new(),
+                challenge: String::new(),
+                browser: None,
+            };
+            let code = Code {
+                user: 1,
+                start,
+                id_token: None,
+            };
+            assert!(s.auth.mobile.codes.put(n.to_string(), code, Instant::now()));
+        }
+        let (mobile, cookie) = confirmed(&app).await;
+        let a = password_form(&app, &mobile, Some(&cookie)).await;
+        assert_eq!(
+            (a.status, a.code()),
+            (StatusCode::SERVICE_UNAVAILABLE, "oidc_busy")
+        );
     }
 
     #[tokio::test]
@@ -549,18 +765,48 @@ pub(crate) mod tests {
             StatusCode::UNAUTHORIZED
         );
 
-        // The first refresh token again: someone else may have it. The device is out.
+        // The answer got lost: the app tries again with the first refresh token, just after,
+        // and gets new tokens. The lost ones stop working.
         let a = grant(&app, refresh(&first)).await;
+        assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
+        let third = a.body;
+        assert_eq!(
+            status(&app, "/api/library", &second).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(status(&app, "/api/library", &third).await, StatusCode::OK);
+        // Past the grace, the first one is a reuse.
+        let family = first["refreshToken"]
+            .as_str()
+            .unwrap()
+            .split_once('.')
+            .unwrap()
+            .0;
+        let old = (
+            token_hash(family),
+            token_hash(first["refreshToken"].as_str().unwrap()),
+        );
+        let ip = ClientIp(None);
+        let new = Tokens::new(&s, now(), family);
+        let late = (now() + db::REFRESH_GRACE, s.auth.config.refresh_secs);
+        let r = db::refresh_device(&s.db(), (&old.0, &old.1), &new.stored(&ip), late).unwrap();
+        assert!(matches!(r, db::Refreshed::Reused { .. }), "{r:?}");
+        assert_eq!(
+            status(&app, "/api/library", &third).await,
+            StatusCode::UNAUTHORIZED
+        );
+
+        // An older refresh token than the one before: someone else may have it. Out.
+        let third = tokens(&app).await;
+        let fourth = grant(&app, refresh(&third)).await.body;
+        assert_eq!(grant(&app, refresh(&fourth)).await.status, StatusCode::OK);
+        let a = grant(&app, refresh(&third)).await;
         assert_eq!(
             (a.status, a.code()),
             (StatusCode::UNAUTHORIZED, "signed_out")
         );
         assert_eq!(
-            status(&app, "/api/library", &second).await,
-            StatusCode::UNAUTHORIZED
-        );
-        assert_eq!(
-            grant(&app, refresh(&second)).await.status,
+            grant(&app, refresh(&fourth)).await.status,
             StatusCode::UNAUTHORIZED
         );
         let reused = ("device_reuse_revoked".into(), Some("Ada's iPhone".into()));
@@ -606,9 +852,10 @@ pub(crate) mod tests {
         let made = call(&app, "POST", "/api/admin/users", Some(&ada), Some(bob)).await;
         let bob_id = made.body["id"].as_str().unwrap().to_owned();
         let bobs = {
-            let mobile = started(&app).await;
+            let (mobile, cookie) = confirmed(&app).await;
             let body = json!({ "mobile": mobile, "username": "bob", "password": "bobs password" });
-            let a = call(&app, "POST", "/api/auth/mobile/sign-in", None, Some(body)).await;
+            let sign_in = "/api/auth/mobile/sign-in";
+            let a = call(&app, "POST", sign_in, Some(&cookie), Some(body)).await;
             let q = returned(a.body["url"].as_str().unwrap());
             grant(&app, code(&q, "st8", VERIFIER)).await.body
         };
