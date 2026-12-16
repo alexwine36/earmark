@@ -1,17 +1,13 @@
-import {
-  mockClient,
-  mockReader,
-  mockSignedIn,
-} from "@repo/screens/mock-client";
+import { mockClient } from "@repo/screens/mock-client";
 import { ServerSettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 const meta = {
   title: "Screens/Settings/Server",
   component: ServerSettings,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onBack: fn(), onRefused: fn() },
+  args: { client: mockClient(), onBack: fn() },
 } satisfies Meta<typeof ServerSettings>;
 
 export default meta;
@@ -22,7 +18,7 @@ type Story = StoryObj<typeof meta>;
  * a new user is added, and deleting asks once more.
  */
 export const Users: Story = {
-  play: async ({ args, canvasElement }) => {
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
       await canvas.findByText(
@@ -46,7 +42,6 @@ export const Users: Story = {
       canvas.getByRole("button", { name: /Delete cy and their/ }),
     );
     await expect(canvas.queryByText("cy")).toBeNull();
-    await expect(args.onRefused).not.toHaveBeenCalled();
   },
 };
 
@@ -58,18 +53,5 @@ export const Activity: Story = {
         /failed to sign in: bad_credentials/,
       ),
     ).toBeInTheDocument();
-  },
-};
-
-/** A reader who opens the page is sent back to the list, and sees nothing of it. */
-export const Reader: Story = {
-  args: { client: mockSignedIn({ user: mockReader }) },
-  play: async ({ args, canvasElement }) => {
-    await waitFor(() => expect(args.onRefused).toHaveBeenCalled());
-    const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("heading", { name: "Users" })).toBeNull();
-    await expect(
-      canvas.queryByRole("heading", { name: "Activity" }),
-    ).toBeNull();
   },
 };

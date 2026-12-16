@@ -3,10 +3,10 @@ import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { forgetPreferences, useAuth } from "./account";
+import { forgetPreferences, isAdmin, useAuth } from "./account";
 import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
-import type { AuthStatus, DataClient } from "./client";
+import type { DataClient } from "./client";
 import { signInError } from "./sign-in";
 import { Activity, Users } from "./users";
 
@@ -17,10 +17,6 @@ const PAGES = {
   server: "Server",
 };
 export type SettingsPage = keyof typeof PAGES;
-
-/** Whether Settings › Server (Users, Activity) is shown: admins, with sign-in on. */
-export const isAdmin = (auth: AuthStatus | undefined) =>
-  auth?.user?.role === "admin" && !auth.disabled;
 
 /** Settings: a list of its pages, and the server's version. */
 export function SettingsScreen({
@@ -205,23 +201,17 @@ export function AccountSettings({
 }
 
 /**
- * Settings › Server, for admins: Users and Activity. Anyone else is sent on with `onRefused`
- * (the server refuses them anyway).
+ * Settings › Server, for admins: Users and Activity. The app sends anyone else to the list
+ * (`redirect`), and the server refuses them anyway.
  */
 export function ServerSettings({
   client,
   onBack,
-  onRefused,
 }: {
   client: DataClient;
   onBack: () => void;
-  onRefused: () => void;
 }) {
   const auth = useAuth(client);
-  const refused = auth && !isAdmin(auth);
-  useEffect(() => {
-    if (refused) onRefused();
-  }, [refused, onRefused]);
   return (
     <Page title={PAGES.server} onBack={onBack}>
       {isAdmin(auth) && (

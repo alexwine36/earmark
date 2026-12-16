@@ -87,10 +87,14 @@ export function useAct(reload: () => void) {
 export const dateTime = (s: number | null | undefined) =>
   s ? new Date(s * 1000).toLocaleString() : "—";
 
+/** Whether Settings › Server (Users, Activity) is shown: admins, with sign-in on. */
+export const isAdmin = (auth: AuthStatus | undefined) =>
+  auth?.user?.role === "admin" && !auth.disabled;
+
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
- * setup page while the server is in setup, the sign-in page when signed out, and on from
- * those pages once signed in.
+ * setup page while the server is in setup, the sign-in page when signed out, on from those
+ * pages once signed in, and to Settings from Settings › Server for anyone but an admin.
  */
 export function redirect(
   auth: AuthStatus,
@@ -99,7 +103,10 @@ export function redirect(
 ): string | undefined {
   const page = auth.user ? undefined : auth.setup ? "/setup" : "/sign-in";
   const onAccountPage = pathname === "/setup" || pathname === "/sign-in";
-  if (!page) return onAccountPage ? "/" : undefined;
+  if (!page) {
+    if (pathname === "/settings/server" && !isAdmin(auth)) return "/settings";
+    return onAccountPage ? "/" : undefined;
+  }
   if (pathname === page) return undefined;
   if (page === "/setup")
     // From the sign-in page, its search comes along: why the provider's sign-in failed.

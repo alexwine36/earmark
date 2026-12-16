@@ -60,6 +60,14 @@ test("the root route sends the signed-out to sign in, and back after", () => {
   expect(redirect(signedIn, "/books/7", "/books/7")).toBeUndefined();
   expect(redirect(signedIn, "/sign-in", "/sign-in")).toBe("/");
   expect(redirect({ ...signedIn, setup: true }, "/", "/")).toBeUndefined();
+  // Settings › Server is an admin's, with sign-in on.
+  const server = "/settings/server";
+  expect(redirect(signedIn, server, server)).toBeUndefined();
+  const reader = { ...signedIn, user: { ...me("2"), role: "user" as const } };
+  expect(redirect(reader, server, server)).toBe("/settings");
+  expect(redirect({ ...signedIn, disabled: true }, server, server)).toBe(
+    "/settings",
+  );
 });
 
 test("sign-in returns only to a path on this site", () => {
