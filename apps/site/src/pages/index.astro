@@ -7,9 +7,9 @@ import Demo from "../components/Demo.astro";
 import { button, github, releases } from "../lib";
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
-const raw = "https://raw.githubusercontent.com/alexwine36/earmark/main";
 
 const [latest] = await releases();
+const raw = `https://raw.githubusercontent.com/alexwine36/earmark/v${latest?.id}`;
 const news = latest?.data.sections.flatMap((s) => s.entries) ?? [];
 const noop = () => {};
 

@@ -8,11 +8,12 @@ Earmark is one Docker image holding the server and the web app. It reads your bo
 
 ## With Docker Compose
 
-1. In a folder for Earmark, download [`compose.yaml`](https://github.com/alexwine36/earmark/blob/main/compose.yaml), pinned to the latest release, and the settings, [`.env.example`](https://github.com/alexwine36/earmark/blob/main/.env.example), as `.env`:
+1. In a folder for Earmark, download the latest release's [`compose.yaml`](https://github.com/alexwine36/earmark/blob/main/compose.yaml), which pins its image, and its settings, [`.env.example`](https://github.com/alexwine36/earmark/blob/main/.env.example), as `.env`:
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/alexwine36/earmark/main/compose.yaml
-   curl -fsSL -o .env https://raw.githubusercontent.com/alexwine36/earmark/main/.env.example
+   tag=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/alexwine36/earmark/releases/latest)")
+   curl -fsSLO "https://raw.githubusercontent.com/alexwine36/earmark/$tag/compose.yaml"
+   curl -fsSL -o .env "https://raw.githubusercontent.com/alexwine36/earmark/$tag/.env.example"
    ```
 
 2. In `compose.yaml`, point the books volume at the folder holding your ebooks and audiobooks. It's mounted read-only at `/media/books`; keep that path, since books are known by their paths.
