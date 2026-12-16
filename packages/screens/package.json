@@ -11,6 +11,7 @@
     "./book-page": "./src/book-page.tsx",
     "./book-state": "./src/book-state.ts",
     "./web-player": "./src/web-player.ts",
+    "./http-client": "./src/http-client.ts",
     "./appearance": "./src/appearance.ts",
     "./settings": "./src/settings.tsx",
     "./sign-in": "./src/sign-in.tsx",
