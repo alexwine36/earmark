@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::fmt;
 use std::io::{Read, Seek};
 use std::path::Path;
+use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
 /// Stable address of a block: spine index, element path, and its char range within the
 /// spine item's text (all text nodes in document order). Independent of rendering.
@@ -633,8 +634,8 @@ fn spoken_text(node: NodeRef, out: &mut String) {
     }
 }
 
-/// Lowercase, letters and digits only, single spaces, digits spelled out. Apostrophes are
-/// dropped ("don't" → "dont") so contractions stay one word. Returns the normalized text
+/// Lowercase without accents ("Café" → "cafe"), letters and digits only, single spaces, digits
+/// spelled out. Apostrophes are dropped ("don't" → "dont") so contractions stay one word. Returns the normalized text
 /// and, for each of its chars, the byte offset of the source char in `s`.
 pub fn normalize(s: &str) -> (String, Vec<u32>) {
     let mut out = String::new();
@@ -673,10 +674,21 @@ pub fn normalize(s: &str) -> (String, Vec<u32>) {
             }
             push(&mut out, &mut map, ' ', i);
         } else if c.is_alphanumeric() {
-            for l in c.to_lowercase() {
-                push(&mut out, &mut map, l, i);
+            // "İ" lowercases to "i" and a combining dot: the dot is an accent, so it goes.
+            for l in c.to_lowercase().filter(|&l| !is_combining_mark(l)) {
+                // A letter with marks becomes its base letter ("é" → "e"). One without stays
+                // whole: a Korean syllable also breaks into parts, which aren't accents.
+                let (mut base, mut marked) = (l, false);
+                decompose_canonical(l, |d| {
+                    if is_combining_mark(d) {
+                        marked = true;
+                    } else if !marked {
+                        base = d;
+                    }
+                });
+                push(&mut out, &mut map, if marked { base } else { l }, i);
             }
-        } else if !matches!(c, '\'' | '’' | '‘') {
+        } else if !is_combining_mark(c) && !matches!(c, '\'' | '’' | '‘') {
             push(&mut out, &mut map, ' ', i);
         }
     }
@@ -770,6 +782,13 @@ mod tests {
             &"“Don’t,” she said—at 3:15, in 1,452."[map[s_idx] as usize..][..3],
             "she"
         );
+    }
+
+    #[test]
+    fn normalize_drops_accents_precomposed_or_not() {
+        let (n, map) = normalize("Café NAÏVE nai\u{308}ve 가 İstanbul");
+        assert_eq!(n, "cafe naive naive 가 istanbul");
+        assert_eq!(n.chars().count(), map.len());
     }
 
     #[test]

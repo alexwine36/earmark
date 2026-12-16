@@ -444,6 +444,21 @@ export function mockClient(
     getContent: async () => book.content,
     getMap: async () => book.map,
     getPosition: async () => book.position,
+    // The server's search, roughly: case aside, a block's first match, with text around it.
+    search: async (_, q) =>
+      book.content.flatMap((b) => {
+        const at = b.text.toLowerCase().indexOf(q.toLowerCase());
+        if (at < 0) return [];
+        const end = at + q.length;
+        return [
+          {
+            blockId: b.id,
+            before: `${at > 40 ? "…" : ""}${b.text.slice(Math.max(0, at - 40), at)}`,
+            hit: b.text.slice(at, end),
+            after: `${b.text.slice(end, end + 80)}${b.text.length > end + 80 ? "…" : ""}`,
+          },
+        ];
+      }),
     savePosition: async () => {},
     bookmarks: async () => marks,
     addBookmark: async (_, b) => {

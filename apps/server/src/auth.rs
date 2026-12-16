@@ -1199,6 +1199,7 @@ pub(crate) mod tests {
             ("POST", "/api/books/{id}/choose", "/api/books/1/choose"),
             ("POST", "/api/books/{id}/pair", "/api/books/1/pair"),
             ("GET", "/api/books/{id}/content", "/api/books/1/content"),
+            ("GET", "/api/books/{id}/search", "/api/books/1/search?q=a"),
             (
                 "GET",
                 "/api/books/{id}/assets/{*href}",

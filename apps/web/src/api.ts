@@ -81,6 +81,7 @@ export const httpClient: DataClient = {
   getContent: (id) => get(`${book(id)}/content`),
   getMap: (id) => get(`${book(id)}/map`, null),
   getPosition: (id) => get(`${book(id)}/position`),
+  search: (id, q) => get(`${book(id)}/search?q=${encodeURIComponent(q)}`),
   // keepalive: the save on page hide must outlive the page.
   savePosition: async (id, position) => {
     await send("PUT", `${book(id)}/position`, position, { keepalive: true });

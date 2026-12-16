@@ -1,4 +1,4 @@
-import type { ContentBlock, State } from "@repo/bindings";
+import type { ContentBlock, SearchHit, State } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
 import { Progress } from "@repo/ui/components/progress";
 import {
@@ -9,7 +9,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { Slider } from "@repo/ui/components/slider";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowDown, ArrowLeft, List, Play } from "lucide-react";
+import { ArrowDown, ArrowLeft, List, Play, Search } from "lucide-react";
 import {
   memo,
   type PointerEvent,
@@ -32,6 +32,7 @@ import {
   toc,
   tocAt,
 } from "./book-state";
+import { SearchSheet } from "./search";
 
 /** Where the landing wash goes after a switch; a new object restarts it. */
 export type Wash = { kind: State; index: number; lo: number; hi: number };
@@ -72,6 +73,10 @@ type ReaderProps = {
   playFrom?: (i: number) => (() => void) | null;
   /** Set once the reader pages away from the narrator: "Back to the narrator · p. N". */
   onBackToNarrator?: () => void;
+  /** The book's search, stable across renders. */
+  search: (q: string) => Promise<SearchHit[]>;
+  /** A search result was picked: go to block `i` and mark it. */
+  onFound: (i: number) => void;
 };
 
 /** The reading line sits about 30% down the page, where the eye rests (ux.md). */
@@ -104,6 +109,7 @@ export function Reader(p: ReaderProps) {
   const pages = laid.pages.get(spine)?.[1] ?? 1;
   const [shown, setShown] = useState(false);
   const [contents, setContents] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [drag, setDrag] = useState<number>();
   // The picked paragraph and the page it was picked on: any page turn clears it.
   const [picked, setPicked] = useState<{ i: number; on: string }>();
@@ -673,13 +679,34 @@ export function Reader(p: ReaderProps) {
                 p. {at + 1} of {book.total}
                 {p.left && ` · ${p.left}`}
               </p>
-              {/* Search goes at the left of this row once it exists (ux.md); hidden till then. */}
-              <div className="flex justify-end">{p.listen}</div>
+              <div className="flex items-center justify-between">
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label="Search the book"
+                  onClick={() => setSearching(true)}
+                >
+                  <Search className="size-5" />
+                </Button>
+                {p.listen}
+              </div>
             </div>
           </div>
         </>
       )}
 
+      <SearchSheet
+        open={searching}
+        onOpenChange={setSearching}
+        search={p.search}
+        blocks={blocks}
+        list={contentsList}
+        onPick={(i) => {
+          setSearching(false);
+          setShown(false);
+          p.onFound(i);
+        }}
+      />
       <Sheet open={contents} onOpenChange={setContents}>
         <SheetContent side="left" className="w-80 overflow-y-auto p-5">
           <SheetTitle className="text-lg">Contents</SheetTitle>

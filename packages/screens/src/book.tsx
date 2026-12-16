@@ -204,6 +204,10 @@ function Book({
     (href: string) => client.assetUrl(bookId, href),
     [client, bookId],
   );
+  const search = useCallback(
+    (q: string) => client.search(bookId, q),
+    [client, bookId],
+  );
 
   const [first] = useState(() => startIndex(blocks, block, position?.blockId));
   const [mode, setMode] = useState(initialMode);
@@ -337,16 +341,19 @@ function Book({
     setMode("read");
   };
 
+  /** Opens the reader at block `i` with the landing wash on it. */
+  const landAt = (i: number) => {
+    setTarget({ index: i });
+    setWash({ kind: "anchored", index: i, lo: i, hi: i });
+  };
+
   // ‹ Earlier / Later ›: one block each way.
   const nudge = (step: 1 | -1) => {
     if (!bar || !map) return;
     const i = timedStep(map, bar.index, step);
     if (bar.dir === "listen")
       player.seek(Math.max(0, timeOf(map, i) - LEAD_MS));
-    else {
-      setTarget({ index: i });
-      setWash({ kind: "anchored", index: i, lo: i, hi: i });
-    }
+    else landAt(i);
     setBar({ ...bar, index: i, key: Date.now() });
   };
   const hideBar = useCallback(() => setBar(null), []);
@@ -498,6 +505,11 @@ function Book({
         target={target}
         onIndex={setIndex}
         onManual={onManual}
+        search={search}
+        onFound={(i) => {
+          onManual();
+          landAt(i);
+        }}
         wash={wash}
         narrator={followAlong ? nowIndex : undefined}
         title={book.title}
