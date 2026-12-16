@@ -61,6 +61,10 @@ const FRONT =
 /** Matter anywhere, the back included, that isn't the book's: copyright, the author's note. */
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
+/** Front matter: by its heading, or a contents page under another name ("Questions"),
+ * most of whose paragraphs link into the book. */
+const front = (it: { title?: string; links: number; paragraphs: number }) =>
+  (it.title && matter(it.title)) || it.links * 2 > it.paragraphs;
 /** The endnotes' heading. */
 export const NOTES = /^((end|reference) ?)?notes( (and|on) sources)?\.?$/i;
 /** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
@@ -83,7 +87,8 @@ export type TocEntry = {
 
 /**
  * The book's chapters, named one way for the book page and the reader's Contents. Front
- * matter runs to its last heading before the first chapter's. After it, a spine item with a
+ * matter (by its heading, or a contents page of links) runs to its last item before the
+ * first chapter's. After it, a spine item with a
  * heading is a chapter (unless it's copyright or the author's note). When most
  * items have a heading, an untitled item continues the chapter before it; else headings
  * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
@@ -95,16 +100,23 @@ export function toc(blocks: ContentBlock[]) {
     const own = blocks.slice(first, last + 1);
     const heading = own.find((b) => b.kind === "heading");
     const title = heading?.text.replace(/\s+/g, " ").trim();
-    return { first, last, title, images: own.every((b) => b.kind === "image") };
+    const paragraphs = own.filter((b) => b.kind === "paragraph");
+    return {
+      first,
+      last,
+      title,
+      images: own.every((b) => b.kind === "image"),
+      paragraphs: paragraphs.length,
+      links: paragraphs.filter((b) => b.link).length,
+    };
   });
-  const firstChapter = items.findIndex((it) => it.title && !matter(it.title));
+  const firstChapter = items.findIndex((it) => it.title && !front(it));
   // Front matter: up to its last heading before the first chapter's. With no chapter
   // headings, only one in the first half counts, so a Copyright at the back cuts nothing.
   let cut = -1;
   for (const [i, it] of items.entries())
     if (
-      it.title &&
-      matter(it.title) &&
+      front(it) &&
       (firstChapter < 0 ? i * 2 <= items.length : i < firstChapter)
     )
       cut = i;
