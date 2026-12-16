@@ -319,8 +319,9 @@ const MIGRATIONS: &[&str] = &[
        error = NULL, map = NULL, stalled = 0
      WHERE process IN ('queued', 'processing');",
     // v19: Sync again keeps the book's sync until the new run is ready: the map and sync %
-    // it had wait here, served instead of the run's, until the run reaches ready. NULL when
-    // nothing is kept.
+    // it had wait here, served instead of the run's, until the run reaches ready. Both NULL
+    // when nothing is kept. Readers take `coalesce(kept_…, …)`; a step that drops `map` to
+    // start over for other reasons drops these too.
     "ALTER TABLE books ADD COLUMN kept_map TEXT;
      ALTER TABLE books ADD COLUMN kept_sync INTEGER;",
 ];
@@ -574,7 +575,8 @@ fn restart(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
            map = NULL, stalled = 0,
            kept_map = iif(?3, coalesce(kept_map, map), NULL),
-           kept_sync = iif(?3, iif(kept_map IS NULL, sync, kept_sync), NULL),
+           kept_sync = CASE WHEN NOT ?3 THEN NULL WHEN kept_map IS NOT NULL THEN kept_sync
+             WHEN map IS NOT NULL THEN sync END,
            audio = iif(?3, audio, NULL), audio_chapters = iif(?3, audio_chapters, NULL)
          WHERE id = ?1",
     )?
@@ -622,7 +624,7 @@ const BOOKS: &str = "
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
-  process, iif(kept_map IS NULL, sync, kept_sync), error, audio,
+  process, coalesce(kept_sync, sync), error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
   author_sort, added_at
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1";
@@ -2215,6 +2217,22 @@ mod tests {
         }
     }
 
+    /// Runs the book's one queued job (finding nothing), then resolves the round to `outcome`
+    /// with an empty map.
+    fn round(conn: &mut Connection, outcome: &Outcome) {
+        let l = lease_job(conn, 0, 10).unwrap().unwrap();
+        finish_job(conn, l.id, Ok(None)).unwrap();
+        let c = claim_book(conn, 0, 10).unwrap().unwrap();
+        save_round(conn, &c, &empty_map(), 0, outcome, 10_000).unwrap();
+    }
+
+    fn empty_map() -> BlockMap {
+        BlockMap {
+            blocks: vec![],
+            anchors: vec![],
+        }
+    }
+
     /// Claims and plans the only queued book, with one chunk at 1 s.
     fn plan(conn: &mut Connection, now: u64) -> BookId {
         let c = claim_book(conn, now, 10).unwrap().expect("a queued book");
@@ -2755,10 +2773,7 @@ mod tests {
         save_round(
             &mut conn,
             &c,
-            &BlockMap {
-                blocks: vec![],
-                anchors: vec![],
-            },
+            &empty_map(),
             2,
             &Outcome::More(vec![5]),
             10_000,
@@ -2781,11 +2796,15 @@ mod tests {
         assert!(matches!(c.work, Work::Resolve { progress: p, .. } if p == progress));
         // A round whose chunks all failed has nothing to compare: it can't count as one
         // that found nothing.
-        let empty = BlockMap {
-            blocks: vec![],
-            anchors: vec![],
-        };
-        save_round(&mut conn, &c, &empty, 2, &Outcome::More(vec![7]), 10_000).unwrap();
+        save_round(
+            &mut conn,
+            &c,
+            &empty_map(),
+            2,
+            &Outcome::More(vec![7]),
+            10_000,
+        )
+        .unwrap();
         for now in 102..105 {
             let l = lease_job(&conn, now, 10).unwrap().unwrap();
             finish_job(&conn, l.id, Err("share down".into())).unwrap();
@@ -2857,20 +2876,11 @@ mod tests {
             test_book("b", &["/b.epub"], &["/b.mp3"]),
         ];
         replace_library(&mut conn, &books).unwrap();
-        let run_round = |conn: &Connection| {
-            let l = lease_job(conn, 0, 10).unwrap().unwrap();
-            finish_job(conn, l.id, Ok(None)).unwrap();
-        };
         let a = plan(&mut conn, 0);
-        run_round(&conn);
-        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
-        let empty = BlockMap {
-            blocks: vec![],
-            anchors: vec![],
-        };
-        save_round(&mut conn, &c, &empty, 0, &Outcome::Ready, 10_000).unwrap();
+        round(&mut conn, &Outcome::Ready);
         let b = plan(&mut conn, 0);
-        run_round(&conn);
+        let l = lease_job(&conn, 0, 10).unwrap().unwrap();
+        finish_job(&conn, l.id, Ok(None)).unwrap();
         // Sync again on a, whose id is lower, while b's round ends.
         assert!(matches!(requeue(&mut conn, a).unwrap(), Requeue::Queued));
         let c = claim_book(&conn, 0, 10).unwrap().unwrap();
@@ -2885,13 +2895,26 @@ mod tests {
         let mut conn = open(Path::new(":memory:")).unwrap();
         replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
         let id = plan(&mut conn, 0);
-        conn.execute_batch(
+        conn.execute(
             "UPDATE books SET process = 'ready', map = '{\"old\":1}', sync = 90,
-               audio_chapters = '[{\"title\":\"One\",\"startMs\":0}]';
-             INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at, place)
-               VALUES (1, 1, 'b', 5, 'listen', 7, '{\"chapter\":\"One\",\"chapterLeftMs\":9}');",
+               audio_chapters = '[{\"title\":\"One\",\"startMs\":0}]'",
+            [],
         )
         .unwrap();
+        let place = types::Place {
+            chapter: Some("One".into()),
+            chapter_left_ms: Some(9),
+        };
+        let at = Position {
+            block_id: "b".into(),
+            ms: 5,
+            mode: Mode::Listen,
+            updated_at: 7,
+            place: Some(place),
+            rate: None,
+            paused_at: None,
+        };
+        save_position(&conn, FIRST_ADMIN, id, &at, None).unwrap();
         let served = |conn: &Connection| {
             let d = book(conn, FIRST_ADMIN, id).unwrap().unwrap();
             let map = map(conn, id).unwrap().unwrap().unwrap();
@@ -2899,31 +2922,20 @@ mod tests {
             (d.book.status, map, d.book.sync, kept)
         };
         let old = |status| (status, r#"{"old":1}"#.to_string(), 90, (1, true));
-        let new_map = BlockMap {
-            blocks: vec![],
-            anchors: vec![],
-        };
-        // A round of the new run: claim the book, run its one job, resolve.
-        let round = |conn: &mut Connection, outcome: Outcome| {
-            let l = lease_job(conn, 0, 10).unwrap().unwrap();
-            finish_job(conn, l.id, Ok(None)).unwrap();
-            let c = claim_book(conn, 0, 10).unwrap().unwrap();
-            save_round(conn, &c, &new_map, 0, &outcome, 10_000).unwrap();
-        };
 
         assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
         assert_eq!(served(&conn), old(LibraryStatus::Queued));
         // The server restarts mid-run; the run's own rounds don't replace it either.
         release_leases(&conn, None).unwrap();
         plan(&mut conn, 0);
-        round(&mut conn, Outcome::More(vec![2000]));
+        round(&mut conn, &Outcome::More(vec![2000]));
         assert_eq!(served(&conn), old(LibraryStatus::Processing));
         // Ready: the new sync replaces it.
-        round(&mut conn, Outcome::Ready);
+        round(&mut conn, &Outcome::Ready);
         let (status, map_now, sync, _) = served(&conn);
         assert_eq!(
             (status, map_now, sync),
-            (LibraryStatus::Ready, to_json(&new_map).unwrap(), 0)
+            (LibraryStatus::Ready, to_json(&empty_map()).unwrap(), 0)
         );
 
         // Again, and this run fails: the sync it had stays, with the reason.
