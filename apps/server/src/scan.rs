@@ -178,15 +178,19 @@ fn read_meta(item: &Item) -> Meta {
             authors: m.authors,
             identifiers: m.identifiers,
             author_sort: m.author_sort,
+            description: m.description,
         }),
         Format::Audiobook => {
             audio::probe_tags(path).map(|t| Meta::from_tags(&t, item.files.len() > 1))
         }
     };
-    meta.unwrap_or_else(|e| {
+    let mut meta = meta.unwrap_or_else(|e| {
         eprintln!("scan: {}: {e:#}; going by its name", path.display());
         Meta::default()
-    })
+    });
+    // Once here, so the book page doesn't parse HTML on every view.
+    meta.description = meta.description.as_deref().and_then(text::plain_text);
+    meta
 }
 
 /// Walks the library folders and stores the books; returns how many, and the paths it

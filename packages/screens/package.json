@@ -9,6 +9,7 @@
     "./library": "./src/library.tsx",
     "./book": "./src/book.tsx",
     "./book-page": "./src/book-page.tsx",
+    "./book-state": "./src/book-state.ts",
     "./web-player": "./src/web-player.ts",
     "./appearance": "./src/appearance.ts",
     "./settings": "./src/settings.tsx",

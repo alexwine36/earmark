@@ -714,8 +714,9 @@ mod tests {
         z.finish().unwrap();
     }
 
-    /// A two-chapter EPUB with a heading, a paragraph and an image.
-    fn tiny_epub(path: &Path) {
+    /// An EPUB of two chapters: a heading and `words`, then an image whose bytes are `png`.
+    pub fn tiny_epub(path: &Path, words: &str, png: &[u8]) {
+        let c1 = format!("<html><body><h1>One</h1><p>{words}</p></body></html>");
         let files: [(&str, &[u8]); 5] = [
             (
                 "META-INF/container.xml",
@@ -727,13 +728,13 @@ mod tests {
             ),
             (
                 "OEBPS/c1.xhtml",
-                b"<html><body><h1>One</h1><p>First words.</p></body></html>",
+                c1.as_bytes(),
             ),
             (
                 "OEBPS/c2.xhtml",
                 br#"<html><body><p><img src="img/a.png" alt="A map"/></p></body></html>"#,
             ),
-            ("OEBPS/img/a.png", b"PNGDATA"),
+            ("OEBPS/img/a.png", png),
         ];
         write_zip(path, &files);
     }
@@ -744,7 +745,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("earmark-reader-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (epub, mp3) = (dir.join("b.epub"), dir.join("b.mp3"));
-        tiny_epub(&epub);
+        tiny_epub(&epub, "First words.", b"PNGDATA");
         std::fs::write(&mp3, b"ID3audio").unwrap();
         let (epub, mp3) = (epub.to_str().unwrap(), mp3.to_str().unwrap());
         let mut conn = db::open(Path::new(":memory:")).unwrap();
@@ -1161,7 +1162,7 @@ mod tests {
         }
         for epub in [&franklin_e, &eloquence] {
             std::fs::create_dir_all(epub.parent().unwrap()).unwrap();
-            tiny_epub(epub);
+            tiny_epub(epub, "First words.", b"PNGDATA");
         }
         // A link up the tree isn't followed, or the scan would never end.
         std::os::unix::fs::symlink(&root, root.join("audiobooks/loop")).unwrap();

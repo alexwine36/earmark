@@ -67,7 +67,7 @@ The library opens with **Continue**: the current book large, with the position i
 
 Below that is a **cover grid**, with filter chips (Reading · Ebook · Audiobook · Needs review) and a **Sort** menu (Recent · Title · Author). Settings › Appearance › Library size picks Compact, Large or List; List brings back rows. Details: "Design push decisions (2026-12-11)", Library.
 
-Tapping a book opens its **book page**, from top to bottom: cover and title in the tinted header; **Read / Listen** with the position in words; the needs-review panel, when there is one; the sync map and status; chapters. Downloads join it on mobile. Processing steps and errors sit in the status area, so they're never missed.
+Tapping a book opens its **book page**, from top to bottom: cover and title in the tinted header; **Read / Listen** with the position in words; the synopsis; the needs-review panel, when there is one; the sync map and status; chapters, folded. Downloads join it on mobile. Processing steps and errors sit in the status area, so they're never missed.
 
 ### Requesting a title (Chaptarr)
 
@@ -268,7 +268,9 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 - **Progress** is a 4 px bar along the cover's bottom edge, inside the cover, with no extra spacing (5 px at Large size). There's no bar before you start, and a full one once you finish.
 - **List size** rows carry the same cover-edge progress bar, beside the title, author and status line. They have no format icons.
 
-**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the "needs review" panel (when there is one), the sync map, then chapters. When processing stopped, the reason sits under the sync map with **Sync again**, which queues the book (`POST /api/books/:id/process`); a Ready book has it too when part of its processing failed. A Ready book short of 100% only because some text isn't narrated doesn't: syncing again would drop a working sync and come out the same. The cover carries the same progress bar. On a book with one format, the missing one is a quiet "No ebook" or "No audiobook" in place of its button, not a faded button. In the player, an audiobook-only book has no Read button.
+**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the synopsis, the "needs review" panel (when there is one), the sync map, then chapters. When processing stopped, the reason sits under the sync map with **Sync again**, which queues the book (`POST /api/books/:id/process`); a Ready book has it too when part of its processing failed. A Ready book short of 100% only because some text isn't narrated doesn't: syncing again would drop a working sync and come out the same. The cover carries the same progress bar. On a book with one format, the missing one is a quiet "No ebook" or "No audiobook" in place of its button, not a faded button. In the player, an audiobook-only book has no Read button.
+- **The synopsis** is the book's own description, read once by the library scan: the EPUB's `dc:description`, else the audiobook's description or comment tag, as plain text with its paragraphs. It shows four lines in the reading face, with **More** when there's more. With no description in the files, there's no synopsis and nothing in its place. Nothing is looked up online.
+- **Chapters** sit folded under a "Chapters" heading with their count. They start open once the book is started, so where you are shows (the current chapter is marked), and folded before then, so the synopsis leads. Tapping a chapter opens the reader at its start, or for an audiobook alone the player at its start; the saved position doesn't override it.
 - **Chapter names** are the same on the book page and in the reader's Contents. Front matter is dropped by its heading (cover, title page, copyright, contents, dedication, praise…, also by…, about the author). An untitled file continues the chapter before it. "Chapter N" appears only in a book without headings.
 - **The needs-review panel** shows each copy's path from the folder the copies share, not the full server path.
 
@@ -294,6 +296,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 - **Aa** holds the page colour (Day · Sepia · Dusk · Night), text size, layout (Pages · Scrolling) and **Keep playing while I read**. The page colour follows the app theme until the reader picks one.
 - A disabled **Listen from here** explains itself in one line when tapped (see "The switch moment").
 - The landing highlight after a switch is unchanged.
+- **The book's own contents page** works: an entry that is one link into the book opens there (a chapter's start, or the paragraph its `#id` names), from anywhere on the entry, edge-zone taps included. Links out of the book, and links inside prose, stay plain text.
 
 **Follow-along mini player** ("Keep playing while I read")
 - **The bar:** a floating bar at the bottom of the page, in the cover tint. Left to right: a small cover with its progress bar, the chapter, time left and speed, then ‹¶, play/pause and ¶›. Tapping the cover or the text opens the full player. The page number is hidden while the bar is up.

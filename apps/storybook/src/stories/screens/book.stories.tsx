@@ -366,6 +366,151 @@ export const Contents: Story = {
   },
 };
 
+/**
+ * The fixture with the book's own contents page first: one link per entry, to a chapter's
+ * start and to a paragraph inside chapter III (an `#id` link); `more` entries after them
+ * make the contents run over several pages.
+ */
+function withContents(more = 0): MockBook {
+  const c = mockBook.content;
+  const entry = (text: string, to: number, n = 0): ContentBlock => ({
+    id: `0:/toc[${to}/${n}]`,
+    spine: 0,
+    kind: "paragraph",
+    text,
+    link: c[to]?.id,
+  });
+  const contents: ContentBlock[] = [
+    { id: "0:/toc", spine: 0, kind: "heading", text: "CONTENTS" },
+    entry("II. The Open Road", 10),
+    entry("Into the Wild Wood", 20),
+    ...Array.from({ length: more }, (_, n) =>
+      entry(
+        `Part ${n + 1}: by the river, on the open road and into the Wild Wood`,
+        10,
+        n,
+      ),
+    ),
+  ];
+  return {
+    ...mockBook,
+    content: [...contents, ...c.map((b) => ({ ...b, spine: b.spine + 1 }))],
+    map: mockBook.map && {
+      ...mockBook.map,
+      blocks: [
+        ...contents.map((b) => ({
+          id: b.id,
+          state: "unresolved" as const,
+          startMs: null,
+        })),
+        ...mockBook.map.blocks,
+      ],
+      anchors: mockBook.map.anchors.map(([t, i]) => [t, i + contents.length]),
+    },
+    position: null,
+  };
+}
+
+/**
+ * A tap on a contents entry opens its chapter, even at the entry's left end, inside the
+ * previous-page zone: the link wins.
+ */
+export const ContentsPageLinks: Story = {
+  args: { client: client(withContents()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const entry = await canvas.findByRole("button", {
+      name: "II. The Open Road",
+    });
+    await laidOut(canvasElement);
+    const r = entry.getBoundingClientRect();
+    const left = canvasElement.ownerDocument.elementFromPoint(
+      r.left + 4,
+      r.top + r.height / 2,
+    );
+    await expect(left).toBe(entry);
+    await userEvent.pointer({
+      keys: "[MouseLeft]",
+      target: entry,
+      coords: { clientX: r.left + 4, clientY: r.top + r.height / 2 },
+    });
+    await expect(
+      await canvas.findByRole("heading", { name: /^II\./, level: 2 }),
+    ).toBeVisible();
+  },
+};
+
+/** An entry to a paragraph inside a chapter (an `#id` link) opens at that paragraph. */
+export const ContentsLinkToParagraph: Story = {
+  args: { client: client(withContents()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const entry = await canvas.findByRole("button", {
+      name: "Into the Wild Wood",
+    });
+    await laidOut(canvasElement);
+    const page = entry.closest("article")?.parentElement as HTMLElement;
+    await userEvent.click(entry);
+    await waitFor(() => {
+      const target = block(canvasElement, 23).getBoundingClientRect();
+      const shown = page.getBoundingClientRect();
+      expect(target.left).toBeGreaterThanOrEqual(shown.left);
+      expect(target.right).toBeLessThanOrEqual(shown.right);
+    });
+  },
+};
+
+/** A long contents page, with nothing synced, so Listen says why in a pill. */
+const longContents = (): MockBook => ({ ...withContents(80), map: null });
+
+/** A pill floating over the contents takes its own taps: an entry under it doesn't. */
+export const ContentsUnderAPill: Story = {
+  args: { client: client(longContents()) },
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Listen from here · not synced" }),
+    );
+    await userEvent.keyboard("{Escape}");
+    const pill = canvas.getByRole("status").getBoundingClientRect();
+    const doc = canvasElement.ownerDocument;
+    // A spot of the pill with an entry under it.
+    const spots = Array.from({ length: 50 }, (_, k) => [
+      pill.left + ((k % 10) + 0.5) * (pill.width / 10),
+      pill.top + (Math.floor(k / 10) + 0.5) * (pill.height / 5),
+    ]);
+    const over = spots
+      .map(([x = 0, y = 0]) => doc.elementsFromPoint(x, y))
+      .find((at) => at.some((e) => e.hasAttribute("data-link")));
+    if (!over) throw new Error("no entry under the pill");
+    await expect(over[0]?.closest("[role=status]")).not.toBeNull();
+  },
+};
+
+/** Tabbing to an entry on the next page turns to that whole page, not part-way to it. */
+export const ContentsTabToNextPage: Story = {
+  args: { client: client(longContents()) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const before = await laidOut(canvasElement);
+    const first = canvas.getByRole("button", { name: "II. The Open Road" });
+    const page = first.closest("article")?.parentElement as HTMLElement;
+    const shown = page.getBoundingClientRect();
+    const off = canvas
+      .getAllByRole("button", { name: /^Part / })
+      .find((b) => b.getBoundingClientRect().left >= shown.right);
+    if (!off) throw new Error("the contents fit one page");
+    off.focus();
+    await waitFor(() =>
+      expect(pageNumber(canvasElement)).toBeGreaterThan(before),
+    );
+    await expect(page.scrollLeft % page.clientWidth).toBe(0);
+    const at = off.getBoundingClientRect();
+    await expect(at.left).toBeGreaterThanOrEqual(shown.left);
+    await expect(at.right).toBeLessThanOrEqual(shown.right);
+  },
+};
+
 /** Edge taps turn the page; the page number follows. A click leaves no focus tint behind. */
 export const TurnPage: Story = {
   play: async ({ canvasElement }) => {

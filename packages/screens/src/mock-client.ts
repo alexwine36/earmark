@@ -207,6 +207,8 @@ function buildBook(): MockBook {
       jobs: { queued: 0, leased: 0, done: 40, failed: 0 },
       audioMs: [t + 5000],
       audioChapters: [],
+      description:
+        "Meet little Mole, willful Ratty, Badger the wise, and Toad, the conceited, boastful, irrepressible lover of motor-cars.\n\nWhen Mole leaves his spring-cleaning for the river bank, he finds a friend in Ratty, and a world of boating, picnics and adventure beyond the Wild Wood. Their friendship carries them through Toad's escapades, a hard winter and a return home, in one of the best-loved stories in English.\n\nThis edition is narrated in full.",
     },
     content,
     map: { blocks, anchors },

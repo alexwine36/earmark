@@ -97,6 +97,11 @@ export type BookDetail = {
 	 *  that has none.
 	 */
 	audioChapters: AudioChapter[],
+	/**
+	 *  What the book is about, from its own metadata, as plain text: paragraphs split by a
+	 *  blank line. `null` when its files don't say.
+	 */
+	description?: string | null,
 } & LibraryBook;
 
 /**  One block of the book's text, in reading order, as the reader renders it. */
@@ -107,6 +112,11 @@ export type ContentBlock = {
 	spine: number,
 	/**  Display text; alt text for images. */
 	text: string,
+	/**
+	 *  A contents entry's target: the id of the block a tap opens at. `null` for a block
+	 *  that isn't one link into the book.
+	 */
+	link?: string | null,
 } & BlockKind;
 
 /**  The sizes a cover is served in. */

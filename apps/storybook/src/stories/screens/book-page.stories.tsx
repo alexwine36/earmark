@@ -60,6 +60,12 @@ export const WithCover: Story = {
     ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("listen");
+    // The synopsis, a few lines of it until More.
+    const about = canvas.getByRole("region", { name: "About this book" });
+    await expect(about).toHaveTextContent(/^Meet little Mole/);
+    const more = within(about).getByRole("button", { name: "More" });
+    await userEvent.click(more);
+    await expect(more).toHaveTextContent("Less");
     await expect(
       canvas.queryByRole("region", { name: "Needs review" }),
     ).toBeNull();
@@ -81,6 +87,46 @@ export const ChapterTap: Story = {
     await expect(args.onOpen).toHaveBeenCalledWith("read", {
       block: start?.id,
     });
+  },
+};
+
+/**
+ * A short synopsis fits its four lines, so no More; narrowed (a phone turned), it runs over
+ * them and More comes.
+ */
+export const SynopsisReflows: Story = {
+  args: {
+    client: mockClient(
+      undefined,
+      as({
+        description:
+          "Mole leaves his spring-cleaning for the river bank, and finds a friend in Ratty, and a world of boating and picnics beyond the Wild Wood.",
+      }),
+    ),
+  },
+  render: function Render(args) {
+    const [width, setWidth] = useState(768);
+    return (
+      <div style={{ width }}>
+        <button type="button" onClick={() => setWidth(200)}>
+          Narrow
+        </button>
+        <BookPage {...args} />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const about = await canvas.findByRole("region", {
+      name: "About this book",
+    });
+    await expect(
+      within(about).queryByRole("button", { name: "More" }),
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Narrow" }));
+    await expect(
+      await within(about).findByRole("button", { name: "More" }),
+    ).toBeInTheDocument();
   },
 };
 
@@ -188,18 +234,38 @@ export const AudiobookOnlyDark: Story = {
 
 export const WithCoverDark: Story = { globals: { theme: "dark" } };
 
-/** No cover in the files: the generated one, on a neutral header. */
+/**
+ * No cover and no synopsis in the files: the generated cover, on a neutral header. Not
+ * started, so the chapters are folded away, with their count.
+ */
 export const WithoutCover: Story = {
   args: {
     client: mockClient(
       undefined,
-      as({ title: "Frankenstein", author: "Mary Shelley" }, false),
+      as(
+        { title: "Frankenstein", author: "Mary Shelley", description: null },
+        false,
+      ),
     ),
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Not started")).toBeInTheDocument();
     await expect(
-      await within(canvasElement).findByText("Not started"),
+      canvas.queryByRole("region", { name: "About this book" }),
+    ).toBeNull();
+    const chapters = canvas.getByRole("group");
+    await expect(chapters).not.toHaveAttribute("open");
+    await expect(
+      canvas.getByRole("heading", { name: "Chapters" }),
     ).toBeInTheDocument();
+    await userEvent.click(canvas.getByText("Chapters", { selector: "span" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /II\. The Open Road/ }),
+    );
+    await expect(args.onOpen).toHaveBeenCalledWith("read", {
+      block: mockBook.content.find((b) => b.text === "II. The Open Road")?.id,
+    });
   },
 };
 

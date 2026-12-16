@@ -241,6 +241,9 @@ pub struct BookDetail {
     /// The audiobook's chapters in play order; empty without audio, or with a single file
     /// that has none.
     pub audio_chapters: Vec<AudioChapter>,
+    /// What the book is about, from its own metadata, as plain text: paragraphs split by a
+    /// blank line. `null` when its files don't say.
+    pub description: Option<String>,
 }
 
 /// One block of the book's text, in reading order, as the reader renders it.
@@ -255,6 +258,9 @@ pub struct ContentBlock {
     pub kind: BlockKind,
     /// Display text; alt text for images.
     pub text: String,
+    /// A contents entry's target: the id of the block a tap opens at. `null` for a block
+    /// that isn't one link into the book.
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

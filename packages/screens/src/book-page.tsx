@@ -2,8 +2,14 @@ import type { Mode, PairedBy, State } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowLeft, BookOpen, Headphones } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, ChevronDown, Headphones } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useAuth } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
@@ -22,7 +28,10 @@ import { coverProgress, formats, shortPaths } from "./library-state";
 /** Where to open the book instead of the saved position: a chapter's start. */
 export type OpenAt = { block?: string; ms?: number };
 
-/** The book page (docs/ux.md): cover and title, Read / Listen, review, sync map, chapters. */
+/**
+ * The book page (docs/ux.md): cover and title, Read / Listen, synopsis, review, sync map,
+ * chapters.
+ */
 export function BookPage({
   client,
   bookId,
@@ -209,6 +218,10 @@ export function BookPage({
           />
         </section>
 
+        {book.description && (
+          <Synopsis key={book.description} text={book.description} />
+        )}
+
         {admin && book.match.state === "needsReview" && (
           <ReviewPanel book={book} client={client} onReview={review} />
         )}
@@ -256,43 +269,103 @@ export function BookPage({
         )}
 
         {rows.length > 0 && (
+          // Folded under the synopsis; open once started, to show where the book is up to.
+          // The heading sits outside the toggle, whose contents a screen reader flattens.
           <section aria-labelledby="chapters">
-            <h2 id="chapters" className="mb-1 text-sm font-semibold">
+            <h2 id="chapters" className="sr-only">
               Chapters
             </h2>
-            <ol>
-              {rows.map((c, k) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
-                  key={k}
-                  className={cn(
-                    "border-b",
-                    c.nested && "pl-5 text-muted-foreground",
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={c.open}
-                    aria-current={k === here || undefined}
-                    className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors duration-150 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold aria-[current]:text-primary"
-                  >
-                    <span className="flex-1">{c.title}</span>
-                    {c.state && (
-                      <span
-                        className={cn(
-                          "size-2 rounded-full",
-                          STATE_FILL[c.state],
-                        )}
-                      />
+            <details open={!!position} className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                <span className="font-semibold">Chapters</span>
+                <span className="text-muted-foreground">{rows.length}</span>
+                <ChevronDown
+                  aria-hidden
+                  className="ml-auto size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+                />
+              </summary>
+              <ol>
+                {rows.map((c, k) => (
+                  <li
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per book
+                    key={k}
+                    className={cn(
+                      "border-b",
+                      c.nested && "pl-5 text-muted-foreground",
                     )}
-                  </button>
-                </li>
-              ))}
-            </ol>
+                  >
+                    <button
+                      type="button"
+                      onClick={c.open}
+                      aria-current={k === here || undefined}
+                      className="flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors duration-150 outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold aria-[current]:text-primary"
+                    >
+                      <span className="flex-1">{c.title}</span>
+                      {c.state && (
+                        <span
+                          className={cn(
+                            "size-2 rounded-full",
+                            STATE_FILL[c.state],
+                          )}
+                        />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </details>
           </section>
         )}
       </div>
     </main>
+  );
+}
+
+/** What the book is about: a few lines, and "More" for the rest when there's more. */
+function Synopsis({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  // Measured while clamped (open, nothing overflows), again on a resize (rotation) and once
+  // the reading font has loaded: it swaps in after the first layout.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (open || !el) return;
+    let live = true;
+    const measure = () =>
+      live && setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    document.fonts?.ready.then(measure);
+    return () => {
+      live = false;
+      ro.disconnect();
+    };
+  }, [open]);
+  return (
+    <section aria-label="About this book">
+      <p
+        ref={ref}
+        className={cn(
+          "font-reading leading-relaxed whitespace-pre-line",
+          !open && "line-clamp-4",
+        )}
+      >
+        {text}
+      </p>
+      {long && (
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto px-0"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Less" : "More"}
+        </Button>
+      )}
+    </section>
   );
 }
 

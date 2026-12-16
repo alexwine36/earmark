@@ -61,13 +61,16 @@ pub struct Meta {
     pub identifiers: Vec<String>,
     /// The EPUB's sort key for its first author ("Le Guin, Ursula K."), if it has one.
     pub author_sort: Option<String>,
+    /// What the book is about, as plain text: the EPUB's `dc:description`, the audio's
+    /// `description` or `comment` tag.
+    pub description: Option<String>,
 }
 
 impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
     /// titles are chapters) the title; the album artist, else the artist, which may list
     /// several names split by `;`, `&`, `/`, `,` or ` and ` (not "Tetlock, Philip E."); the
-    /// ISBN and ASIN.
+    /// ISBN and ASIN; the synopsis, else the description, else the comment, as written.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
         let get = |k: &str| tags.get(k).filter(|v| !v.is_empty());
@@ -103,6 +106,8 @@ impl Meta {
                 .iter()
                 .filter_map(|k| get(k).cloned())
                 .collect(),
+            // `synopsis` is iTunes' long description; `description` may be its first 255 characters.
+            description: tag(&["synopsis", "description", "comment"]).cloned(),
             ..Self::default()
         }
     }
@@ -384,6 +389,8 @@ pub struct Book {
     pub author: String,
     /// The first author as the copy shown sorts them, if its metadata says (an EPUB's).
     pub author_sort: Option<String>,
+    /// The in-use ebook's description, else the audiobook's.
+    pub description: Option<String>,
     /// The EPUB in use, if any.
     pub ebook: Vec<File>,
     /// The audiobook in use, in play order, if any.
@@ -907,6 +914,10 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
             title: main.title.clone(),
             author: main.author.clone(),
             author_sort: main.item.meta.author_sort.clone(),
+            description: [e, a]
+                .into_iter()
+                .flatten()
+                .find_map(|g| items[groups[g][0]].meta.description.clone()),
             ebook: files(e),
             audiobook: files(a),
             keys,

@@ -493,6 +493,28 @@ fn books_carry_the_files_in_use_and_every_file_as_keys() {
     assert_eq!(franklin.ebook[0].path, FRANKLIN_EBOOK);
     assert_eq!(franklin.audiobook[0].path, FRANKLIN_NESTED);
     assert_eq!(franklin.keys.len(), 3, "the unused copy's file too");
+    assert_eq!(franklin.description, None);
+    let about = |found: &mut [Item], path: &str, d: &str| {
+        let i = found.iter_mut().find(|i| i.files[0].path == path).unwrap();
+        i.meta.description = Some(d.into());
+    };
+    about(&mut found, FRANKLIN_NESTED, "Told aloud.");
+    let described = |found: &[Item]| {
+        match_books(found, &[], &HashSet::new())
+            .remove(0)
+            .description
+    };
+    assert_eq!(
+        described(&found).as_deref(),
+        Some("Told aloud."),
+        "the audiobook's, alone"
+    );
+    about(&mut found, FRANKLIN_EBOOK, "Written.");
+    assert_eq!(
+        described(&found).as_deref(),
+        Some("Written."),
+        "the ebook's first"
+    );
     let parts: Vec<&str> = books[1].audiobook.iter().map(|f| f.path.as_str()).collect();
     assert!(parts[0].ends_with("(1).mp3") && parts[1].ends_with("(2).mp3"));
 }
@@ -674,6 +696,26 @@ fn reads_tags() {
     );
     assert_eq!(m.title.as_deref(), Some("Good Omens"));
     assert_eq!(m.authors, ["Terry Pratchett", "Neil Gaiman"]);
+    assert_eq!(m.description, None);
+    let about = tags(&[
+        ("comment", "Read by the author."),
+        ("description", "A story."),
+    ]);
+    assert_eq!(
+        Meta::from_tags(&about, false).description.as_deref(),
+        Some("A story.")
+    );
+    // iTunes: the description cut at 255 characters, the whole of it as the synopsis.
+    let itunes = tags(&[("description", "A sto"), ("synopsis", "A story, whole.")]);
+    assert_eq!(
+        Meta::from_tags(&itunes, false).description.as_deref(),
+        Some("A story, whole.")
+    );
+    let comment = tags(&[("comment", "Read by the author."), ("description", "")]);
+    assert_eq!(
+        Meta::from_tags(&comment, false).description.as_deref(),
+        Some("Read by the author.")
+    );
     let unruly = tags(&[("title", "Unruly"), ("album", "")]);
     let m = Meta::from_tags(&unruly, false);
     assert_eq!((m.title.as_deref(), m.authors.len()), (Some("Unruly"), 0));

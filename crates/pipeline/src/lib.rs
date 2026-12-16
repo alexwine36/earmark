@@ -99,6 +99,7 @@ pub fn content_blocks(book: &Book) -> Vec<ContentBlock> {
                 text::Kind::Image { href } => BlockKind::Image { href: href.clone() },
             },
             text: b.text.clone(),
+            link: b.link.clone(),
         })
         .collect()
 }

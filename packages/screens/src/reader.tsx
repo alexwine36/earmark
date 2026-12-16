@@ -328,6 +328,16 @@ export function Reader(p: ReaderProps) {
     [page, pages, toChapter, toPageHere],
   );
 
+  /**
+   * Tabbing to a contents entry on another page scrolls the clipped pages part-way to it:
+   * turn to its whole page instead.
+   */
+  const onFocus = (e: React.FocusEvent) => {
+    const hit = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+    const k = hit ? pageOf(Number(hit.dataset.i)) : undefined;
+    if (k !== undefined) toPageHere(k);
+  };
+
   /** Goes to block `i` by hand: Contents. */
   const go = (i: number) => {
     onManual();
@@ -402,9 +412,13 @@ export function Reader(p: ReaderProps) {
   /**
    * A tap in the middle shows the controls (not on a button, a link or a selection). While
    * following along, a tap on a paragraph picks it instead; a second tap on it shows them.
+   * A tap on a contents entry goes where it links.
    */
   const onClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
+    const link = t.closest<HTMLElement>("[data-link]")?.dataset.link;
+    const to = link ? blocks.findIndex((b) => b.id === link) : -1;
+    if (to >= 0 && !endsSwipe()) return go(to);
     if (t.closest("button, a")) return;
     if (endsSwipe() || getSelection()?.isCollapsed === false) return;
     const hit = t.closest<HTMLElement>("[data-i]");
@@ -498,6 +512,7 @@ export function Reader(p: ReaderProps) {
         >
           <article
             aria-label="Book text"
+            onFocus={paged ? onFocus : undefined}
             className="hyphens-auto text-justify font-reading leading-[1.6] text-pretty [&_h2+p]:indent-0 [&>p:first-child]:indent-0"
             style={
               paged
@@ -578,7 +593,8 @@ export function Reader(p: ReaderProps) {
         ) : (
           <>
             {pageNotice && (
-              <div className="absolute inset-x-3 bottom-full mx-auto flex max-w-xl flex-col items-center gap-2">
+              // Above the contents entries, which sit above the page's tap zones.
+              <div className="absolute inset-x-3 bottom-full z-20 mx-auto flex max-w-xl flex-col items-center gap-2">
                 {notice}
               </div>
             )}
@@ -805,13 +821,25 @@ const Block = memo(function Block({
     "data-narrator": narrator ? "" : undefined,
     "data-picked": picked ? "" : undefined,
   };
+  // A contents entry: raised over the page-turn zones, so a tap on it is never a turn.
+  const text = b.link ? (
+    <button
+      type="button"
+      data-link={b.link}
+      className="relative z-10 cursor-pointer text-start underline decoration-current/30 underline-offset-[0.2em] hover:decoration-current"
+    >
+      {b.text}
+    </button>
+  ) : (
+    b.text
+  );
   if (b.kind === "heading")
     return (
       <h2
         {...attrs}
         className="mt-[1.5em] mb-[1em] text-center text-[1.3em] leading-tight font-medium text-balance break-after-avoid"
       >
-        {b.text}
+        {text}
       </h2>
     );
   if (b.kind === "image")
@@ -828,7 +856,7 @@ const Block = memo(function Block({
     ) : null;
   return (
     <p {...attrs} className="indent-[1.4em]">
-      {b.text}
+      {text}
     </p>
   );
 });

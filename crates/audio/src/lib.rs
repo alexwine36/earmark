@@ -78,11 +78,38 @@ pub fn sort_numeric<P: AsRef<Path>>(paths: &mut [P]) {
 
 /// The file's container-level tags (`album`, `artist`, ...), keys lowercased.
 pub fn probe_tags(path: &Path) -> Result<HashMap<String, String>> {
-    Ok(ffprobe(path, "format_tags", "default=noprint_wrappers=1")?
-        .lines()
-        .filter_map(|l| l.strip_prefix("TAG:")?.split_once('='))
-        .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
-        .collect())
+    Ok(
+        compact_fields(ffprobe(path, "format_tags", "compact=p=0")?.trim_end())
+            .into_iter()
+            .filter_map(|f| {
+                let (k, v) = f.strip_prefix("tag:")?.split_once('=')?;
+                Some((k.to_lowercase(), v.trim().to_string()))
+            })
+            .collect(),
+    )
+}
+
+/// One line of ffprobe's compact format: its `|`-separated fields, unescaped (`\n` is a
+/// line break again, `\|` a `|`).
+fn compact_fields(line: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        let field = fields.last_mut().expect("starts with one");
+        match c {
+            '|' => fields.push(String::new()),
+            '\\' => field.push(match chars.next() {
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some('b') => '\u{8}',
+                Some('f') => '\u{c}',
+                e => e.unwrap_or(c),
+            }),
+            c => field.push(c),
+        }
+    }
+    fields
 }
 
 /// `probe` on each file, up to eight files at a time; the results in the files' order.
@@ -114,21 +141,14 @@ pub fn probe_chapters(path: &Path) -> Result<Vec<(u64, String)>> {
     )?
     .lines()
     .filter_map(|l| {
-        let (start, title) = l.split_once('|').unwrap_or((l, ""));
-        let secs: f64 = start.trim().parse().ok()?;
-        // The compact format escapes `\` and `|` with a backslash, and line breaks as `\n`
-        // and the like: a space in a title.
-        let mut chars = title.trim().chars();
-        let mut name = String::new();
-        while let Some(c) = chars.next() {
-            name.push(match c {
-                '\\' => match chars.next() {
-                    Some('n' | 'r' | 't' | 'b' | 'f') => ' ',
-                    e => e.unwrap_or(c),
-                },
-                c => c,
-            });
-        }
+        let mut fields = compact_fields(l).into_iter();
+        let secs: f64 = fields.next()?.trim().parse().ok()?;
+        // A line break in a title is a space.
+        let name = fields
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .replace(char::is_control, " ");
         Some(((secs * 1000.0) as u64, name))
     })
     .collect())
@@ -444,6 +464,7 @@ mod tests {
             ])
             .args(["-t", "0.2", "-metadata", "album=Unruly", "-metadata"])
             .arg("album_artist=David Mitchell")
+            .args(["-metadata", "description=One.\n\nTwo."])
             .arg(&path)
             .status()
             .unwrap()
@@ -454,6 +475,10 @@ mod tests {
         assert_eq!(
             tags.get("album_artist").map(String::as_str),
             Some("David Mitchell")
+        );
+        assert_eq!(
+            tags.get("description").map(String::as_str),
+            Some("One.\n\nTwo.")
         );
         std::fs::remove_file(path).ok();
     }
