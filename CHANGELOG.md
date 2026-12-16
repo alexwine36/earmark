@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.6.0](https://github.com/alexwine36/earmark/releases/tag/v0.6.0) (2026-12-16)
+
+### Features
+
+#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.
+
+Split any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)
+
+#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.
+
+The book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)
+
+#### Chapters take their names and nesting from the book's own table of contents when it has one: a part with its chapters inside it, the notes' sections inside Notes, and a chapter that starts partway through a file.
+
+Which chapters count toward the sync is decided as before, so the sync line doesn't change. The reader's header names the chapter at the reading line.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #86](https://github.com/alexwine36/earmark/pull/86) · _Closed issues:_ [#33](https://github.com/alexwine36/earmark/issues/33) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)
+
+#### Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like "(Dune Chronicles #2)") and its narrator.
+
+The book page says "Narrated by …", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: "What If 2 - …" is a sequel, a year on one title only or a track number isn't, and "Part One"/"Part Two" and "Book 1"/"Book I" are read as numbers.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #89](https://github.com/alexwine36/earmark/pull/89) · _Closed issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)
+
+### Fixes
+
+- **Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile.** If the new run fails, the old sync stays and the book shows why.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #85](https://github.com/alexwine36/earmark/pull/85) · _Closed issues:_ [#36](https://github.com/alexwine36/earmark/issues/36) · _Related issues:_ [#71](https://github.com/alexwine36/earmark/issues/71)
+
 ## [0.5.0](https://github.com/alexwine36/earmark/releases/tag/v0.5.0) (2026-12-16)
 
 ### Features
