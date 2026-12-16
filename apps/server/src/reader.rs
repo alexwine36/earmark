@@ -151,7 +151,8 @@ pub async fn content(
     )
 }
 
-/// The latest block map: final once the book is ready, partial while it's processing.
+/// The latest block map: final once the book is ready, partial while it's processing; after
+/// Sync again, the one it had until the new run is ready.
 /// `null` if it doesn't fit the book's text (the EPUB changed since it was processed).
 pub async fn map(
     State(s): State<Shared>,
