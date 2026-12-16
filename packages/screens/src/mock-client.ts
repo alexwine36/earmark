@@ -23,6 +23,7 @@ export const mockBooks: LibraryBook[] = [
   {
     id: "willows",
     addedAt: 1,
+    timesFinished: 0,
     title: "The Wind in the Willows",
     author: "Kenneth Grahame",
     progress: 6,
@@ -39,6 +40,7 @@ export const mockBooks: LibraryBook[] = [
   {
     id: "middlemarch",
     addedAt: 2,
+    timesFinished: 0,
     title: "Middlemarch",
     author: "George Eliot",
     progress: 0,
@@ -54,6 +56,7 @@ export const mockBooks: LibraryBook[] = [
   {
     id: "frankenstein",
     addedAt: 4,
+    timesFinished: 0,
     title: "Frankenstein",
     author: "Mary Shelley",
     progress: 0,
@@ -65,6 +68,7 @@ export const mockBooks: LibraryBook[] = [
   {
     id: "dracula",
     addedAt: 3,
+    timesFinished: 0,
     title: "Dracula",
     author: "Bram Stoker",
     progress: 0,
@@ -95,6 +99,7 @@ export const mockBooks: LibraryBook[] = [
   {
     id: "persuasion",
     addedAt: 5,
+    timesFinished: 0,
     title: "Persuasion",
     author: "Jane Austen",
     progress: 100,
@@ -111,6 +116,7 @@ export const mockBooks: LibraryBook[] = [
 export const mockDuplicates: LibraryBook = {
   id: "emma",
   addedAt: 6,
+  timesFinished: 0,
   title: "Emma",
   author: "Jane Austen",
   progress: 0,
@@ -370,6 +376,7 @@ export function mockClient(
   let users = mockUsers();
   let marks = book.bookmarks ?? [];
   let decisions = mockDecisions;
+  let { detail, position } = book;
   const find = (id: string) => {
     const u = users.find((u) => u.id === id);
     if (!u) throw new Error("There's no such user.");
@@ -470,10 +477,11 @@ export function mockClient(
     auditLog: async () => mockAudit,
     listBooks: async () => books,
     health: async () => ({ ok: true, version: "0.1.0", scan }),
-    getBook: async () => book.detail,
+    // The server's speed: the position's, else the one it had before "Mark as not started".
+    getBook: async () => ({ ...detail, rate: position?.rate ?? detail.rate }),
     getContent: async () => book.content,
     getMap: async () => book.map,
-    getPosition: async () => book.position,
+    getPosition: async () => position,
     // The server's search, roughly: case aside, a block's first match, with text around it.
     search: async (_, q) =>
       book.content.flatMap((b) => {
@@ -490,6 +498,18 @@ export function mockClient(
         ];
       }),
     savePosition: async () => {},
+    setFinished: async (_, finished) => {
+      detail = { ...detail, finishedAt: finished ? Date.now() : null };
+    },
+    forgetPosition: async () => {
+      detail = {
+        ...detail,
+        finishedAt: null,
+        openedAt: null,
+        rate: position?.rate ?? detail.rate,
+      };
+      position = null;
+    },
     bookmarks: async () => marks,
     addBookmark: async (_, b) => {
       const made: Bookmark = {

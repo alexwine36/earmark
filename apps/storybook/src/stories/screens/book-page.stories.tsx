@@ -72,6 +72,45 @@ export const WithCover: Story = {
   },
 };
 
+/**
+ * The marks, quiet at the end of the place line: finished, the line says so, and "Mark as
+ * not finished" brings the place back; "Mark as not started" asks first, then forgets it.
+ */
+export const MarkFinished: Story = {
+  args: { client: mockClient(undefined, as({})) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const place = /^I\. The River Bank · /;
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Mark as finished" }),
+    );
+    await expect(await canvas.findByText("Finished")).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Mark as not finished" }),
+    );
+    await expect(await canvas.findByText(place)).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Mark as not started" }),
+    );
+    const ask = within(await within(document.body).findByRole("dialog"));
+    await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    await expect(canvas.getByText(place)).toBeInTheDocument();
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Mark as not started" }),
+    );
+    await userEvent.click(
+      within(await within(document.body).findByRole("dialog")).getByRole(
+        "button",
+        { name: "Mark as not started" },
+      ),
+    );
+    await expect(await canvas.findByText("Not started")).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: "Mark as not started" }),
+    ).toBeNull();
+  },
+};
+
 /** Tapping a chapter opens the reader at its start. */
 export const ChapterTap: Story = {
   play: async ({ args, canvasElement }) => {

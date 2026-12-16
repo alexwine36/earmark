@@ -226,6 +226,128 @@ export const AudioTimeInRead: Story = {
   },
 };
 
+const finish = fn(async () => {});
+const keep = fn(async () => {});
+/**
+ * A book finished at its end opens at its start, not at the end, and nothing is
+ * saved until the reader moves: it stays finished, and its place stays as it was.
+ */
+export const FinishedOpensAtStart: Story = {
+  args: {
+    client: {
+      ...client({
+        ...book({ index: 22 }),
+        detail: { ...mockBook.detail, finishedAt: 1 },
+      }),
+      setFinished: finish,
+      savePosition: keep,
+    },
+  },
+  beforeEach: () => {
+    finish.mockClear();
+    keep.mockClear();
+  },
+  play: async ({ canvasElement }) => {
+    const text = await within(canvasElement).findByRole("article", {
+      name: "Book text",
+    });
+    await expect(block(text, 0)).toBeInTheDocument();
+    await expect(text.querySelector('[data-i="22"]')).toBeNull();
+    await expectPlayhead(start(0));
+    // Past the saver's 2 s debounce.
+    await new Promise((r) => setTimeout(r, 2500));
+    await expect(finish).not.toHaveBeenCalled();
+    await expect(keep).not.toHaveBeenCalled();
+  },
+};
+
+/** The fixture with Notes after chapter III, as many books end. */
+const withNotes = (index: number | string): MockBook => {
+  const spine = Math.max(...mockBook.content.map((b) => b.spine)) + 1;
+  const b = book({ index: typeof index === "number" ? index : 0 });
+  return {
+    ...b,
+    content: [
+      ...mockBook.content,
+      { id: "n1", spine, kind: "heading", text: "Notes" },
+      { id: "n2", spine, kind: "paragraph", text: "1. Where the river rises." },
+    ],
+    position:
+      typeof index === "string" && b.position
+        ? { ...b.position, blockId: index }
+        : b.position,
+  };
+};
+
+/** Opened at the last narrated block (the end of chapter III): the save there finishes it. */
+export const ReachingTheEndFinishes: Story = {
+  args: { client: { ...client(withNotes(22)), setFinished: finish } },
+  beforeEach: () => finish.mockClear(),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("article", { name: "Book text" });
+    await waitFor(
+      () => expect(finish).toHaveBeenCalledWith(expect.anything(), true, false),
+      { timeout: 3000 },
+    );
+  },
+};
+
+/** In the Notes after it, the book isn't finished: they aren't narrated. */
+export const NotesDontFinish: Story = {
+  args: { client: { ...client(withNotes("n1")), setFinished: finish } },
+  beforeEach: () => finish.mockClear(),
+  play: async ({ canvasElement }) => {
+    const text = await within(canvasElement).findByRole("article", {
+      name: "Book text",
+    });
+    await expect(text).toHaveTextContent("Where the river rises.");
+    // Past the saver's 2 s debounce.
+    await new Promise((r) => setTimeout(r, 2500));
+    await expect(finish).not.toHaveBeenCalled();
+  },
+};
+
+const kept = fn(async (_id: string, _p: unknown) => {});
+/**
+ * Marked finished by mistake in chapter II: it opens there, not at its start, and turning
+ * the page saves on from there and cancels the mark.
+ */
+export const MarkedFinishedMidBook: Story = {
+  args: {
+    client: {
+      ...client({
+        ...book({ index: 10 }),
+        detail: { ...mockBook.detail, finishedAt: 1 },
+      }),
+      setFinished: finish,
+      savePosition: kept,
+    },
+  },
+  beforeEach: () => {
+    finish.mockClear();
+    kept.mockClear();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const text = await canvas.findByRole("article", { name: "Book text" });
+    await expect(block(text, 10)).toBeInTheDocument();
+    await expect(text.querySelector('[data-i="0"]')).toBeNull();
+    await laidOut(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    const at = (id: string) => mockBook.content.findIndex((b) => b.id === id);
+    await waitFor(
+      () => {
+        const saved = kept.mock.lastCall?.[1] as
+          | { blockId: string }
+          | undefined;
+        expect(at(saved?.blockId ?? "")).toBeGreaterThanOrEqual(10);
+      },
+      { timeout: 4000 },
+    );
+    await expect(finish).toHaveBeenCalledWith(expect.anything(), false, false);
+  },
+};
+
 const saved = fn(async () => {});
 /**
  * Both formats, but the text didn't load: the audio still plays, with a word on the ebook,

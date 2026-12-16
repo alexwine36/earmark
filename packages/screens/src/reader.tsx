@@ -39,6 +39,8 @@ export type Wash = { kind: State; index: number; lo: number; hi: number };
 
 type ReaderProps = {
   blocks: ContentBlock[];
+  /** The narrated book's last block (`narratedEnd`), reported once it's on screen. */
+  end: number;
   /** Each chapter's (spine item's) first and last block index. */
   ranges: Map<number, [number, number]>;
   assetUrl: (href: string) => string;
@@ -163,24 +165,28 @@ export function Reader(p: ReaderProps) {
   }, []);
 
   /**
-   * The position to report for block `i` at the reading line: the book's last block once
-   * its end is on screen, so finishing the book counts as finished.
+   * The position to report for block `i` at the reading line: the narrated book's last
+   * block once its end is on screen, so reaching it finishes the book, else the book's
+   * last block once that's on screen, so its progress is full.
    */
   const reported = useCallback(
     (i: number) => {
       const el = outer.current;
-      const end = blocks.length - 1;
-      const rects = el?.querySelector(`[data-i="${end}"]`)?.getClientRects();
-      const box = rects?.[rects.length - 1];
-      if (!el || !box) return i;
+      if (!el) return i;
       const o = el.getBoundingClientRect();
-      const shown =
-        box.left >= o.left - 1 &&
-        box.right <= o.right + 1 &&
-        box.bottom <= o.bottom + 1;
-      return shown ? end : i;
+      const shown = (at: number) => {
+        const rects = el.querySelector(`[data-i="${at}"]`)?.getClientRects();
+        const box = rects?.[rects.length - 1];
+        return (
+          !!box &&
+          box.left >= o.left - 1 &&
+          box.right <= o.right + 1 &&
+          box.bottom <= o.bottom + 1
+        );
+      };
+      return [p.end, blocks.length - 1].find((at) => at >= i && shown(at)) ?? i;
     },
-    [blocks],
+    [blocks, p.end],
   );
 
   const showPage = useCallback(

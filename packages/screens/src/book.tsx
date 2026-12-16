@@ -11,7 +11,7 @@ import {
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   pageColor,
   type Settings,
@@ -19,8 +19,12 @@ import {
   useSettings,
 } from "./book-hooks";
 import {
+  afterSave,
+  atEnd,
   chapterKeys,
   charStarts,
+  type Finishing,
+  narratedEnd,
   savedMs,
   sentenceAt,
   spineRanges,
@@ -209,7 +213,23 @@ function Book({
     [client, bookId],
   );
 
-  const [first] = useState(() => startIndex(blocks, block, position?.blockId));
+  const end = useMemo(() => narratedEnd(blocks, list), [blocks, list]);
+  // A finished book whose place is its end opens at its start; one marked finished short of
+  // it, at its place (ux.md, Finished).
+  const [again] = useState(
+    () =>
+      book.finishedAt != null &&
+      (!position ||
+        atEnd(
+          end,
+          startIndex(blocks, position.blockId),
+          position.mode,
+          position.ms,
+          totalMs,
+        )),
+  );
+  const resume = again ? null : position;
+  const [first] = useState(() => startIndex(blocks, block, resume?.blockId));
   const [mode, setMode] = useState(initialMode);
   const [index, setIndex] = useState(first);
   // Why Listen can't start here, said in the notice row after a tap, until the page moves on.
@@ -237,22 +257,26 @@ function Book({
   // biome-ignore lint/correctness/useExhaustiveDependencies: on open only
   useEffect(() => {
     if (block !== undefined || ms !== undefined) onOpened?.();
-    if (book.audioMs.length === 0) return;
+    if (book.audioMs.length) restoreAudio();
+    if (finish.current.finished) finish.current.from = savedPlace();
+  }, []);
+
+  const restoreAudio = () => {
     // The speed this reader last listened to this book at.
-    if (position?.rate) player.setRate(position.rate);
+    if (book.rate) player.setRate(book.rate);
     const start = map && listenStart(map, first);
     // A chapter opened in Read: the audio goes there too, if the map says where.
     const chapterMs =
       blocks[first]?.id === block && map ? timeOf(map, first) : undefined;
     if (ms !== undefined && initialMode === "listen") player.seek(ms, true);
-    else if (initialMode === "listen" && position?.mode !== "listen" && start)
+    else if (initialMode === "listen" && resume?.mode !== "listen" && start)
       listenFrom(start);
     else
       player.seek(
-        chapterMs ?? position?.ms ?? timeOf(map, first),
+        chapterMs ?? resume?.ms ?? timeOf(map, first),
         initialMode === "listen",
       );
-  }, []);
+  };
 
   // Follow-along: the page follows the narrator until the reader turns it by hand.
   useEffect(() => {
@@ -270,18 +294,41 @@ function Book({
   // A pause is saved at once, so a reload or another device rewinds by it.
   const pausedAt = useResumeRewind(player, map, position);
   const playing = usePlayerState(player, (p) => p.playing);
+  const finish = useRef<Finishing>({ finished: book.finishedAt != null });
+  // Whether the server has the book finished; a mark that fails is sent again by the next save.
+  const marked = useRef(finish.current.finished);
+  /** The place to save: the block ("" without text) and the audio time. */
+  const savedPlace = () => ({
+    blockId: blocks[at]?.id ?? "",
+    ms: Math.round(savedMs(mode, map, at, player.ms, resume)),
+  });
   usePositionSaver(
     client,
     bookId,
     () => {
-      const b = blocks[at];
       // The book has text but no block is here (the EPUB failed): saving would wipe the
       // reading position.
-      if (formats(book).ebook && !b) return null;
-      const ms = Math.round(savedMs(mode, map, at, player.ms, position));
+      if (formats(book).ebook && !blocks[at]) return null;
+      const { blockId, ms } = savedPlace();
+      finish.current = afterSave(
+        finish.current,
+        { blockId, ms },
+        atEnd(end, at, mode, ms, totalMs),
+      );
+      const want = finish.current.finished;
+      if (want !== marked.current)
+        // Reading on from a place short of the end cancels the finish; reading a book
+        // again from its start doesn't.
+        client.setFinished(bookId, want, !want && again).then(
+          () => {
+            marked.current = want;
+          },
+          (e: unknown) => console.warn("couldn't mark the book", e),
+        );
+      // A finished book keeps its place until the reader moves off where it opened.
+      if (finish.current.from) return null;
       return {
-        // No text, no block: "".
-        blockId: b?.id ?? "",
+        blockId,
         ms,
         mode,
         updatedAt: Date.now(),
@@ -498,6 +545,7 @@ function Book({
     >
       <Reader
         blocks={blocks}
+        end={end}
         ranges={ranges}
         assetUrl={assetUrl}
         layout={settings.layout}

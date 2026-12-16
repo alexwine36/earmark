@@ -102,6 +102,32 @@ export const ContinueOneFormat: Story = {
   },
 };
 
+/**
+ * The Wind in the Willows finished: it leaves Continue and Reading, and the Finished chip
+ * holds it. Continue moves on to the book opened before it.
+ */
+export const Finished: Story = {
+  args: {
+    client: mockClient(
+      mockBooks.map((b) => (b.id === "willows" ? { ...b, finishedAt: 3 } : b)),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cont = await canvas.findByRole("region", { name: "Continue" });
+    await expect(cont).not.toHaveTextContent("The Wind in the Willows");
+    await userEvent.click(canvas.getByRole("radio", { name: "Reading" }));
+    await expect(
+      canvas.queryByRole("button", { name: /^The Wind in the Willows/ }),
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole("radio", { name: "Finished" }));
+    await expect(canvas.getByText("1 book")).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: /^The Wind in the Willows/ }),
+    ).toBeInTheDocument();
+  },
+};
+
 /** Search narrows the list, with the chip and the sort; Continue stays as it is. */
 export const Search: Story = {
   play: async ({ canvasElement }) => {

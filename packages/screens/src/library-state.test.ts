@@ -17,6 +17,7 @@ const book = (id: string, b: Partial<LibraryBook> = {}): LibraryBook => ({
   chapters: [],
   match: { state: "confident", reasons: [], sources: [] },
   addedAt: 0,
+  timesFinished: 0,
   ...b,
 });
 
@@ -31,16 +32,30 @@ test("Continue is the book opened last, not the first in the list", () => {
   expect(continueBook([book("never")])).toBeUndefined();
 });
 
+test("a finished book leaves Continue and Reading, and is under Finished", () => {
+  const books = [
+    book("reading", { openedAt: 10, progress: 40 }),
+    book("done", { openedAt: 30, progress: 60, finishedAt: 31 }),
+    book("marked", { finishedAt: 5 }),
+  ];
+  expect(continueBook(books)?.id).toBe("reading");
+  const ids = (f: "reading" | "finished") =>
+    shelf(books, f, "title").map((b) => b.id);
+  expect(ids("reading")).toEqual(["reading"]);
+  expect(ids("finished")).toEqual(["done", "marked"]);
+});
+
 test("a cover's bar: none before the book is opened, even at 0%", () => {
   expect(coverProgress(book("a"))).toBeUndefined();
   expect(coverProgress(book("a", { openedAt: 1 }))).toBe(0);
+  expect(coverProgress(book("a", { openedAt: 1, finishedAt: 2 }))).toBe(100);
 });
 
 test("filters by format, reading and review; Recent puts opened books first", () => {
   const books = [
     book("b-audio", { status: "audiobookOnly" }),
     book("a-ebook", { status: "ebookOnly", openedAt: 1, progress: 40 }),
-    book("c-done", { openedAt: 2, progress: 100 }),
+    book("c-done", { openedAt: 2, progress: 100, finishedAt: 3 }),
     book("d-review", {
       match: { state: "needsReview", reasons: [], sources: [] },
     }),

@@ -97,6 +97,13 @@ export interface DataClient {
    * reading order, else close ones for a typo. */
   search(id: string, q: string): Promise<SearchHit[]>;
   savePosition(id: string, position: Position): Promise<void>;
+  /**
+   * Marks the book finished for the caller, or not: "Mark as not finished", or with `again`,
+   * they're reading the finished book again from its start (that finish still counts).
+   */
+  setFinished(id: string, finished: boolean, again?: boolean): Promise<void>;
+  /** "Mark as not started": forgets the caller's position and finished mark. */
+  forgetPosition(id: string): Promise<void>;
   /** The caller's bookmarks in the book, oldest first. */
   bookmarks(id: string): Promise<Bookmark[]>;
   addBookmark(id: string, bookmark: NewBookmark): Promise<Bookmark>;

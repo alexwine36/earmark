@@ -410,6 +410,12 @@ pub struct LibraryBook {
     /// When the scan first found the book (Unix ms), for the library's Added sort.
     #[specta(type = f64)]
     pub added_at: i64,
+    /// When this reader finished the book (Unix ms): at its end, or marked by hand; `null`
+    /// while it isn't.
+    #[specta(type = Option<f64>)]
+    pub finished_at: Option<i64>,
+    /// How many times this reader has finished the book.
+    pub times_finished: u32,
 }
 
 /// Where a position is in its book, worked out by the client when it saves the position
@@ -512,6 +518,9 @@ pub struct BookDetail {
     /// What the book is about, from its own metadata, as plain text: paragraphs split by a
     /// blank line. `null` when its files don't say.
     pub description: Option<String>,
+    /// The speed this reader last listened at: their position's, or after "Mark as not
+    /// started", the one it had. `null` before they ever listened.
+    pub rate: Option<f64>,
 }
 
 /// One block of the book's text, in reading order, as the reader renders it.
@@ -953,10 +962,12 @@ mod tests {
             opened_at: Some(7),
             place: None,
             added_at: 9,
+            finished_at: Some(11),
+            times_finished: 2,
         };
         assert_eq!(
             serde_json::to_string(&b).unwrap(),
-            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null,"addedAt":9}"#
+            r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null,"addedAt":9,"finishedAt":11,"timesFinished":2}"#
         );
     }
 }
