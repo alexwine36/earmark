@@ -24,6 +24,7 @@ use tower_http::services::ServeFile;
 use types::{
     AudioChapter, BlockKind, BlockMap, Bookmark, BookmarkNote, NewBookmark, Position, SearchHit,
 };
+use unicode_normalization::char::is_combining_mark;
 
 use crate::{ApiError, Shared, db, hash_hex, internal, not_found, now, tagged};
 
@@ -215,7 +216,8 @@ pub async fn search(
     UrlPath(id): UrlPath<db::BookId>,
     Query(Search { q }): Query<Search>,
 ) -> Result<Json<Vec<SearchHit>>, ApiError> {
-    if q.len() > 200 {
+    // The reader's search box holds as many (`MAX_QUERY` in screens/search.tsx).
+    if q.chars().count() > 200 {
         return Err((StatusCode::BAD_REQUEST, "the search is too long".into()));
     }
     let c = content_of(&s, id).await?;
@@ -226,7 +228,8 @@ pub async fn search(
 }
 
 impl Content {
-    /// Exact matches, case and accents aside, in reading order. With none, a typo is likely:
+    /// Exact matches from a word's start, case and accents aside, in reading order ("art"
+    /// finds "artist" but not "start"). With none, a typo is likely:
     /// the index's close matches (the transcript matcher's, which tolerates them), best first.
     fn search(&self, q: &str) -> Vec<SearchHit> {
         let q = text::normalize(q).0;
@@ -239,10 +242,13 @@ impl Content {
             .blocks
             .iter()
             .flat_map(|b| {
-                b.norm.match_indices(&q).map(move |(at, _)| {
-                    let s = b.norm[..at].chars().count();
-                    hit(b, s, s + len)
-                })
+                b.norm
+                    .match_indices(&q)
+                    .filter(|&(at, _)| at == 0 || b.norm.as_bytes()[at - 1] == b' ')
+                    .map(move |(at, _)| {
+                        let s = b.norm[..at].chars().count();
+                        hit(b, s, s + len)
+                    })
             })
             .take(MAX_HITS)
             .collect();
@@ -285,7 +291,9 @@ fn hit(b: &text::Block, s: usize, e: usize) -> SearchHit {
         .iter()
         .find(|&&m| m > map[e - 1])
         .map_or(b.text.len(), |&m| m as usize);
-    let hit = b.text[start..end].trim_end_matches(|c: char| !c.is_alphanumeric());
+    // An accent written as its own char (a decomposed "é") stays with its letter.
+    let hit = b.text[start..end]
+        .trim_end_matches(|c: char| !c.is_alphanumeric() && !is_combining_mark(c));
     let (before, after) = (&b.text[..start], &b.text[start + hit.len()..]);
     let before = match before.char_indices().rev().nth(CONTEXT) {
         // From the next word start.
@@ -607,6 +615,18 @@ mod tests {
         assert_eq!(shown("?!"), []);
         // Nothing exact: a typo finds the closest words, whole.
         assert_eq!(shown("brigth")[0].1, "bright");
+    }
+
+    #[test]
+    fn search_matches_from_word_starts_and_keeps_a_written_accent() {
+        let c = content_of_words(
+            "starts",
+            "Start the art of the restart, then smart artists. Cafe\u{301} at ten, often.",
+        );
+        let hits: Vec<_> = c.search("art").into_iter().map(|h| h.hit).collect();
+        assert_eq!(hits, ["art", "art"], "not inside start, restart or smart");
+        assert_eq!(c.search("10").len(), 1, "ten, not often");
+        assert_eq!(c.search("cafe")[0].hit, "Cafe\u{301}");
     }
 
     #[test]

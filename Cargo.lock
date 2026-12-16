@@ -3763,6 +3763,7 @@ dependencies = [
  "tower",
  "tower-http",
  "types",
+ "unicode-normalization",
  "url",
  "zip",
 ]

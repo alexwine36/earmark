@@ -674,7 +674,8 @@ pub fn normalize(s: &str) -> (String, Vec<u32>) {
             }
             push(&mut out, &mut map, ' ', i);
         } else if c.is_alphanumeric() {
-            for l in c.to_lowercase() {
+            // "İ" lowercases to "i" and a combining dot: the dot is an accent, so it goes.
+            for l in c.to_lowercase().filter(|&l| !is_combining_mark(l)) {
                 // A letter with marks becomes its base letter ("é" → "e"). One without stays
                 // whole: a Korean syllable also breaks into parts, which aren't accents.
                 let (mut base, mut marked) = (l, false);
@@ -785,8 +786,8 @@ mod tests {
 
     #[test]
     fn normalize_drops_accents_precomposed_or_not() {
-        let (n, map) = normalize("Café NAÏVE nai\u{308}ve 가");
-        assert_eq!(n, "cafe naive naive 가");
+        let (n, map) = normalize("Café NAÏVE nai\u{308}ve 가 İstanbul");
+        assert_eq!(n, "cafe naive naive 가 istanbul");
         assert_eq!(n.chars().count(), map.len());
     }
 
