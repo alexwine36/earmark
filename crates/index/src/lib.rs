@@ -5,7 +5,7 @@
 //! diagonal window is where the query sits in the book, which tolerates ASR typos and
 //! small insertions or deletions.
 //!
-//! shortcut: built in memory each run (≈1 s for a long book); persist per book once a
+//! shortcut: built in memory each run (≈15 ms for a long book); persist per book once a
 //! server keeps it around.
 
 use serde::{Deserialize, Serialize};

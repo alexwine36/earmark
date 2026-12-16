@@ -18,6 +18,7 @@ import type {
   OidcSignIn,
   Position,
   Review,
+  SearchHit,
   SignedOut,
   UserChange,
   Users,
@@ -86,6 +87,9 @@ export interface DataClient {
   getMap(id: string): Promise<BlockMap | null>;
   /** `null` before the book is first opened. */
   getPosition(id: string): Promise<Position | null>;
+  /** Where `q` is in the book's text: up to 100 hits, exact ones (case and accents aside) in
+   * reading order, else close ones for a typo. */
+  search(id: string, q: string): Promise<SearchHit[]>;
   savePosition(id: string, position: Position): Promise<void>;
   /** The caller's bookmarks in the book, oldest first. */
   bookmarks(id: string): Promise<Bookmark[]>;

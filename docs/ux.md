@@ -299,6 +299,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
   - a floating bottom panel: page scrubber, "p. 84 of 412 · 9 min left in chapter", search, and **Listen from here**.
 - **Taps near the edges** turn the page.
 - **Aa** holds the page colour (Day · Sepia · Dusk · Night), text size, layout (Pages · Scrolling) and **Keep playing while I read**. The page colour follows the app theme until the reader picks one.
+- **Search** (the magnifier at the left of the bottom panel) opens a panel: type a word or a phrase, and after a short pause the matches list in reading order, each with the words around it and its chapter. Case and accents don't matter; with no exact match, close spellings show instead. Tapping one opens the reader there with the landing highlight; Escape or close leaves you where you were. The panel keeps the last search.
 - A disabled **Listen from here** explains itself in one line when tapped (see "The switch moment").
 - The landing highlight after a switch is unchanged.
 - **The book's own contents page** works: an entry that is one link into the book opens there (a chapter's start, or the paragraph its `#id` names), from anywhere on the entry, edge-zone taps included. Links out of the book, and links inside prose, stay plain text.

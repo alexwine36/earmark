@@ -64,13 +64,14 @@ All crates live in `crates/` in one Cargo workspace.
 ### `text`
 - Reads EPUB 2 and EPUB 3 straight from the original file, with no rewrite. Later formats (AZW3, MOBI) would go through a conversion step that writes to app storage.
 - Splits each spine item into **blocks**, roughly one block-level HTML element (a paragraph or heading). Each block has a stable id: spine index, element path and character range. That id doesn't change with zoom, font or page layout. Pages are a rendering concern only: a page shows some blocks.
-- Normalizes text for matching (lowercase, no punctuation, numbers spelled out) and keeps a map back to the original.
+- Normalizes text for matching (lowercase, no accents, no punctuation, numbers spelled out) and keeps a map back to the original.
 - Reads the book's language from `dc:language`.
 
 ### `index`
 - A fuzzy index over the normalized book text (character n-grams, e.g. trigrams), returning `(block_id, offset, score)`.
 - Built from the book (`Index::from_book`); `search` takes raw transcript text and normalizes it itself.
-- Built in memory when needed (about 1 s for a long book); workers keep the last book's index. Store it on disk per book if that cost starts to show.
+- Built in memory when needed (about 15 ms for a long book: 1.6 M chars, measured 2026-12); workers keep the last book's index. Store it on disk per book if that cost starts to show.
+- The reader's search (`GET /api/books/{id}/search?q=`) doesn't start here: typed words want every exact match in reading order, and a plain scan of the normalized blocks takes about 1 ms on that book. Only when nothing matches exactly (a typo) does it ask the index, keeping hits with at least half the query's trigrams, best first. Up to 100 hits.
 - Kept as its own crate so the same code can run on the server and in the mobile app.
 
 ### `resolver`

@@ -346,6 +346,93 @@ export const ControlsLight: Story = {
   play: Controls.play,
 };
 
+/** Opens search from the controls and types `q`; gives the page and the search panel. */
+async function searchFor(root: HTMLElement, q: string) {
+  const canvas = await showControls(root);
+  const body = within(root.ownerDocument.body);
+  await userEvent.click(
+    canvas.getByRole("button", { name: "Search the book" }),
+  );
+  await userEvent.type(
+    await body.findByRole("searchbox", { name: "Search the book" }),
+    q,
+  );
+  return {
+    canvas,
+    panel: within(body.getByRole("dialog", { name: "Search the book" })),
+  };
+}
+
+/**
+ * Search: each match with the words around it and its chapter. Escape closes it where you
+ * were; picking one opens the reader there, its paragraph washed.
+ */
+export const Search: Story = {
+  play: async ({ canvasElement }) => {
+    const { canvas, panel } = await searchFor(canvasElement, "rabbit");
+    await expect(await panel.findByText("2 matches")).toBeVisible();
+    await expect(panel.getByText("III. The Wild Wood")).toBeVisible();
+    const before = pageNumber(canvasElement);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(
+        within(canvasElement.ownerDocument.body).queryByRole("dialog", {
+          name: "Search the book",
+        }),
+      ).toBeNull(),
+    );
+    await expect(pageNumber(canvasElement)).toBe(before);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Search the book" }),
+    );
+    // The panel keeps the last search.
+    const results = within(
+      await within(canvasElement.ownerDocument.body).findByRole("dialog", {
+        name: "Search the book",
+      }),
+    );
+    const second = (
+      await results.findAllByRole("button", { name: /rabbit/ })
+    )[1];
+    if (!second) throw new Error("no second match");
+    await userEvent.click(second);
+    await expect(
+      await canvas.findByRole("heading", { name: /^III\./, level: 2 }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(block(canvasElement, 19)).toHaveAttribute("data-land", "anchored"),
+    );
+  },
+};
+
+/** The same in the scrolling layout. */
+export const SearchScrolling: Story = {
+  beforeEach: settings({ layout: "scroll" }),
+  play: Search.play,
+};
+
+/** A search that finds nothing says so. */
+export const SearchNothingFound: Story = {
+  play: async ({ canvasElement }) => {
+    const { panel } = await searchFor(canvasElement, "motor-car");
+    await expect(await panel.findByText("Nothing found")).toBeVisible();
+  },
+};
+
+/** While the server searches (here, never done). */
+export const SearchLoading: Story = {
+  args: {
+    client: {
+      ...client(book({ index: 2 })),
+      search: () => new Promise(() => {}),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { panel } = await searchFor(canvasElement, "rabbit");
+    await expect(await panel.findByText("Searching…")).toBeVisible();
+  },
+};
+
 /** Contents goes to another chapter; closing it with Escape leaves the controls open. */
 export const Contents: Story = {
   play: async ({ canvasElement }) => {
@@ -876,9 +963,9 @@ export const TapListensFromReadingLine: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await laidOut(canvasElement);
-    const third = block(canvasElement, 3);
+    const second = block(canvasElement, 3);
     // The tap only shows the controls; it doesn't pick the paragraph.
-    await userEvent.click(third);
+    await userEvent.click(second);
     await userEvent.click(
       canvas.getByRole("button", { name: "Listen from here" }),
     );
