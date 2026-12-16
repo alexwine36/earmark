@@ -91,7 +91,7 @@ test("Added puts the newest books first", () => {
   ]);
 });
 
-test("search finds every word in the title or author, with the filter and sort", () => {
+test("search finds every word in the title, author, narrator or series, with the filter and sort", () => {
   const books = [
     book("The Etymologicon", {
       author: "Mark Forsyth",
@@ -107,6 +107,8 @@ test("search finds every word in the title or author, with the filter and sort",
     book("Mythos", { author: "Stephen Fry" }),
     book("Łódź Diaries", { author: "A" }),
     book("Ender’s Game", { author: "Orson Scott Card" }),
+    book("Project Hail Mary", { author: "Andy Weir", narrator: "Ray Porter" }),
+    book("The Final Empire", { author: "B", series: "Mistborn" }),
   ];
   const ids = (search: string, filter: Parameters<typeof shelf>[1] = "") =>
     shelf(books, filter, "added", search).map((b) => b.id);
@@ -120,7 +122,9 @@ test("search finds every word in the title or author, with the filter and sort",
   expect(ids("ender's")).toEqual(["Ender’s Game"]);
   expect(ids("forsyth", "audiobook")).toEqual([]);
   expect(ids("fry mark")).toEqual([]);
-  expect(ids("")).toHaveLength(6);
+  expect(ids("porter")).toEqual(["Project Hail Mary"]);
+  expect(ids("mistborn empire")).toEqual(["The Final Empire"]);
+  expect(ids("")).toHaveLength(8);
 });
 
 test("Author sorts by surname, then by title", () => {

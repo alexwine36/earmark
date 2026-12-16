@@ -14,8 +14,10 @@
 //!    [`CONFIDENT`] with agreeing authors pairs them; at least [`CANDIDATE`] pairs them
 //!    needing review; below that they stay apart. In a folder holding just that ebook and
 //!    that audiobook, both thresholds drop by [`SAME_FOLDER`]. Best pairs are taken first.
-//!    Titles whose numbers differ ("What If?" and "What If? 2") never match, as copies or
-//!    as a pair.
+//!    Titles whose numbers differ ("What If?" and "What If? 2"), and different numbers in
+//!    one series, never match, as copies or as a pair; the same series and number with
+//!    agreeing authors pair like an identifier. Two narrators' audiobooks are never copies,
+//!    and an ebook that would pair with either goes to review.
 //!    The user's splits keep two copies apart forever, and their joins keep two copies of
 //!    one format together.
 

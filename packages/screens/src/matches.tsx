@@ -15,6 +15,7 @@ import { Section } from "./section";
 /** Why the ebook and audiobook are one book, after "Paired by". */
 export const PAIRED_BY: Record<PairedBy, string> = {
   identifier: "ISBN or ASIN",
+  series: "series and number",
   titleAndAuthor: "title and author",
   manual: "hand",
 };

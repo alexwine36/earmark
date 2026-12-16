@@ -134,11 +134,16 @@ const fold = (s: string) =>
     .replace(/[łøæœßđðþı’‘]/g, (c) => PLAIN[c] ?? c);
 
 /** What a search looks in. */
-const searched = (b: LibraryBook) => [b.title, b.author];
+const searched = (b: LibraryBook) => [
+  b.title,
+  b.author,
+  b.narrator ?? "",
+  b.series ?? "",
+];
 
 /**
  * The books to show: searched, filtered and sorted. A book matches when every word of the
- * search is in its title or author, in any order.
+ * search is in its title, author, narrator or series, in any order.
  */
 export function shelf(
   books: LibraryBook[],
