@@ -15,6 +15,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as SettingsAccountRouteImport } from './routes/settings/account'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings/appearance'
+import { Route as SettingsLibraryRouteImport } from './routes/settings/library'
 import { Route as SettingsServerRouteImport } from './routes/settings/server'
 import { Route as BooksIdIndexRouteImport } from './routes/books.$id.index'
 import { Route as BooksIdReadRouteImport } from './routes/books.$id.read'
@@ -49,6 +50,11 @@ const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
   path: '/settings/appearance',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsLibraryRoute = SettingsLibraryRouteImport.update({
+  id: '/settings/library',
+  path: '/settings/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsServerRoute = SettingsServerRouteImport.update({
   id: '/settings/server',
   path: '/settings/server',
@@ -71,6 +77,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/library': typeof SettingsLibraryRoute
   '/settings/server': typeof SettingsServerRoute
   '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/library': typeof SettingsLibraryRoute
   '/settings/server': typeof SettingsServerRoute
   '/settings': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/library': typeof SettingsLibraryRoute
   '/settings/server': typeof SettingsServerRoute
   '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
@@ -107,6 +116,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/settings/account'
     | '/settings/appearance'
+    | '/settings/library'
     | '/settings/server'
     | '/settings/'
     | '/books/$id/read'
@@ -118,6 +128,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/settings/account'
     | '/settings/appearance'
+    | '/settings/library'
     | '/settings/server'
     | '/settings'
     | '/books/$id/read'
@@ -129,6 +140,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/settings/account'
     | '/settings/appearance'
+    | '/settings/library'
     | '/settings/server'
     | '/settings/'
     | '/books/$id/read'
@@ -141,6 +153,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   SettingsAccountRoute: typeof SettingsAccountRoute
   SettingsAppearanceRoute: typeof SettingsAppearanceRoute
+  SettingsLibraryRoute: typeof SettingsLibraryRoute
   SettingsServerRoute: typeof SettingsServerRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
   BooksIdReadRoute: typeof BooksIdReadRoute
@@ -191,6 +204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsAppearanceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/library': {
+      id: '/settings/library'
+      path: '/settings/library'
+      fullPath: '/settings/library'
+      preLoaderRoute: typeof SettingsLibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/server': {
       id: '/settings/server'
       path: '/settings/server'
@@ -221,6 +241,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   SettingsAccountRoute: SettingsAccountRoute,
   SettingsAppearanceRoute: SettingsAppearanceRoute,
+  SettingsLibraryRoute: SettingsLibraryRoute,
   SettingsServerRoute: SettingsServerRoute,
   SettingsIndexRoute: SettingsIndexRoute,
   BooksIdReadRoute: BooksIdReadRoute,

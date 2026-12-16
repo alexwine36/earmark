@@ -8,6 +8,7 @@ import type {
   Bookmark,
   ContentBlock,
   CoverSize,
+  Decision,
   Health,
   LibraryBook,
   LibraryStatus,
@@ -34,6 +35,7 @@ export type {
   BookDetail,
   Bookmark,
   ContentBlock,
+  Decision,
   Health,
   LibraryBook,
   Me,
@@ -106,17 +108,20 @@ export interface DataClient {
    * the id of the book that holds its files now: a pairing keeps the lower id, so it may
    * differ. Rejects with the server's 409 when the book changed since it was shown.
    */
-  review(
-    id: string,
-    action: "confirm" | "split" | "choose" | "pair",
-    review: Review,
-  ): Promise<string>;
+  review(id: string, action: ReviewAction, review: Review): Promise<string>;
+  /** Admins only: the user's decisions about the library, newest first. */
+  decisions(): Promise<Decision[]>;
+  /** Forgets a decision; the library scan decides about those copies again. */
+  undo(decision: Decision): Promise<void>;
   /** Processes the book again from scratch, keeping its sync until the new run is ready. */
   process(id: string): Promise<void>;
   assetUrl(id: string, href: string): string;
   /** The book's cover at `size`; `cover` is its `LibraryBook.cover`. */
   coverUrl(id: string, cover: string, size: CoverSize): string;
 }
+
+/** The review actions: `POST /api/books/{id}/<action>`. */
+export type ReviewAction = "confirm" | "split" | "choose" | "pair" | "join";
 
 /** A book with what its screens show: its text, map, position and bookmarks. */
 export type LoadedBook = {

@@ -383,8 +383,8 @@ export type RedirectUris = {
 };
 
 /**
- *  The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose` or
- *  `/pair`.
+ *  The body of a review action: `POST /api/books/{id}/confirm`, `/split`, `/choose`,
+ *  `/pair` or `/join`.
  */
 export type Review = {
 	/**
@@ -395,7 +395,7 @@ export type Review = {
 	seen: string[],
 	/**  For split and choose: the copy's key. */
 	key?: string | null,
-	/**  For pair: the other book's id. */
+	/**  For pair and join: the other book's id. */
 	with?: string | null,
 };
 

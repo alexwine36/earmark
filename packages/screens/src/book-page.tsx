@@ -1,8 +1,8 @@
-import type { Mode, PairedBy, State } from "@repo/bindings";
+import type { Mode, State } from "@repo/bindings";
 import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { cn } from "@repo/ui/lib/utils";
-import { ArrowLeft, BookOpen, ChevronDown, Headphones } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -21,10 +21,16 @@ import {
   placeWords,
   syncOf,
 } from "./chapters";
-import type { DataClient, LibraryBook, LoadedBook } from "./client";
+import type {
+  DataClient,
+  LibraryBook,
+  LoadedBook,
+  ReviewAction,
+} from "./client";
 import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
-import { coverProgress, formats, shortPaths } from "./library-state";
+import { coverProgress, formats } from "./library-state";
+import { Copies, PAIRED_BY, PickBook, type ReviewExtra } from "./matches";
 
 /** Where to open the book instead of the saved position: a chapter's start, a bookmark. */
 export type OpenAt = { block?: string; ms?: number };
@@ -436,16 +442,6 @@ function SyncMap({ bar }: { bar: ReturnType<typeof syncOf>["bar"] }) {
   );
 }
 
-/** Why the ebook and audiobook are one book, after "Paired by". */
-const PAIRED_BY: Record<PairedBy, string> = {
-  identifier: "ISBN or ASIN",
-  titleAndAuthor: "title and author",
-  manual: "hand",
-};
-
-type ReviewAction = "confirm" | "split" | "choose" | "pair";
-type ReviewExtra = { key?: string; with?: string };
-
 /** "Needs review": what the scan wasn't sure of, and the four ways to settle it. */
 function ReviewPanel({
   book,
@@ -458,9 +454,7 @@ function ReviewPanel({
 }) {
   // Until the page shows the outcome, so a second tap can't act on what's no longer shown.
   const [busy, setBusy] = useState(false);
-  const { sources, reasons } = book.match;
-  const inUse = sources.filter((s) => s.inUse);
-  const paths = shortPaths(sources.map((s) => s.key));
+  const { reasons } = book.match;
   const f = formats(book);
 
   const act = (action: ReviewAction, extra?: ReviewExtra) => {
@@ -488,54 +482,9 @@ function ReviewPanel({
           ))}
         </ul>
       )}
-      <ul className="mt-3 space-y-2">
-        {sources.map((s, n) => {
-          const Icon = s.format === "ebook" ? BookOpen : Headphones;
-          return (
-            <li key={s.key} className="rounded-md bg-background/70 p-3 text-sm">
-              <div className="flex items-start gap-2">
-                <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium">
-                    {s.title} · {s.author}
-                  </div>
-                  <div
-                    title={s.key}
-                    className="break-all text-xs text-muted-foreground"
-                  >
-                    {paths[n]}
-                  </div>
-                  {!s.inUse && (
-                    <div className="text-xs text-muted-foreground">
-                      Not used
-                    </div>
-                  )}
-                </div>
-                {s.inUse && inUse.length > 1 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => act("split", { key: s.key })}
-                  >
-                    Not this book
-                  </Button>
-                )}
-                {!s.inUse && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => act("choose", { key: s.key })}
-                  >
-                    Use this copy
-                  </Button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="mt-3">
+        <Copies book={book} busy={busy} onAct={act} />
+      </div>
       {f.ebook !== f.audiobook && (
         <PairWith
           book={book}
@@ -566,7 +515,6 @@ function PairWith({
   // The format this book lacks: pair it with a book that has only that one.
   const audiobook = !formats(book).audiobook;
   const [books, setBooks] = useState<LibraryBook[]>([]);
-  const [pick, setPick] = useState("");
   useEffect(() => {
     let live = true;
     const alone = (x: LibraryBook) => {
@@ -582,32 +530,14 @@ function PairWith({
       live = false;
     };
   }, [client, audiobook]);
-  if (!books.length) return null;
   return (
-    <div className="mt-3 flex items-center gap-2 text-sm">
-      <label className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="shrink-0">Pair with</span>
-        <select
-          value={pick}
-          onChange={(e) => setPick(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5"
-        >
-          <option value="">{audiobook ? "an audiobook…" : "an ebook…"}</option>
-          {books.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.title} · {b.author}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={busy || !pick}
-        onClick={() => onPair(pick)}
-      >
-        Pair
-      </Button>
-    </div>
+    <PickBook
+      books={books}
+      label="Pair with"
+      placeholder={audiobook ? "an audiobook…" : "an ebook…"}
+      button="Pair"
+      busy={busy}
+      onPick={onPair}
+    />
   );
 }

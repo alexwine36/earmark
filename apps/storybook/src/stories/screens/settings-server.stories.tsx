@@ -7,7 +7,7 @@ const meta = {
   title: "Screens/Settings/Server",
   component: ServerSettings,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onBack: fn() },
+  args: { client: mockClient(), onBack: fn(), onLibrary: fn() },
 } satisfies Meta<typeof ServerSettings>;
 
 export default meta;
@@ -42,6 +42,16 @@ export const Users: Story = {
       canvas.getByRole("button", { name: /Delete cy and their/ }),
     );
     await expect(canvas.queryByText("cy")).toBeNull();
+  },
+};
+
+/** Library opens its own page. */
+export const Library: Story = {
+  play: async ({ args, canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: "Library" }),
+    );
+    await expect(args.onLibrary).toHaveBeenCalled();
   },
 };
 

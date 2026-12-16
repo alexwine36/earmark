@@ -69,6 +69,9 @@ test("the root route sends the signed-out to sign in, and back after", () => {
   expect(redirect({ ...signedIn, disabled: true }, server, server)).toBe(
     "/settings",
   );
+  const library = "/settings/library?review";
+  expect(redirect(reader, "/settings/library", library)).toBe("/settings");
+  expect(redirect(signedIn, "/settings/library", library)).toBeUndefined();
 });
 
 test("sign-in returns only to a path on this site", () => {

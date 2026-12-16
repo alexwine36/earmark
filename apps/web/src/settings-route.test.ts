@@ -16,7 +16,7 @@ async function open(href: string) {
 
 test("each settings page opens directly", async () => {
   expect(await open("/settings")).toBe("/settings/");
-  for (const page of ["appearance", "account", "server"] as const) {
+  for (const page of ["appearance", "account", "server", "library"] as const) {
     expect(await open(`/settings/${page}`)).toBe(`/settings/${page}`);
   }
 });
