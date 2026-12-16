@@ -196,6 +196,8 @@ pub struct Auth {
     setup_tries: Limit,
     /// OIDC sign-ins started per client IP: each holds a pending sign-in in memory.
     pub start_limit: Limit,
+    /// Pairing codes made per user (Settings › Devices).
+    pub pair_limit: Limit,
     pub oidc: Option<oidc::Oidc>,
     pub mobile: mobile::Mobile,
 }
@@ -210,6 +212,7 @@ impl Auth {
             ip_limit: Limit::new(FREE_IP_TRIES),
             setup_tries: Limit::new(FREE_TRIES),
             start_limit: Limit::new(FREE_IP_TRIES),
+            pair_limit: Limit::new(FREE_TRIES),
             mobile: mobile::Mobile::new(),
         }
     }
@@ -1393,6 +1396,7 @@ pub(crate) mod tests {
             ("GET", "/api/me/oidc/connect", "/api/me/oidc/connect"),
             ("GET", "/api/me/devices", "/api/me/devices"),
             ("DELETE", "/api/me/devices/{id}", "/api/me/devices/1"),
+            ("POST", "/api/me/devices/pair", "/api/me/devices/pair"),
             (
                 "DELETE",
                 "/api/admin/users/{id}/devices",
