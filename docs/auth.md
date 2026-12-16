@@ -117,7 +117,7 @@ Settings › Users, for admins: every account with its role, last sign-in and wh
 
 ### Audit log (phase W)
 
-Sign-ins (`sign_in`, with how: password, setup, oidc), failed ones (`sign_in_failed`, with the reason code), sign-outs, API keys made and revoked, identities connected (`oidc_linked`, `oidc_link_failed`), and every admin action, each with the user (the name typed, for a failed sign-in; the name at the time, so a row outlives its user), the client's IP and the time. Rows older than 90 days go as new ones are written. Settings › Activity shows admins the newest 500.
+Sign-ins (`sign_in`, with how: password, setup, oidc), failed ones (`sign_in_failed`, with the reason code), sign-outs, API keys made and revoked, identities connected (`oidc_linked`, `oidc_link_failed`), and every admin action, each with the user (the name typed, for a failed sign-in; the name at the time, so a row outlives its user), the client's IP and the time. Rows older than 90 days go as new ones are written. Settings › Activity shows admins the newest 500. Only tries a rate limit counts are recorded, so no one can write rows without bound: not the refusals a limit turns away (`rate_limited`), not a callback whose `state` this server never started, and not setup on a server already set up.
 
 ### Recovery
 
