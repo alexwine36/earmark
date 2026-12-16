@@ -522,6 +522,38 @@ pub struct Position {
     pub paused_at: Option<i64>,
 }
 
+/// A marked place in a book, one reader's own: `GET /api/books/:id/bookmarks`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Bookmark {
+    pub id: String,
+    /// The block it's at; `""` for a book without text (an audiobook alone).
+    pub block_id: String,
+    /// The playhead in ms when it was set while listening; `None` when set while reading.
+    pub ms: Option<u32>,
+    pub note: Option<String>,
+    /// Unix seconds.
+    #[specta(type = f64)]
+    pub created_at: u64,
+}
+
+/// `POST /api/books/:id/bookmarks`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NewBookmark {
+    pub block_id: String,
+    #[serde(default)]
+    pub ms: Option<u32>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// `PUT /api/books/:id/bookmarks/:bookmark`: the note, or `None` to clear it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct BookmarkNote {
+    pub note: Option<String>,
+}
+
 /// A book's chunk jobs by state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct JobCounts {
@@ -544,6 +576,9 @@ mod tests {
             .register::<BlockMap>()
             .register::<ContentBlock>()
             .register::<Position>()
+            .register::<Bookmark>()
+            .register::<NewBookmark>()
+            .register::<BookmarkNote>()
             .register::<Review>()
             .register::<Health>()
             .register::<AuthStatus>()

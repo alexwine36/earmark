@@ -15,8 +15,8 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, JobCounts, LibraryBook,
-    LibraryStatus, Match, MatchState, Me, Mode, Position, Role, Tint,
+    AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, JobCounts,
+    LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark, Position, Role, Tint,
 };
 
 /// A book's stable id.
@@ -292,6 +292,19 @@ const MIGRATIONS: &[&str] = &[
     // paused (unix ms; NULL while playing or before it ever paused).
     "ALTER TABLE positions ADD COLUMN rate REAL;
      ALTER TABLE positions ADD COLUMN paused_at INTEGER;",
+    // v16: each reader's bookmarks: a block (`''` without text), the playhead when set
+    // while listening (NULL when reading), an optional note, and when it was set (unix
+    // seconds). Like positions, they move with the book when it is paired.
+    "CREATE TABLE bookmarks (
+       id INTEGER PRIMARY KEY,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+       block_id TEXT NOT NULL,
+       ms INTEGER,
+       note TEXT,
+       created_at INTEGER NOT NULL
+     );
+     CREATE INDEX bookmarks_by_book ON bookmarks (user_id, book_id);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -378,7 +391,7 @@ fn files_sig(b: &Book) -> String {
 
 /// Makes the library match `books` and returns their ids, in order: a book keeps its id
 /// when any of its keys (file paths) is already known (a book that merges into another
-/// hands it its position), books that are gone are deleted, and books whose files in use
+/// hands it its position and bookmarks), books that are gone are deleted, and books whose files in use
 /// changed start processing over. Only books with both formats that need no review are
 /// queued; one that comes to need review keeps the processing it has.
 pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Result<Vec<BookId>> {
@@ -431,6 +444,8 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                  WHERE book_id = ?2 AND rate IS NULL",
             )?
             .execute([id, into])?;
+            tx.prepare_cached("UPDATE bookmarks SET book_id = ?2 WHERE book_id = ?1")?
+                .execute([id, into])?;
         }
         tx.prepare_cached("DELETE FROM books WHERE id = ?1")?
             .execute([id])?;
@@ -983,10 +998,7 @@ pub fn save_position(
     p: &Position,
     text_pct: Option<u8>,
 ) -> rusqlite::Result<bool> {
-    let exists = conn
-        .query_row("SELECT 1 FROM books WHERE id = ?1", [id], |_| Ok(()))
-        .optional()?
-        .is_some();
+    let exists = book_exists(conn, id)?;
     if exists {
         conn.execute(
             "INSERT INTO positions
@@ -1014,6 +1026,93 @@ pub fn save_position(
         )?;
     }
     Ok(exists)
+}
+
+fn book_exists(conn: &Connection, id: BookId) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT 1 FROM books WHERE id = ?1", [id], |_| Ok(()))
+        .optional()
+        .map(|r| r.is_some())
+}
+
+fn bookmark_at(r: &Row) -> rusqlite::Result<Bookmark> {
+    Ok(Bookmark {
+        id: r.get::<_, i64>(0)?.to_string(),
+        block_id: r.get(1)?,
+        ms: r.get(2)?,
+        note: r.get(3)?,
+        created_at: r.get(4)?,
+    })
+}
+
+/// The user's bookmarks in the book, oldest first; `None` if there's no such book.
+pub fn bookmarks(
+    conn: &Connection,
+    user: i64,
+    id: BookId,
+) -> rusqlite::Result<Option<Vec<Bookmark>>> {
+    if !book_exists(conn, id)? {
+        return Ok(None);
+    }
+    conn.prepare_cached(
+        "SELECT id, block_id, ms, note, created_at FROM bookmarks
+         WHERE user_id = ?1 AND book_id = ?2 ORDER BY id",
+    )?
+    .query_map(params![user, id], bookmark_at)?
+    .collect::<Result<_, _>>()
+    .map(Some)
+}
+
+/// A new bookmark of the user's; `None` if there's no such book.
+pub fn create_bookmark(
+    conn: &Connection,
+    user: i64,
+    id: BookId,
+    b: &NewBookmark,
+    now: u64,
+) -> rusqlite::Result<Option<Bookmark>> {
+    if !book_exists(conn, id)? {
+        return Ok(None);
+    }
+    conn.query_row(
+        "INSERT INTO bookmarks (user_id, book_id, block_id, ms, note, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         RETURNING id, block_id, ms, note, created_at",
+        params![user, id, b.block_id, b.ms, b.note, now],
+        bookmark_at,
+    )
+    .map(Some)
+}
+
+/// Sets the note of one of the user's bookmarks in the book; `None` if they have no such
+/// bookmark.
+pub fn set_bookmark_note(
+    conn: &Connection,
+    user: i64,
+    id: BookId,
+    bookmark: i64,
+    note: Option<&str>,
+) -> rusqlite::Result<Option<Bookmark>> {
+    conn.query_row(
+        "UPDATE bookmarks SET note = ?4 WHERE user_id = ?1 AND book_id = ?2 AND id = ?3
+         RETURNING id, block_id, ms, note, created_at",
+        params![user, id, bookmark, note],
+        bookmark_at,
+    )
+    .optional()
+}
+
+/// Deletes one of the user's bookmarks in the book; whether there was one.
+pub fn delete_bookmark(
+    conn: &Connection,
+    user: i64,
+    id: BookId,
+    bookmark: i64,
+) -> rusqlite::Result<bool> {
+    conn.execute(
+        "DELETE FROM bookmarks WHERE user_id = ?1 AND book_id = ?2 AND id = ?3",
+        params![user, id, bookmark],
+    )
+    .map(|n| n > 0)
 }
 
 /// The book's latest block map as stored JSON; outer `None` if there's no such book.
@@ -1824,7 +1923,7 @@ pub fn set_password(conn: &mut Connection, user: i64, hash: &str) -> rusqlite::R
     Ok(keys)
 }
 
-/// Deletes an account with its sessions, keys and positions, unless it is the last admin
+/// Deletes an account with its sessions, keys, positions and bookmarks, unless it is the last admin
 /// who can sign in; whether it was deleted.
 pub fn delete_user(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
     if is_last_admin(conn, user)? {
@@ -2252,6 +2351,60 @@ mod tests {
         assert_eq!(library(&conn, other).unwrap()[0].progress, 70);
     }
 
+    fn mark(conn: &Connection, user: i64, id: BookId, block: &str, ms: Option<u32>) -> Bookmark {
+        let b = NewBookmark {
+            block_id: block.into(),
+            ms,
+            note: None,
+        };
+        create_bookmark(conn, user, id, &b, 0).unwrap().unwrap()
+    }
+
+    fn marks(conn: &Connection, user: i64, id: BookId) -> Vec<(String, Option<u32>)> {
+        bookmarks(conn, user, id)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.block_id, b.ms))
+            .collect()
+    }
+
+    #[test]
+    fn bookmarks_move_with_the_book_when_paired_and_go_with_their_reader() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(
+            &mut conn,
+            &[
+                test_book("e", &["/p.epub"], &[]),
+                test_book("a", &[], &["/p.m4b"]),
+            ],
+        )
+        .unwrap();
+        let (e, a) = (id_of(&conn, "/p.epub"), id_of(&conn, "/p.m4b"));
+        let other = test_user(&conn, "other");
+        mark(&conn, FIRST_ADMIN, e, "b1", None);
+        mark(&conn, FIRST_ADMIN, a, "", Some(9000));
+        mark(&conn, other, a, "", Some(1000));
+        // A rescan with changed files keeps them.
+        let mut changed = test_book("a", &[], &["/p.m4b"]);
+        changed.audiobook[0].size = 2;
+        replace_library(&mut conn, &[test_book("e", &["/p.epub"], &[]), changed]).unwrap();
+        assert_eq!(marks(&conn, FIRST_ADMIN, a), [("".into(), Some(9000))]);
+
+        replace_library(&mut conn, &[test_book("p", &["/p.epub"], &["/p.m4b"])]).unwrap();
+        let id = id_of(&conn, "/p.m4b");
+        assert_eq!(
+            marks(&conn, FIRST_ADMIN, id),
+            [("b1".into(), None), ("".into(), Some(9000))]
+        );
+        assert_eq!(marks(&conn, other, id), [("".into(), Some(1000))]);
+        assert!(delete_user(&conn, other).unwrap());
+        let left: i64 = conn
+            .query_row("SELECT count(*) FROM bookmarks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 2);
+    }
+
     #[test]
     fn library_books_carry_the_last_mode_when_they_were_opened_and_text_progress() {
         let mut conn = open(Path::new(":memory:")).unwrap();
@@ -2628,6 +2781,44 @@ mod tests {
         // Another reader sees the book unopened.
         let other = test_user(&conn, "other");
         assert_eq!(position(&conn, other, BookId(1)).unwrap(), Some(None));
+        drop(conn);
+        remove_db(&path);
+    }
+
+    #[test]
+    fn the_latest_migration_keeps_positions_and_starts_without_bookmarks() {
+        let path = temp_db("latest");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..MIGRATIONS.len() - 1] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(&format!(
+                "INSERT INTO books (id, title, author, files_sig) VALUES (1, 'T', 'A', '');
+                 INSERT INTO positions (user_id, book_id, block_id, ms, mode, updated_at)
+                   VALUES (1, 1, 'b', 5, 'listen', 7);
+                 PRAGMA user_version = {};",
+                VERSION - 1
+            ))
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let p = position(&conn, FIRST_ADMIN, BookId(1))
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!((p.block_id.as_str(), p.ms), ("b", 5));
+        assert_eq!(marks(&conn, FIRST_ADMIN, BookId(1)), []);
+        mark(&conn, FIRST_ADMIN, BookId(1), "b", Some(5));
+        assert_eq!(bookmarks(&conn, FIRST_ADMIN, BookId(9)).unwrap(), None);
+        drop(conn);
+        // Reopened, they're kept.
+        let conn = open(&path).unwrap();
+        assert_eq!(
+            marks(&conn, FIRST_ADMIN, BookId(1)),
+            [("b".into(), Some(5))]
+        );
         drop(conn);
         remove_db(&path);
     }
