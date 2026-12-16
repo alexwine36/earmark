@@ -15,8 +15,8 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
-    AudioChapter, BlockMap, BookDetail, JobCounts, LibraryBook, LibraryStatus, Match, MatchState,
-    Me, Mode, Position, Role, Tint,
+    AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, JobCounts, LibraryBook,
+    LibraryStatus, Match, MatchState, Me, Mode, Position, Role, Tint,
 };
 
 /// A book's stable id.
@@ -262,6 +262,29 @@ const MIGRATIONS: &[&str] = &[
        FROM positions;
      DROP TABLE positions;
      ALTER TABLE positions_v12 RENAME TO positions;",
+    // v13: API keys (only their SHA-256 is kept; `prefix` is the key's first 8 characters,
+    // to tell them apart), and the audit log: sign-ins, sign-outs and admin actions, kept
+    // 90 days. `username` is the name at the time, so a row outlives its user.
+    "CREATE TABLE api_keys (
+       id INTEGER PRIMARY KEY,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       name TEXT NOT NULL,
+       key_hash TEXT NOT NULL UNIQUE,
+       prefix TEXT NOT NULL,
+       created_at INTEGER NOT NULL,
+       last_used_at INTEGER,
+       expires_at INTEGER
+     );
+     CREATE INDEX api_keys_by_user ON api_keys (user_id);
+     CREATE TABLE audit (
+       id INTEGER PRIMARY KEY,
+       at INTEGER NOT NULL,
+       ip TEXT,
+       username TEXT,
+       event TEXT NOT NULL,
+       detail TEXT
+     );
+     CREATE INDEX audit_by_time ON audit (at);",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -1446,27 +1469,30 @@ pub fn session_user(
     Ok(Some((user, renewed)))
 }
 
-/// Ends a session; its ID token, if it was an OIDC sign-in's.
-pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<Option<String>> {
+/// Ends a session: its user, and its ID token if it was an OIDC sign-in's.
+pub fn delete_session(
+    conn: &Connection,
+    token_hash: &str,
+) -> rusqlite::Result<Option<(i64, Option<String>)>> {
     conn.query_row(
-        "DELETE FROM sessions WHERE token_hash = ?1 RETURNING id_token",
+        "DELETE FROM sessions WHERE token_hash = ?1 RETURNING user_id, id_token",
         [token_hash],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )
     .optional()
-    .map(Option::flatten)
 }
 
 /// The user as `GET /api/auth` shows them, with their preferences.
 pub fn me(conn: &Connection, user: i64) -> rusqlite::Result<Me> {
     conn.query_row(
-        "SELECT username, role, preferences FROM users WHERE id = ?1",
+        "SELECT username, role, preferences, oidc_subject IS NOT NULL FROM users WHERE id = ?1",
         [user],
         |r| {
             Ok(Me {
                 id: user.to_string(),
                 username: r.get(0)?,
                 role: role_at(r, 1)?,
+                oidc_linked: r.get(3)?,
                 preferences: json(r, 2)?,
             })
         },
@@ -1503,12 +1529,32 @@ pub fn reset_password(
          WHERE username = ?1",
         params![username, hash, admin],
     )?;
-    tx.execute(
-        "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?1)",
-        [username],
-    )?;
+    let id = tx
+        .query_row(
+            "SELECT id FROM users WHERE username = ?1",
+            [username],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = id {
+        end_access(&tx, id)?;
+    }
     tx.commit()?;
     Ok(n == 1)
+}
+
+/// Signs `user` out everywhere: when they are turned off (their keys are kept for when
+/// they're turned on again).
+fn end_sessions(conn: &Connection, user: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
+    Ok(())
+}
+
+/// After a password reset: signs `user` out everywhere and revokes their API keys, which
+/// whoever had the old password may have made. How many keys went.
+fn end_access(conn: &Connection, user: i64) -> rusqlite::Result<usize> {
+    end_sessions(conn, user)?;
+    conn.execute("DELETE FROM api_keys WHERE user_id = ?1", [user])
 }
 
 /// Every username, in order.
@@ -1544,17 +1590,19 @@ pub fn unlinked(conn: &Connection, by: LinkBy, value: &str) -> rusqlite::Result<
     .collect()
 }
 
-/// Links `user` to an OIDC identity (issuer, `sub`).
+/// Links `user` to an OIDC identity (issuer, `sub`), unless the account is gone or has
+/// one already (it is never replaced); whether it was linked.
 pub fn link_oidc(
     conn: &Connection,
     user: i64,
     (issuer, subject): (&str, &str),
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3 WHERE id = ?1",
+) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE users SET oidc_issuer = ?2, oidc_subject = ?3
+         WHERE id = ?1 AND oidc_subject IS NULL",
         params![user, issuer, subject],
     )?;
-    Ok(())
+    Ok(n == 1)
 }
 
 /// An account for an OIDC identity, with no local password, named `name` or, when that is
@@ -1614,15 +1662,291 @@ pub fn set_role(conn: &Connection, user: i64, role: Role) -> rusqlite::Result<bo
     if role == Role::User && last_admin(conn, user)? {
         return Ok(false);
     }
-    let role = match role {
-        Role::Admin => "admin",
-        Role::User => "user",
-    };
     conn.execute(
         "UPDATE users SET role = ?2 WHERE id = ?1",
-        params![user, role],
+        params![user, role_str(role)],
     )?;
     Ok(true)
+}
+
+pub fn role_str(role: Role) -> &'static str {
+    match role {
+        Role::Admin => "admin",
+        Role::User => "user",
+    }
+}
+
+const ADMIN_USER: &str = "SELECT id, username, email, role, disabled, password_hash IS NOT NULL,
+     oidc_subject IS NOT NULL, created_at, last_login_at FROM users";
+
+fn admin_user_at(r: &Row) -> rusqlite::Result<AdminUser> {
+    Ok(AdminUser {
+        id: r.get::<_, i64>(0)?.to_string(),
+        username: r.get(1)?,
+        email: r.get(2)?,
+        role: role_at(r, 3)?,
+        disabled: r.get(4)?,
+        has_password: r.get(5)?,
+        oidc_linked: r.get(6)?,
+        created_at: r.get(7)?,
+        last_login_at: r.get(8)?,
+    })
+}
+
+/// Every account (not the placeholder first admin, in setup), by username.
+pub fn users(conn: &Connection) -> rusqlite::Result<Vec<AdminUser>> {
+    conn.prepare(&format!(
+        "{ADMIN_USER} WHERE username IS NOT NULL ORDER BY username"
+    ))?
+    .query_map([], admin_user_at)?
+    .collect()
+}
+
+/// One account, as `users` lists it.
+pub fn user(conn: &Connection, id: i64) -> rusqlite::Result<Option<AdminUser>> {
+    conn.query_row(
+        &format!("{ADMIN_USER} WHERE id = ?1 AND username IS NOT NULL"),
+        [id],
+        admin_user_at,
+    )
+    .optional()
+}
+
+/// A new account (`hash`: `None` for no local password); its id, or `None` if the username
+/// is taken.
+pub fn create_user(
+    conn: &Connection,
+    username: &str,
+    email: Option<&str>,
+    hash: Option<&str>,
+    role: Role,
+    now: u64,
+) -> rusqlite::Result<Option<i64>> {
+    let n = conn.execute(
+        "INSERT INTO users (username, email, password_hash, role, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (username) DO NOTHING",
+        params![username, email, hash, role_str(role), now],
+    )?;
+    Ok((n == 1).then(|| conn.last_insert_rowid()))
+}
+
+/// Whether `user` is an admin, and the last who can sign in (`false` if there's no such
+/// account).
+fn is_last_admin(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
+    let admin = conn
+        .query_row(
+            "SELECT role = 'admin' FROM users WHERE id = ?1",
+            [user],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(admin == Some(true) && last_admin(conn, user)?)
+}
+
+/// What an admin changes about an account at once.
+pub enum Changed {
+    Done,
+    /// Nothing: it would take away the last admin who can sign in.
+    LastAdmin,
+    /// Nothing: there's no such account.
+    NoUser,
+}
+
+/// Changes an account's role, or turns it off (its sessions end) or on: all of it or
+/// nothing.
+pub fn change_user(
+    conn: &mut Connection,
+    user: i64,
+    role: Option<Role>,
+    disabled: Option<bool>,
+) -> rusqlite::Result<Changed> {
+    let tx = conn.transaction()?;
+    let demoted = role == Some(Role::User) || disabled == Some(true);
+    if demoted && is_last_admin(&tx, user)? {
+        return Ok(Changed::LastAdmin);
+    }
+    let n = tx.execute(
+        "UPDATE users SET role = coalesce(?2, role), disabled = coalesce(?3, disabled)
+         WHERE id = ?1",
+        params![user, role.map(role_str), disabled],
+    )?;
+    if n == 0 {
+        return Ok(Changed::NoUser);
+    }
+    if disabled == Some(true) {
+        end_sessions(&tx, user)?;
+    }
+    tx.commit()?;
+    Ok(Changed::Done)
+}
+
+/// Sets an account's local password, ends its sessions and revokes its API keys; how many
+/// keys went.
+pub fn set_password(conn: &mut Connection, user: i64, hash: &str) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+        params![user, hash],
+    )?;
+    let keys = end_access(&tx, user)?;
+    tx.commit()?;
+    Ok(keys)
+}
+
+/// Deletes an account with its sessions, keys and positions, unless it is the last admin
+/// who can sign in; whether it was deleted.
+pub fn delete_user(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
+    if is_last_admin(conn, user)? {
+        return Ok(false);
+    }
+    conn.execute("DELETE FROM users WHERE id = ?1", [user])?;
+    Ok(true)
+}
+
+/// Forgets the account's OIDC identity, and ends the sessions it signed in: the provider
+/// no longer signs in to it.
+pub fn unlink_oidc(conn: &mut Connection, user: i64) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute(
+        "UPDATE users SET oidc_issuer = NULL, oidc_subject = NULL WHERE id = ?1",
+        [user],
+    )?;
+    tx.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND id_token IS NOT NULL",
+        [user],
+    )?;
+    tx.commit()
+}
+
+/// A new API key for `user` (its hash, and its first characters); its id.
+pub fn create_api_key(
+    conn: &Connection,
+    user: i64,
+    name: &str,
+    (hash, prefix): (&str, &str),
+    now: u64,
+    expires_at: Option<u64>,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![user, name, hash, prefix, now, expires_at],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// The user's API keys, newest first.
+pub fn api_keys(conn: &Connection, user: i64) -> rusqlite::Result<Vec<ApiKey>> {
+    conn.prepare(
+        "SELECT id, name, prefix, created_at, last_used_at, expires_at FROM api_keys
+         WHERE user_id = ?1 ORDER BY id DESC",
+    )?
+    .query_map([user], |r| {
+        Ok(ApiKey {
+            id: r.get::<_, i64>(0)?.to_string(),
+            name: r.get(1)?,
+            prefix: r.get(2)?,
+            created_at: r.get(3)?,
+            last_used_at: r.get(4)?,
+            expires_at: r.get(5)?,
+        })
+    })?
+    .collect()
+}
+
+/// Revokes one of the user's API keys; its name, or `None` if they have no such key.
+pub fn delete_api_key(conn: &Connection, user: i64, id: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "DELETE FROM api_keys WHERE id = ?2 AND user_id = ?1 RETURNING name",
+        [user, id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// The user of an API key (its hash) that hasn't expired, unless they are turned off; its
+/// use is recorded, at most hourly (as sessions' are), not on every request.
+pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Option<User>> {
+    let user = conn
+        .query_row(
+            "SELECT u.id, u.role FROM api_keys k JOIN users u ON u.id = k.user_id
+             WHERE k.key_hash = ?1 AND coalesce(k.expires_at > ?2, 1) AND u.disabled = 0",
+            params![hash, now],
+            |r| {
+                Ok(User {
+                    id: r.get(0)?,
+                    role: role_at(r, 1)?,
+                })
+            },
+        )
+        .optional()?;
+    if user.is_some() {
+        conn.execute(
+            "UPDATE api_keys SET last_used_at = ?2
+             WHERE key_hash = ?1 AND coalesce(last_used_at <= ?2 - 3600, 1)",
+            params![hash, now],
+        )?;
+    }
+    Ok(user)
+}
+
+/// How long the audit log keeps a row: 90 days.
+const AUDIT_DAYS: u64 = 90;
+/// The audit log shows this many rows, newest first.
+const AUDIT_SHOWN: u32 = 500;
+
+/// Who an audit row is about: a user, by id (their name now is kept), or a name as typed.
+pub enum Who<'a> {
+    Id(i64),
+    /// A username as typed: recorded only if it names an account, else `(unknown)` (people
+    /// type passwords there by mistake).
+    Name(&'a str),
+    Nobody,
+}
+
+/// Adds a row to the audit log, and drops the rows past `AUDIT_DAYS`.
+pub fn audit(
+    conn: &Connection,
+    now: u64,
+    ip: Option<&str>,
+    who: Who,
+    event: &str,
+    detail: Option<&str>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM audit WHERE at < ?1",
+        [now.saturating_sub(AUDIT_DAYS * 86_400)],
+    )?;
+    let (id, name) = match who {
+        Who::Id(id) => (Some(id), None),
+        Who::Name(name) => (None, Some(name)),
+        Who::Nobody => (None, None),
+    };
+    conn.execute(
+        "INSERT INTO audit (at, ip, username, event, detail)
+         VALUES (?1, ?2, coalesce(
+           (SELECT username FROM users WHERE id = ?3 OR username = ?4),
+           iif(?4 IS NULL, NULL, '(unknown)')
+         ), ?5, ?6)",
+        params![now, ip, id, name, event, detail],
+    )?;
+    Ok(())
+}
+
+/// The latest rows of the audit log, newest first.
+pub fn audit_log(conn: &Connection) -> rusqlite::Result<Vec<AuditEntry>> {
+    // shortcut: the newest AUDIT_SHOWN rows only; page back once someone needs older ones.
+    conn.prepare("SELECT at, ip, username, event, detail FROM audit ORDER BY id DESC LIMIT ?1")?
+        .query_map([AUDIT_SHOWN], |r| {
+            Ok(AuditEntry {
+                at: r.get(0)?,
+                ip: r.get(1)?,
+                username: r.get(2)?,
+                event: r.get(3)?,
+                detail: r.get(4)?,
+            })
+        })?
+        .collect()
 }
 
 /// A reader who isn't an admin, as an admin would add them (phase W).

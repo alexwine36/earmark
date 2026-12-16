@@ -51,7 +51,9 @@ The setup page and the sign-in page aren't shown. Settings shows "Sign-in is off
 
 Failures answer `401` with a reason code and a message. The screen shows the message. Unknown user and wrong password give the same message on screen (no username probing) but different log lines.
 
-Sign-in is rate limited per username: after 5 tries in 15 minutes, one per 30 seconds, answered `429` with `Retry-After`. A try counts when it starts, so a burst can't pass before the first fails; a success clears it. The usernames are folded to lowercase for the limit only (the lookup is as typed, since `NOCASE` folds only ASCII), longer than 256 bytes is refused, and at most 10,000 are tracked, the longest unused dropped first. Setup-code tries are limited the same way, as one name. Phase W adds a per-IP limit once trusted proxies give a real client IP.
+Sign-in is rate limited per username: after 5 tries in 15 minutes, one per 30 seconds, answered `429` with `Retry-After`. A try counts when it starts, so a burst can't pass before the first fails; a success clears it. The usernames are folded to lowercase for the limit only (the lookup is as typed, since `NOCASE` folds only ASCII), longer than 256 bytes is refused, and at most 10,000 are tracked, the longest unused dropped first. Setup-code tries are limited the same way, as one name.
+
+It is also limited per client IP (see `TRUSTED_PROXIES`), across usernames: after 20 failures in 15 minutes, one try per 30 seconds. Only failures count: a try counts when it starts, and a success takes that one try back (without clearing earlier failures), so a household signing in from one address is never throttled. `GET /api/auth/oidc/start` is limited per IP too, counting every request (each holds a pending sign-in): after 20 in 15 minutes, one per 30 seconds, answered with `rate_limited` on the sign-in page.
 
 ### OIDC sign-in
 
@@ -74,8 +76,8 @@ An identity that isn't linked yet links to an existing account, or registers a n
 | `OIDC_LINK_BY` | Links to the account whose… |
 |---|---|
 | `email` (default) | email matches the token's `email`, **and** the token says `email_verified: true` (unless `OIDC_TRUST_UNVERIFIED_EMAIL=true`). |
-| `username` | username matches `preferred_username`, and the account isn't an admin. Most providers let users choose `preferred_username`, so a provider user could otherwise take a local admin's name and become them; an admin links admins by hand (phase W). |
-| `none` | Never links; an admin links accounts by hand (phase W). |
+| `username` | username matches `preferred_username`, and the account isn't an admin. Most providers let users choose `preferred_username`, so a provider user could otherwise take a local admin's name and become them; an admin connects their identity themselves (*Connecting an identity*). |
+| `none` | Never links; each user connects their identity themselves (*Connecting an identity*). |
 
 No match: with `OIDC_AUTO_REGISTER=true` a new account is created (username from `preferred_username`, a number added if it is taken; no local password). With it off (the default), sign-in is refused.
 
@@ -83,7 +85,13 @@ An email the token doesn't say is verified never links. With `OIDC_AUTO_REGISTER
 
 When several accounts match (two share an email), none is linked: `oidc_no_account`, logged as such. Once linked, the account is found by (issuer, `sub`) only. A later change of email at the provider changes nothing.
 
-Authentik sends `email_verified: false` unless a scope mapping says otherwise. The Authentik guide (phase W) shows the mapping.
+Authentik sends `email_verified: false` unless a scope mapping says otherwise. The [Authentik guide](authentik.md) shows the mapping.
+
+#### Connecting an identity
+
+A signed-in user whose account has no identity yet sees **Connect** (with `OIDC_BUTTON_TEXT`) in Settings, when OIDC is on. It opens `GET /api/me/oidc/connect`, behind the auth layer, which starts the same flow with the session's user and the session itself (its token's hash) stored in the pending sign-in (never taken from the URL). Only a cookie session starts it: an API key gets `403 session_required`, since a key that connected an identity would leave a sign-in behind that outlives it. Being a GET, it also refuses a `Sec-Fetch-Site` other than `same-origin` or `none` (`origin`), so another site can't start one. At the callback, the session must still exist and still be that user's (`signed_out` otherwise: a shared browser signed out, or signed in as someone else, links nothing). Then the identity (issuer, `sub`) is linked to that user, and the browser goes back to Settings; no new session is made. An identity already linked to another account is refused (`oidc_already_linked`), as is an account that has one already (`oidc_has_link`: unlink first); nothing changes. Refusals at the start (`rate_limited`, `oidc_busy`, `oidc_provider`) come back to Settings too. Both outcomes are in the audit log. A refusal comes back to `/settings?error=<code>`, which shows the message.
+
+This is how admins and `OIDC_LINK_BY=none` installs link accounts: providers such as Authentik don't show people their `sub`, so typing one in isn't asked of anyone. An admin can *unlink* any user's identity in the admin UI.
 
 ### Sign-out
 
@@ -95,7 +103,22 @@ For scripts and integrations, such as a downloader telling Earmark to rescan.
 
 - Created in Settings by any user, for themselves: a name and an optional expiry. Shown once, as `ek_` plus 32 random bytes in base64url.
 - Stored as a SHA-256 hash (the key is random and long, so a slow hash adds nothing). The list shows name, first 8 characters, created, last used, expiry.
-- Sent as `Authorization: Bearer ek_…`. A key acts as its user, with the user's role. Revoking deletes it.
+- Sent as `Authorization: Bearer ek_…`. A key acts as its user, with the user's role. Revoking deletes it. A request with `Bearer` uses the key alone (never the cookie): an unknown, revoked or expired key, or one whose user is turned off, is `401 {code: "bad_key"}`. Turning the user back on brings their keys back; deleting the user deletes them, and so does a password reset (by an admin or `reset-password`): whoever had the old password may have made one.
+- A key can't make or revoke keys, or connect an identity: those need a cookie session (`403 session_required`). Otherwise it does what its user can, admin routes included.
+- Routes: `GET`/`POST /api/me/keys`, `DELETE /api/me/keys/{id}`.
+
+### Admin (phase W)
+
+Settings › Users, for admins: every account with its role, last sign-in and whether it has a password or a connected identity; and, with OIDC on, the redirect URIs to register at the provider.
+
+- **Create** a user: username, an optional email (for `OIDC_LINK_BY=email`), an optional password (without one, the account signs in only through the provider), and a role.
+- **Make admin / make user**, **turn off / on** (turning off ends their sessions), **delete** (with their positions, sessions and keys), **set a password** (ends their sessions and revokes their API keys; unlike `reset-password`, it doesn't turn the account on), and **unlink** their OIDC identity (ending the sessions it signed in). A change of role and on/off together is all or nothing.
+- The last admin who can sign in can't be demoted, turned off or deleted (`last_admin`), through `db::set_role` and `db::last_admin`, the guard OIDC's group sync uses. Unlinking isn't guarded: the recovery command remains. User 1, the first admin, can't be deleted (`first_admin`): `AUTH_DISABLED` and "in setup" rely on its row. It can be turned off or demoted like any other.
+- Routes, each taking `Admin`: `GET`/`POST /api/admin/users`, `PATCH`/`DELETE /api/admin/users/{id}` (`{role, disabled}`), `PUT /api/admin/users/{id}/password`, `DELETE /api/admin/users/{id}/oidc`, and `GET /api/admin/audit`.
+
+### Audit log (phase W)
+
+Sign-ins (`sign_in`, with how: password, setup, oidc), failed ones (`sign_in_failed`, with the reason code), sign-outs, API keys made and revoked, identities connected (`oidc_linked`, `oidc_link_failed`), and every admin action, each with the user (for a failed sign-in, the account the typed name matches, else `(unknown)`: people type passwords there; the name at the time, so a row outlives its user), the client's IP and the time. Per-IP limits and the audit log's bound key an IPv6 client by its /64, which one client holds whole. Rows older than 90 days go as new ones are written. Settings › Activity shows admins the newest 500. Only tries a rate limit counts are recorded, so no one can write rows without bound: not the refusals a limit turns away (`rate_limited`), not a callback whose `state` this server never started, and not setup on a server already set up.
 
 ### Recovery
 
@@ -130,12 +153,43 @@ Each failure has a reason code (for tests and logs) and a message (for the scree
 | `oidc_no_account` | No account here matches your sign-in. Ask an admin to add you. | `sub`, email, username, and that `OIDC_AUTO_REGISTER` is off |
 | `oidc_busy` | Too many sign-ins are in progress. Try again in a minute. | the number pending |
 | `oidc_provider_error` | The sign-in provider said: *{error_description}*. | the error query parameters |
+| `oidc_already_linked` | That sign-in is already connected to another account. | `sub`, email, username, and both accounts |
+| `oidc_has_link` | This account is already connected to a sign-in provider. | the account and the identity |
+| `bad_key` | That API key was revoked or has expired. | — |
+| `session_required` | Sign in to do that: an API key can't. (403) | — |
+| `last_admin` | This is the last admin: make someone else an admin first. | — |
+| `first_admin` | The first admin can't be deleted. Turn the account off instead. | — |
+| `username_taken` | That username is taken. | — |
 
 OIDC failures redirect to `/sign-in?error=<code>` and the page shows the message; the one table of messages is in `packages/screens` (the server only logs). For `oidc_exchange` and `oidc_provider_error` (only for a `state` this server started; otherwise `oidc_state`) the provider's words come as `&detail=`: anyone can write that into a link, so the page shows it only inside those two messages, as text, cut at 200 characters. Tokens, codes, secrets and passwords never appear in a log line or an error.
 
 ## Data model
 
-One migration, appended to `MIGRATIONS` in `apps/server/src/db.rs` (v12). Phase W adds `api_keys` and `audit` in a second migration (v13) rather than shipping empty tables early.
+One migration, appended to `MIGRATIONS` in `apps/server/src/db.rs` (v12). Phase W adds `api_keys` and `audit` in a second migration (v13) rather than shipping empty tables early:
+
+```sql
+-- v13
+CREATE TABLE api_keys (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,                -- SHA-256 of the key
+  prefix TEXT NOT NULL,                         -- its first 8 characters, to tell keys apart
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  expires_at INTEGER                            -- NULL: never
+);
+CREATE INDEX api_keys_by_user ON api_keys (user_id);
+CREATE TABLE audit (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  ip TEXT,
+  username TEXT,                                -- at the time; or the name typed
+  event TEXT NOT NULL,
+  detail TEXT
+);
+CREATE INDEX audit_by_time ON audit (at);
+```
 
 ```sql
 -- v12: accounts. User 1 is the first admin: a placeholder (no username) until setup or the
@@ -219,9 +273,9 @@ Every setting is an environment variable. Secrets also read from `<NAME>_FILE` (
 | `OIDC_GROUPS_CLAIM` | — | The ID token claim holding groups, e.g. `groups`. |
 | `OIDC_ADMIN_GROUP` | — | Members are admins, others users. Needs `OIDC_GROUPS_CLAIM`. |
 | `SESSION_DAYS` | `30` | A session ends after this many days unused. |
-| `TRUSTED_PROXIES` | — | Phase W. Comma-separated IPs or CIDRs whose `X-Forwarded-For` is believed, e.g. `172.16.0.0/12`. |
+| `TRUSTED_PROXIES` | — | Comma-separated IPs or CIDRs whose `X-Forwarded-For` is believed, e.g. `172.16.0.0/12`. The client IP (for the audit log and the per-IP limits) is the TCP peer; when that is trusted, it is the nearest `X-Forwarded-For` hop that isn't (the ones left of it, the client could have written). Ports and brackets in a hop are dropped; a hop that isn't an address stands for the client. Use the proxy's own address or network, not a broad range. A request with `X-Forwarded-For` from a peer not listed logs a warning once per run: without it every client shares the proxy's address and its limits. |
 
-The redirect URI to register at the provider is `PUBLIC_URL` + `/api/auth/oidc/callback`, and the post-logout URI is `PUBLIC_URL` + `/sign-in`. The server logs both at start when OIDC is on; the admin UI (W) shows them.
+The redirect URI to register at the provider is `PUBLIC_URL` + `/api/auth/oidc/callback`, and the post-logout URI is `PUBLIC_URL` + `/sign-in`. The server logs both at start when OIDC is on; Settings › Users shows them to admins.
 
 `.env.example` and `compose.yaml` gain the variables, commented out, with `OIDC_CLIENT_SECRET_FILE` shown against a compose `secrets:` entry. The README's Docker section says what to set for each case.
 
@@ -243,7 +297,7 @@ Not configurable, on purpose: argon2 parameters (the crate's defaults, which fol
 | `GET /api/auth/oidc/start`, `GET /api/auth/oidc/callback` | OIDC. |
 | the web app's files and SPA shell | They hold no data. |
 
-Behind the auth layer: the other 14 routes of today, plus `/api/me/*` (own account: `PUT /api/me/preferences/{key}`; API keys in W) and `/api/admin/*` (W). The `/api/{*rest}` 404 stays last, after the auth layer, so an unknown path signed out is `401`, not a hint about which paths exist.
+Behind the auth layer: the other 14 routes of today, plus `/api/me/*` (own account: `PUT /api/me/preferences/{key}`, API keys, connecting an identity) and `/api/admin/*`. The `/api/{*rest}` 404 stays last, after the auth layer, so an unknown path signed out is `401`, not a hint about which paths exist.
 
 ### The auth layer
 
@@ -369,15 +423,16 @@ Tests: a mock provider in-process (an axum router serving discovery, JWKS, token
 
 ### W: admin, API keys, audit, proxies, guide
 
-- Admin UI in Settings: list users with last sign-in; create, disable, delete; reset a local password; link or unlink an OIDC identity; the redirect URIs to register. V's last-admin guard also stops demoting, disabling or deleting the last admin here.
+- Admin UI in Settings: list users with last sign-in; create, disable, delete; reset a local password; unlink an OIDC identity; the redirect URIs to register. V's last-admin guard also stops demoting, disabling or deleting the last admin here.
+- Connecting an identity: Settings' **Connect** for a signed-in user, through the OIDC flow (see *Connecting an identity*); an admin doesn't type a `sub`.
 - API keys (migration v13: `api_keys`), in Settings for every user.
 - Audit log (v13: `audit`): sign-ins and failures, sign-outs, and every admin action, with user, IP and time. Kept 90 days. Shown to admins.
-- `TRUSTED_PROXIES`, the client IP from `X-Forwarded-For` only through them, and a per-IP sign-in limit.
-- `docs/authentik.md`: the provider (confidential client, grant types limited to authorization code and refresh token, the redirect URIs), the `email_verified` scope mapping, Traefik labels, the variables, and a compose example with `_FILE` secrets.
+- `TRUSTED_PROXIES`, the client IP from `X-Forwarded-For` only through them, a per-IP sign-in limit (failures only), and a per-IP limit on `GET /api/auth/oidc/start`.
+- `docs/authentik.md`: the provider (confidential client, grant types limited to authorization code and refresh token, the redirect URIs), the `email_verified` scope mapping, the `groups` scope mapping, Traefik labels, the variables, and a compose example with `_FILE` secrets.
 
 Acceptance: an admin manages users without the database; a key works as `Bearer`, stops when revoked or expired, and is shown only once; the audit log records a failed sign-in with its reason; behind a trusted proxy the log shows the real client IP, and an untrusted `X-Forwarded-For` is ignored.
 
-Tests: the last-admin guard in the admin routes; key expiry and revoke; proxy trust (trusted vs untrusted peer); an admin route answers `403` for a user.
+Tests: the last-admin guard in the admin routes; key expiry and revoke; proxy trust (trusted vs untrusted peer); an admin route answers `403` for a user; the per-IP limits (a household's successes never count; `/start` counts every request); connecting an identity, and refusing one linked elsewhere.
 
 ### Later: mobile sign-in
 

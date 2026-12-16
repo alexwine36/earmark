@@ -28,6 +28,7 @@ const me = (id: string, preferences: Me["preferences"] = {}): Me => ({
   id,
   username: "ada",
   role: "admin",
+  oidcLinked: false,
   preferences,
 });
 

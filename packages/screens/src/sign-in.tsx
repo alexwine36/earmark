@@ -8,8 +8,11 @@ import {
   useId,
   useState,
 } from "react";
-import { useAuth } from "./account";
+import { errorMessage, useAuth } from "./account";
 import type { DataClient, OidcSignIn } from "./client";
+
+/** The server's shortest password. */
+export const MIN_PASSWORD = 8;
 
 /** The provider's own words are cut here: anyone can put them in a link to this page. */
 const MAX_DETAIL = 200;
@@ -40,6 +43,14 @@ export function signInError(code: string, detail = "") {
       return "Too many sign-ins are in progress. Try again in a minute.";
     case "disabled":
       return "This account is turned off. Ask an admin.";
+    case "oidc_already_linked":
+      return "That sign-in is already connected to another account.";
+    case "oidc_has_link":
+      return "This account is already connected to a sign-in provider.";
+    case "signed_out":
+      return "You were signed out before the provider answered. Sign in and connect again.";
+    case "rate_limited":
+      return "Too many tries. Wait 30 seconds and try again.";
     default:
       return "Signing in didn't work. Try again.";
   }
@@ -146,7 +157,7 @@ export function SetupScreen({
         label="Password"
         type="password"
         autoComplete="new-password"
-        minLength={8}
+        minLength={MIN_PASSWORD}
         hint="At least 8 characters."
       />
     </AccountForm>
@@ -193,7 +204,7 @@ function AccountForm({
       });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
       setBusy(false);
     }
   };
@@ -219,12 +230,13 @@ function AccountForm({
   );
 }
 
-function Field({
+/** A labelled input, required unless it says not. */
+export function Field({
   label,
   hint,
   ...input
 }: {
-  name: keyof Fields;
+  name: string;
   label: string;
   hint?: string;
 } & Omit<ComponentProps<"input">, "name">) {

@@ -1,5 +1,8 @@
 import type { Match, ScanStatus, State } from "@repo/bindings";
 import type {
+  AdminUser,
+  ApiKey,
+  AuditEntry,
   BlockMap,
   BookDetail,
   ContentBlock,
@@ -263,8 +266,52 @@ const mockMe: Me = {
   id: "1",
   username: "ada",
   role: "admin",
+  oidcLinked: false,
   preferences: {},
 };
+/** The mock's users: ada (the first admin) and a reader. */
+export const mockUsers = (): AdminUser[] => [
+  {
+    id: "1",
+    username: "ada",
+    email: "ada@example.com",
+    role: "admin",
+    disabled: false,
+    hasPassword: true,
+    oidcLinked: true,
+    createdAt: 1_765_000_000,
+    lastLoginAt: 1_765_800_000,
+  },
+  {
+    id: "2",
+    username: "bob",
+    email: null,
+    role: "user",
+    disabled: false,
+    hasPassword: true,
+    oidcLinked: false,
+    createdAt: 1_765_100_000,
+    lastLoginAt: null,
+  },
+];
+
+export const mockAudit: AuditEntry[] = [
+  {
+    at: 1_765_800_000,
+    ip: "203.0.113.9",
+    username: "ada",
+    event: "sign_in",
+    detail: "oidc",
+  },
+  {
+    at: 1_765_700_000,
+    ip: "198.51.100.4",
+    username: "bob",
+    event: "sign_in_failed",
+    detail: "bad_credentials",
+  },
+];
+
 export const MOCK_PASSWORD = "correct horse";
 export const MOCK_SETUP_CODE = "4F7K-9QXD";
 
@@ -278,6 +325,23 @@ export function mockClient(
     unreadable: [],
   },
 ): DataClient {
+  // The server's rules the screens show: the last admin stays, a username is taken once.
+  let keys: ApiKey[] = [];
+  let users = mockUsers();
+  const find = (id: string) => {
+    const u = users.find((u) => u.id === id);
+    if (!u) throw new Error("There's no such user.");
+    return u;
+  };
+  const refuseLastAdmin = (u: AdminUser) => {
+    const others = users.some(
+      (o) => o.id !== u.id && o.role === "admin" && !o.disabled,
+    );
+    if (u.role === "admin" && !others)
+      throw new Error(
+        "This is the last admin: make someone else an admin first.",
+      );
+  };
   return {
     auth: async () => ({ user: mockMe, setup: false, disabled: false }),
     // The server's messages, for the screens' stories.
@@ -295,6 +359,73 @@ export function mockClient(
     },
     signOut: async () => ({ logoutUrl: null }),
     savePreference: async () => {},
+    apiKeys: async () => keys,
+    createApiKey: async (name, expiresAt) => {
+      const key = "ek_mock5K2pQ0f8Y3vLr7XcW1nT6gHbD4sJ9aZ";
+      const info: ApiKey = {
+        id: String(keys.length + 1),
+        name,
+        prefix: key.slice(0, 8),
+        createdAt: Math.floor(Date.now() / 1000),
+        lastUsedAt: null,
+        expiresAt,
+      };
+      keys = [info, ...keys];
+      return { key, info };
+    },
+    revokeApiKey: async (id) => {
+      keys = keys.filter((k) => k.id !== id);
+    },
+    users: async () => ({
+      users,
+      oidc: {
+        redirect: "https://earmark.example.com/api/auth/oidc/callback",
+        afterLogout: "https://earmark.example.com/sign-in",
+      },
+    }),
+    createUser: async (n) => {
+      if (
+        users.some(
+          (u) => u.username.toLowerCase() === n.username.trim().toLowerCase(),
+        )
+      )
+        throw new Error("That username is taken.");
+      const u: AdminUser = {
+        id: String(users.length + 1),
+        username: n.username.trim(),
+        email: n.email,
+        role: n.role,
+        disabled: false,
+        hasPassword: n.password !== null,
+        oidcLinked: false,
+        createdAt: Math.floor(Date.now() / 1000),
+        lastLoginAt: null,
+      };
+      users = [...users, u];
+      return u;
+    },
+    changeUser: async (id, change) => {
+      const u = find(id);
+      if (change.role === "user" || change.disabled) refuseLastAdmin(u);
+      const changed = {
+        ...u,
+        role: change.role ?? u.role,
+        disabled: change.disabled ?? u.disabled,
+      };
+      users = users.map((x) => (x.id === id ? changed : x));
+      return changed;
+    },
+    deleteUser: async (id) => {
+      refuseLastAdmin(find(id));
+      users = users.filter((u) => u.id !== id);
+    },
+    setPassword: async (id) => {
+      users = users.map((u) => (u.id === id ? { ...u, hasPassword: true } : u));
+    },
+    unlinkOidc: async (id) => {
+      users = users.map((u) => (u.id === id ? { ...u, oidcLinked: false } : u));
+    },
+    auditLog: async () => mockAudit,
     listBooks: async () => books,
     health: async () => ({ ok: true, version: "0.1.0", scan }),
     getBook: async () => book.detail,

@@ -1,6 +1,7 @@
 //! Earmark server: scans the library folders, processes books with its worker,
 //! and serves both over HTTP.
 
+mod admin;
 mod auth;
 mod covers;
 mod db;
@@ -24,7 +25,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{any, get, post, put},
+    routing::{any, delete, get, patch, post, put},
 };
 use library::{Book, Item};
 use rusqlite::Connection;
@@ -194,6 +195,23 @@ fn router(state: Shared) -> Router {
             get(reader::position).put(reader::save_position),
         )
         .route("/api/me/preferences/{key}", put(auth::save_preference))
+        .route(
+            "/api/me/keys",
+            get(auth::api_keys).post(auth::create_api_key),
+        )
+        .route("/api/me/keys/{id}", delete(auth::revoke_api_key))
+        .route("/api/me/oidc/connect", get(oidc::connect))
+        .route("/api/admin/audit", get(admin::audit_log))
+        .route(
+            "/api/admin/users",
+            get(admin::users).post(admin::create_user),
+        )
+        .route(
+            "/api/admin/users/{id}",
+            patch(admin::change_user).delete(admin::delete_user),
+        )
+        .route("/api/admin/users/{id}/password", put(admin::set_password))
+        .route("/api/admin/users/{id}/oidc", delete(admin::unlink_oidc))
         // Unknown API paths stay 404 instead of falling through to the web app; signed out,
         // 401, which says nothing about which paths exist.
         .route("/api/{*rest}", any(StatusCode::NOT_FOUND))
@@ -457,7 +475,7 @@ async fn serve(cfg: Config) -> Result<()> {
         }
     };
     tokio::select! {
-        served = axum::serve(listener, app).with_graceful_shutdown(stopped()) => served?,
+        served = axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(stopped()) => served?,
         // A response still streaming (audio) after a moment is cut off.
         () = async {
             stopped().await;

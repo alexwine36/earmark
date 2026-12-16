@@ -3,6 +3,7 @@
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, SocketAddr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -12,15 +13,16 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_ha
 use axum::{
     Json,
     body::Bytes,
-    extract::{FromRequestParts, Path as UrlPath, Request, State},
+    extract::{ConnectInfo, FromRequestParts, Path as UrlPath, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use rand::Rng as _;
 use sha2::{Digest, Sha256};
-use types::{AuthStatus, Role, Setup, SignIn, SignedOut};
+use types::{ApiKey, AuthStatus, CreatedApiKey, NewApiKey, Role, Setup, SignIn, SignedOut};
 
 use crate::{
     ApiError, Shared,
@@ -41,6 +43,8 @@ pub struct Config {
     pub admin: Option<(String, String)>,
     /// Sign-in through a provider, with `OIDC_ISSUER`. `Auth::new` moves it to `Auth::oidc`.
     pub oidc: Option<oidc::Config>,
+    /// `TRUSTED_PROXIES`: the peers whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpNet>,
 }
 
 /// Passwords shorter than this are refused (setup, `ADMIN_PASSWORD`).
@@ -68,12 +72,27 @@ impl Config {
             (None, Some(_)) => bail!("ADMIN_PASSWORD is set without ADMIN_USERNAME"),
         };
         let oidc = oidc::Config::from_env(origin.as_deref())?;
+        let trusted_proxies = var("TRUSTED_PROXIES")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| {
+                p.parse()
+                    .or_else(|_| p.parse::<IpAddr>().map(IpNet::from))
+                    .map(ipv4_if_mapped)
+                    .with_context(|| {
+                        format!("TRUSTED_PROXIES: {p:?} isn't an IP address or a CIDR range")
+                    })
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             disabled,
             origin,
             session_days,
             admin,
             oidc,
+            trusted_proxies,
         })
     }
 
@@ -86,10 +105,11 @@ impl Config {
             session_days: 30,
             admin: None,
             oidc: None,
+            trusted_proxies: Vec::new(),
         }
     }
 
-    fn max_age(&self) -> u64 {
+    pub fn max_age(&self) -> u64 {
         self.session_days.saturating_mul(86_400)
     }
 }
@@ -140,8 +160,12 @@ pub struct Auth {
     /// The setup code, logged at start while in setup; without its dash.
     pub setup_code: String,
     limit: Limit,
+    /// Sign-in failures per client IP, across usernames.
+    ip_limit: Limit,
     /// Setup-code tries, as one name: the code is short.
     setup_tries: Limit,
+    /// OIDC sign-ins started per client IP: each holds a pending sign-in in memory.
+    pub start_limit: Limit,
     pub oidc: Option<oidc::Oidc>,
 }
 
@@ -151,8 +175,10 @@ impl Auth {
             oidc: config.oidc.take().map(oidc::Oidc::new),
             config,
             setup_code: setup_code(),
-            limit: Limit::default(),
-            setup_tries: Limit::default(),
+            limit: Limit::new(FREE_TRIES),
+            ip_limit: Limit::new(FREE_IP_TRIES),
+            setup_tries: Limit::new(FREE_TRIES),
+            start_limit: Limit::new(FREE_IP_TRIES),
         }
     }
 }
@@ -171,11 +197,13 @@ pub fn shown_code(code: &str) -> String {
     format!("{}-{}", &code[..4], &code[4..])
 }
 
-/// Sign-in tries per username: after 5 in 15 minutes, one try per 30 seconds. A try counts
-/// as a failure from when it starts, until it succeeds, so a burst of tries at once can't
-/// all pass before the first one fails.
-#[derive(Default)]
-struct Limit(Mutex<HashMap<String, Tries>>);
+/// Tries per name (a username, a client IP): after `free` in 15 minutes, one try per 30
+/// seconds. A sign-in counts as a failure from when it starts, until it succeeds, so a burst
+/// of tries at once can't all pass before the first one fails.
+pub struct Limit {
+    tries: Mutex<HashMap<String, Tries>>,
+    free: u32,
+}
 
 struct Tries {
     count: u32,
@@ -185,6 +213,8 @@ struct Tries {
 
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 const FREE_TRIES: u32 = 5;
+/// Per client IP: a household behind one address shares it.
+const FREE_IP_TRIES: u32 = 20;
 const PAUSE: Duration = Duration::from_secs(30);
 /// Entries an in-memory map of strangers' requests holds at once (sign-in tries, pending OIDC
 /// sign-ins): past it, the oldest goes, so a stream of made-up ones can't grow memory
@@ -206,13 +236,20 @@ pub fn make_room<V>(map: &mut HashMap<String, V>, at: impl Fn(&V) -> Instant) {
 const MAX_USERNAME: usize = 256;
 
 impl Limit {
+    fn new(free: u32) -> Self {
+        Self {
+            tries: Mutex::default(),
+            free,
+        }
+    }
+
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Tries>> {
-        self.0.lock().expect("sign-in limit lock poisoned")
+        self.tries.lock().expect("sign-in limit lock poisoned")
     }
 
     /// Counts a try by `name`, or refuses it with how long to wait and how many tries
     /// they have made.
-    fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
+    pub fn attempt(&self, name: &str, now: Instant) -> Result<(), (Duration, u32)> {
         let mut map = self.map();
         map.retain(|_, t| now - t.first < WINDOW);
         if !map.contains_key(name) {
@@ -224,7 +261,7 @@ impl Limit {
             last: now,
         });
         let since = now - t.last;
-        if t.count >= FREE_TRIES && since < PAUSE {
+        if t.count >= self.free && since < PAUSE {
             return Err((PAUSE - since, t.count));
         }
         t.count += 1;
@@ -235,15 +272,157 @@ impl Limit {
     fn succeeded(&self, name: &str) {
         self.map().remove(name);
     }
+
+    /// Takes back one try that succeeded, keeping the failures: for a client IP, which other
+    /// people's tries share.
+    fn took_back(&self, name: &str) {
+        if let Some(t) = self.map().get_mut(name) {
+            t.count = t.count.saturating_sub(1);
+        }
+    }
+}
+
+/// An IPv4 range written as IPv6 (`::ffff:10.0.0.0/104`) as the IPv4 range it is: peers
+/// are matched as IPv4.
+fn ipv4_if_mapped(net: IpNet) -> IpNet {
+    match net {
+        IpNet::V6(v6) if v6.prefix_len() >= 96 => v6
+            .addr()
+            .to_ipv4_mapped()
+            .and_then(|v4| Ipv4Net::new(v4, v6.prefix_len() - 96).ok())
+            .map_or(net, IpNet::V4),
+        _ => net,
+    }
+}
+
+/// The client: the TCP peer's address, or, when that is one of `TRUSTED_PROXIES`, the
+/// nearest hop in `X-Forwarded-For` that isn't (each proxy appends the address it heard
+/// from, so the ones left of the first untrusted hop are the client's to write). `None`
+/// only in tests, which have no peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientIp(pub Option<String>);
+
+impl ClientIp {
+    /// For the rate limits' maps: an IPv6 address by its /64, which one client holds whole
+    /// (so rotating addresses in it buys no more tries).
+    pub fn key(&self) -> Option<String> {
+        let shown = self.0.as_deref()?;
+        Some(match shown.parse() {
+            Ok(IpAddr::V6(v6)) => {
+                Ipv6Net::new(v6, 64).map_or_else(|_| shown.to_owned(), |n| n.trunc().to_string())
+            }
+            _ => shown.to_owned(),
+        })
+    }
+}
+
+impl FromRequestParts<Shared> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, s: &Shared) -> Result<Self, Self::Rejection> {
+        let Some(peer) = parts.extensions.get::<ConnectInfo<SocketAddr>>() else {
+            return Ok(Self(None));
+        };
+        let trusted = &s.auth.config.trusted_proxies;
+        let peer = peer.0.ip().to_canonical();
+        if parts.headers.contains_key(FORWARDED_FOR) && !trusted.iter().any(|n| n.contains(&peer)) {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| {
+                eprintln!(
+                    "WARNING: a request came through a proxy at {peer} (it sent \
+                     X-Forwarded-For), which isn't in TRUSTED_PROXIES: every client then seems \
+                     to be {peer}, sharing its sign-in limits. Set TRUSTED_PROXIES to the \
+                     proxy's address or network."
+                );
+            });
+        }
+        Ok(Self(Some(client_ip(peer, &parts.headers, trusted))))
+    }
+}
+
+const FORWARDED_FOR: &str = "x-forwarded-for";
+
+fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> String {
+    let is_trusted = |ip: &IpAddr| trusted.iter().any(|n| n.contains(ip));
+    let peer = peer.to_canonical();
+    if !is_trusted(&peer) {
+        return peer.to_string();
+    }
+    let hops: Vec<&str> = headers
+        .get_all(FORWARDED_FOR)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .collect();
+    let mut client = peer.to_string();
+    for hop in hops.into_iter().rev() {
+        let Some(ip) = hop_ip(hop) else {
+            // Not an address: what stands for the client, as far as anyone can tell.
+            return hop.chars().take(64).collect();
+        };
+        client = ip.to_string();
+        if !is_trusted(&ip) {
+            break;
+        }
+    }
+    client
+}
+
+/// A hop's address, with any port or brackets (`1.2.3.4:5678`, `[2001:db8::1]:443`).
+fn hop_ip(hop: &str) -> Option<IpAddr> {
+    let ip = hop
+        .parse()
+        .or_else(|_| hop.parse::<SocketAddr>().map(|a| a.ip()))
+        .ok()
+        .or_else(|| hop.strip_prefix('[')?.strip_suffix(']')?.parse().ok())?;
+    Some(ip.to_canonical())
+}
+
+/// What a sign-in's answer did, for the audit log: who signed in, or why not. Set on the
+/// answer by `failure` (and OIDC's refusals) and by the functions that start a session.
+#[derive(Clone, Copy, Debug)]
+pub enum Outcome {
+    SignedIn(i64),
+    Refused(&'static str),
 }
 
 /// A failure the screen shows: `{code, message}` with `status`.
-fn failure(status: StatusCode, code: &str, message: &str) -> Response {
+pub fn failure(status: StatusCode, code: &'static str, message: &str) -> Response {
     let body = types::AuthFailure {
         code: code.into(),
         message: message.into(),
     };
-    (status, Json(body)).into_response()
+    let mut res = (status, Json(body)).into_response();
+    res.extensions_mut().insert(Outcome::Refused(code));
+    res
+}
+
+/// Records an event in the audit log. A failure to is logged, never the caller's failure.
+pub fn audit(s: &Shared, ip: &ClientIp, who: db::Who, event: &str, detail: Option<&str>) {
+    let ip = ip.0.as_deref();
+    if let Err(e) = db::audit(&s.db(), now(), ip, who, event, detail) {
+        eprintln!("audit log: couldn't record {event}: {e}");
+    }
+}
+
+/// Records a sign-in's answer (`how`: password, setup, oidc) in the audit log: who signed
+/// in, or, with the name typed (`typed`), why not. Callers record only tries a rate limit
+/// counts, so no one can write rows without bound.
+pub fn audit_sign_in(s: &Shared, ip: &ClientIp, how: &str, typed: Option<&str>, res: &Response) {
+    match res.extensions().get::<Outcome>() {
+        Some(Outcome::SignedIn(id)) => audit(s, ip, db::Who::Id(*id), "sign_in", Some(how)),
+        // The tries before it are recorded; the ones it turns away aren't, or a flood of
+        // them would fill the log.
+        Some(Outcome::Refused("rate_limited")) => {}
+        Some(Outcome::Refused(code)) => {
+            let who = typed.map_or(db::Who::Nobody, db::Who::Name);
+            audit(s, ip, who, "sign_in_failed", Some(code));
+        }
+        // A server error: logged where it happened.
+        None => {}
+    }
 }
 
 pub fn server_error(e: impl std::fmt::Display) -> Response {
@@ -271,8 +450,22 @@ fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
-/// The caller: the first admin with `AUTH_DISABLED`, else their session's user, and
-/// whether that session's last use was written now (its cookie is then sent again).
+/// The token of an `Authorization: Bearer` header: an API key, which a browser never sends
+/// by itself.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
+
+/// API keys start with this, so a leaked one is easy to recognise.
+const KEY_PREFIX: &str = "ek_";
+
+/// The caller: the first admin with `AUTH_DISABLED`, else their API key's user (with
+/// `Authorization: Bearer`) or their session's, and whether that session's last use was
+/// written now (its cookie is then sent again).
 pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User, bool)>> {
     if s.auth.config.disabled {
         let admin = User {
@@ -280,6 +473,10 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User,
             role: Role::Admin,
         };
         return Ok(Some((admin, false)));
+    }
+    if let Some(key) = bearer(headers) {
+        let user = db::key_user(&s.db(), &token_hash(key), now())?;
+        return Ok(user.map(|u| (u, false)));
     }
     let Some(token) = token(headers) else {
         return Ok(None);
@@ -293,6 +490,12 @@ pub fn caller(s: &Shared, headers: &HeaderMap) -> rusqlite::Result<Option<(User,
 pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next) -> Response {
     match caller(&s, req.headers()) {
         Ok(Some((user, renewed))) => {
+            if bearer(req.headers()).is_none()
+                && let Some(t) = token(req.headers())
+            {
+                let session = Session(token_hash(t));
+                req.extensions_mut().insert(session);
+            }
             let token = renewed.then(|| token(req.headers()).map(str::to_owned));
             req.extensions_mut().insert(user);
             let mut res = next.run(req).await;
@@ -304,12 +507,37 @@ pub async fn require_user(State(s): State<Shared>, mut req: Request, next: Next)
             }
             res
         }
+        Ok(None) if bearer(req.headers()).is_some() => failure(
+            StatusCode::UNAUTHORIZED,
+            "bad_key",
+            "That API key was revoked or has expired.",
+        ),
         Ok(None) => failure(
             StatusCode::UNAUTHORIZED,
             "signed_out",
             "Sign in to continue.",
         ),
         Err(e) => server_error(e),
+    }
+}
+
+/// The caller's session (its token's hash), for what an API key mustn't do: make or revoke
+/// keys, or connect a sign-in provider (either would outlive the key). `403 session_required`
+/// for a caller with a key, or with no session (`AUTH_DISABLED`).
+#[derive(Clone, Debug)]
+pub struct Session(pub String);
+
+impl FromRequestParts<Shared> for Session {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &Shared) -> Result<Self, Self::Rejection> {
+        parts.extensions.get::<Self>().cloned().ok_or_else(|| {
+            failure(
+                StatusCode::FORBIDDEN,
+                "session_required",
+                "Sign in to do that: an API key can't.",
+            )
+        })
     }
 }
 
@@ -327,10 +555,7 @@ pub async fn check_origin(State(s): State<Shared>, req: Request, next: Next) -> 
         Some(site) => !matches!(site, b"same-origin" | b"none"),
         None => foreign_origin(h, s.auth.config.origin.as_deref()),
     };
-    let bearer = h
-        .get(header::AUTHORIZATION)
-        .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
-    if !reads && foreign && !bearer {
+    if !reads && foreign && bearer(h).is_none() {
         let o = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
         eprintln!(
             "refused {} {}: Origin {o:?}, Sec-Fetch-Site {:?}: not this server's (set PUBLIC_URL to the URL people open)",
@@ -364,15 +589,16 @@ fn foreign_origin(h: &HeaderMap, expected: Option<&str>) -> bool {
     }
 }
 
-/// For handlers only an admin may use: they change the library every reader shares.
-pub struct Admin;
+/// For handlers only an admin may use: they change the library every reader shares, or
+/// manage users. It holds the admin.
+pub struct Admin(pub User);
 
 impl<S: Send + Sync> FromRequestParts<S> for Admin {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
         match parts.extensions.get::<User>() {
-            Some(u) if u.role == Role::Admin => Ok(Self),
+            Some(u) if u.role == Role::Admin => Ok(Self(*u)),
             _ => Err(failure(
                 StatusCode::FORBIDDEN,
                 "admin_only",
@@ -382,7 +608,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Admin {
     }
 }
 
-fn hash(password: &str) -> String {
+pub fn hash(password: &str) -> String {
     let mut salt = [0u8; 16];
     rand::rng().fill(&mut salt);
     let salt = SaltString::encode_b64(&salt).expect("16 bytes is a valid salt");
@@ -408,7 +634,9 @@ fn verify(password: &str, stored: Option<&str>) -> bool {
 /// Hashing is slow on purpose: off the async threads, and one per core at most, so a burst
 /// of sign-ins (each a new username, past the rate limit) can't take every core and argon2's
 /// memory many times over.
-async fn hashing<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+pub async fn hashing<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Response> {
     static CORES: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
         std::sync::LazyLock::new(|| {
             let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -472,13 +700,30 @@ pub fn new_session(s: &Shared, user: i64, id_token: Option<&str>) -> Result<Head
 fn start_session(s: &Shared, user: i64) -> Result<Response, Response> {
     let cookie = new_session(s, user, None)?;
     let me = db::me(&s.db(), user).map_err(server_error)?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+    let mut res = ([(header::SET_COOKIE, cookie)], Json(me)).into_response();
+    res.extensions_mut().insert(Outcome::SignedIn(user));
+    Ok(res)
 }
 
-pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<Response, Response> {
+pub async fn sign_in(State(s): State<Shared>, ip: ClientIp, Json(b): Json<SignIn>) -> Response {
+    let typed = b.username.trim().to_owned();
+    let res = password_sign_in(&s, &ip, b).await.unwrap_or_else(|e| e);
+    let typed = (typed.len() <= MAX_USERNAME).then_some(typed.as_str());
+    audit_sign_in(&s, &ip, "password", typed, &res);
+    res
+}
+
+async fn password_sign_in(s: &Shared, ip: &ClientIp, b: SignIn) -> Result<Response, Response> {
     // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
     let name = b.username.trim();
     let key = name.to_lowercase();
+    // Counted before anything else is refused, so every recorded failure is limited.
+    if let Some(ip) = ip.key()
+        && let Err((wait, count)) = s.auth.ip_limit.attempt(&ip, Instant::now())
+    {
+        eprintln!("sign-in refused: {ip} is rate limited after {count} failures");
+        return Err(rate_limited(wait));
+    }
     if name.len() > MAX_USERNAME {
         return Err(too_long());
     }
@@ -514,7 +759,10 @@ pub async fn sign_in(State(s): State<Shared>, Json(b): Json<SignIn>) -> Result<R
         ));
     }
     s.auth.limit.succeeded(&key);
-    start_session(&s, account.user.id)
+    if let Some(ip) = ip.key() {
+        s.auth.ip_limit.took_back(&ip);
+    }
+    start_session(s, account.user.id)
 }
 
 /// `429` with when to try again.
@@ -529,27 +777,9 @@ fn rate_limited(wait: Duration) -> Response {
     res
 }
 
-fn too_long() -> Response {
-    failure(
-        StatusCode::BAD_REQUEST,
-        "username",
-        &format!("A username is at most {MAX_USERNAME} bytes."),
-    )
-}
-
-/// Completes the first admin with the setup code from the log, and signs them in.
-pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Response, Response> {
-    let set_up = || {
-        failure(
-            StatusCode::CONFLICT,
-            "set_up",
-            "This server is already set up. Sign in instead.",
-        )
-    };
-    if !db::in_setup(&s.db()).map_err(server_error)? {
-        return Err(set_up());
-    }
-    let name = b.username.trim().to_owned();
+/// A new account's username, trimmed: not blank, nor too long to sign in with.
+pub fn valid_username(name: &str) -> Result<String, Response> {
+    let name = name.trim();
     if name.is_empty() {
         return Err(failure(
             StatusCode::BAD_REQUEST,
@@ -560,13 +790,55 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
     if name.len() > MAX_USERNAME {
         return Err(too_long());
     }
-    if b.password.chars().count() < MIN_PASSWORD {
+    Ok(name.to_owned())
+}
+
+pub fn valid_password(password: &str) -> Result<(), Response> {
+    if password.chars().count() < MIN_PASSWORD {
         return Err(failure(
             StatusCode::BAD_REQUEST,
             "password",
             &format!("Use at least {MIN_PASSWORD} characters for the password."),
         ));
     }
+    Ok(())
+}
+
+fn too_long() -> Response {
+    failure(
+        StatusCode::BAD_REQUEST,
+        "username",
+        &format!("A username is at most {MAX_USERNAME} bytes."),
+    )
+}
+
+/// Completes the first admin with the setup code from the log, and signs them in.
+pub async fn setup(State(s): State<Shared>, ip: ClientIp, Json(b): Json<Setup>) -> Response {
+    let res = complete_setup(&s, b).await.unwrap_or_else(|e| e);
+    // Only what the setup-code limit counts: a set-up server's 409 or a blank username
+    // would be rows anyone could write without bound.
+    if matches!(
+        res.extensions().get::<Outcome>(),
+        Some(Outcome::SignedIn(_) | Outcome::Refused("setup_code"))
+    ) {
+        audit_sign_in(&s, &ip, "setup", None, &res);
+    }
+    res
+}
+
+async fn complete_setup(s: &Shared, b: Setup) -> Result<Response, Response> {
+    let set_up = || {
+        failure(
+            StatusCode::CONFLICT,
+            "set_up",
+            "This server is already set up. Sign in instead.",
+        )
+    };
+    if !db::in_setup(&s.db()).map_err(server_error)? {
+        return Err(set_up());
+    }
+    let name = valid_username(&b.username)?;
+    valid_password(&b.password)?;
     // Counted before the code is compared, as sign-in's are.
     if let Err((wait, _)) = s.auth.setup_tries.attempt("", Instant::now()) {
         return Err(rate_limited(wait));
@@ -584,17 +856,26 @@ pub async fn setup(State(s): State<Shared>, Json(b): Json<Setup>) -> Result<Resp
         return Err(set_up());
     }
     eprintln!("created admin {name:?} from the setup page");
-    start_session(&s, FIRST_ADMIN)
+    start_session(s, FIRST_ADMIN)
 }
 
 /// Ends the session, if there is one, and clears its cookie. An OIDC session's answer says
 /// where to end the provider's session too.
-pub async fn sign_out(State(s): State<Shared>, headers: HeaderMap) -> Result<Response, Response> {
-    let id_token = match token(&headers) {
+pub async fn sign_out(
+    State(s): State<Shared>,
+    ip: ClientIp,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
+    let ended = match token(&headers) {
         Some(token) => db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?,
         None => None,
     };
+    let (user, id_token) = ended.unzip();
+    if let Some(user) = user {
+        audit(&s, &ip, db::Who::Id(user), "sign_out", None);
+    }
     let logout_url = id_token
+        .flatten()
         .zip(s.auth.oidc.as_ref())
         .and_then(|(t, oidc)| oidc.logout_url(&t));
     let clear = cookie(&s, "", 0)?;
@@ -650,6 +931,83 @@ pub async fn save_preference(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn api_keys(
+    State(s): State<Shared>,
+    axum::Extension(user): axum::Extension<User>,
+) -> Result<Json<Vec<ApiKey>>, ApiError> {
+    db::api_keys(&s.db(), user.id).map(Json).map_err(internal)
+}
+
+/// A key's name is at most this many characters.
+const MAX_KEY_NAME: usize = 100;
+
+/// A new API key for the caller, answered this once: only its hash is kept.
+pub async fn create_api_key(
+    _: Session,
+    State(s): State<Shared>,
+    ip: ClientIp,
+    axum::Extension(user): axum::Extension<User>,
+    Json(b): Json<NewApiKey>,
+) -> Result<Json<CreatedApiKey>, Response> {
+    let name = b.name.trim();
+    if name.is_empty() || name.chars().count() > MAX_KEY_NAME {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "key_name",
+            &format!("Name the key, in at most {MAX_KEY_NAME} characters."),
+        ));
+    }
+    let now = now();
+    if b.expires_at.is_some_and(|at| at <= now) {
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            "key_expiry",
+            "A key's expiry must be in the future.",
+        ));
+    }
+    let key = format!("{KEY_PREFIX}{}", random(32));
+    let prefix = &key[..8];
+    let conn = s.db();
+    let id = db::create_api_key(
+        &conn,
+        user.id,
+        name,
+        (&token_hash(&key), prefix),
+        now,
+        b.expires_at,
+    )
+    .map_err(server_error)?;
+    drop(conn);
+    audit(&s, &ip, db::Who::Id(user.id), "key_created", Some(name));
+    let info = ApiKey {
+        id: id.to_string(),
+        name: name.to_owned(),
+        prefix: prefix.to_owned(),
+        created_at: now,
+        last_used_at: None,
+        expires_at: b.expires_at,
+    };
+    Ok(Json(CreatedApiKey { key, info }))
+}
+
+/// Revokes one of the caller's API keys.
+pub async fn revoke_api_key(
+    _: Session,
+    State(s): State<Shared>,
+    ip: ClientIp,
+    axum::Extension(user): axum::Extension<User>,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<StatusCode, ApiError> {
+    let revoked = db::delete_api_key(&s.db(), user.id, id).map_err(internal)?;
+    match revoked {
+        Some(name) => {
+            audit(&s, &ip, db::Who::Id(user.id), "key_revoked", Some(&name));
+            Ok(StatusCode::NO_CONTENT)
+        }
+        None => Err((StatusCode::NOT_FOUND, "no such key".into())),
+    }
+}
+
 /// At start: completes the first admin from `ADMIN_USERNAME` while in setup (sign-in off
 /// too, so turning it on later needs no setup), else logs the setup code (`base`: where
 /// people open the web app).
@@ -670,8 +1028,8 @@ pub fn bootstrap(s: &Shared, base: &str) -> Result<()> {
 }
 
 /// `earmark-server reset-password <username> [--admin]`: a new random password for the
-/// account, printed once; it is turned on, made admin with `--admin`, and signed out
-/// everywhere. Runs beside the server, on the same database.
+/// account, printed once; it is turned on, made admin with `--admin`, signed out
+/// everywhere, and its API keys revoked. Runs beside the server, on the same database.
 pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
     let (admin, names): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| *a == "--admin");
     let [name] = names[..] else {
@@ -690,6 +1048,15 @@ pub fn reset_password(path: &std::path::Path, args: &[String]) -> Result<()> {
             }
         );
     }
+    let who = db::Who::Name(name);
+    db::audit(
+        &conn,
+        now(),
+        None,
+        who,
+        "password_reset",
+        Some("reset-password"),
+    )?;
     println!("new password for \"{name}\": {password}");
     Ok(())
 }
@@ -757,6 +1124,13 @@ pub(crate) mod tests {
         req.body(body.map_or_else(Body::empty, Body::from)).unwrap()
     }
 
+    /// `req` as if it came over TCP from `peer`.
+    pub(crate) fn from_ip(mut req: Request, peer: &str) -> Request {
+        let peer = SocketAddr::new(peer.parse().unwrap(), 50_000);
+        req.extensions_mut().insert(ConnectInfo(peer));
+        req
+    }
+
     pub(crate) async fn call(
         app: &Router,
         method: &str,
@@ -796,7 +1170,7 @@ pub(crate) mod tests {
         a.cookie()
     }
 
-    async fn sign_in(app: &Router, username: &str, password: &str) -> Answer {
+    pub(crate) async fn sign_in(app: &Router, username: &str, password: &str) -> Answer {
         let body = json!({ "username": username, "password": password });
         call(app, "POST", "/api/auth/sign-in", None, Some(body)).await
     }
@@ -842,6 +1216,25 @@ pub(crate) mod tests {
                 "PUT",
                 "/api/me/preferences/{key}",
                 "/api/me/preferences/earmark:reader",
+            ),
+            ("GET", "/api/me/keys", "/api/me/keys"),
+            ("POST", "/api/me/keys", "/api/me/keys"),
+            ("DELETE", "/api/me/keys/{id}", "/api/me/keys/1"),
+            ("GET", "/api/admin/audit", "/api/admin/audit"),
+            ("GET", "/api/me/oidc/connect", "/api/me/oidc/connect"),
+            ("GET", "/api/admin/users", "/api/admin/users"),
+            ("POST", "/api/admin/users", "/api/admin/users"),
+            ("PATCH", "/api/admin/users/{id}", "/api/admin/users/2"),
+            ("DELETE", "/api/admin/users/{id}", "/api/admin/users/2"),
+            (
+                "PUT",
+                "/api/admin/users/{id}/password",
+                "/api/admin/users/2/password",
+            ),
+            (
+                "DELETE",
+                "/api/admin/users/{id}/oidc",
+                "/api/admin/users/2/oidc",
             ),
             ("GET", "/api/{*rest}", "/api/nothing-here"),
         ];
@@ -1088,10 +1481,11 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(script.status, StatusCode::NO_CONTENT);
-        // An API client's bearer token is no browser's; any other Authorization may be.
+        // An API client's bearer token is no browser's, so it passes on to the key check;
+        // any other Authorization may be a browser's.
         for (auth, status) in [
             ("Basic YWRhOng=", StatusCode::FORBIDDEN),
-            ("Bearer some-key", StatusCode::NO_CONTENT),
+            ("Bearer some-key", StatusCode::UNAUTHORIZED),
         ] {
             let mut req = from(
                 Some("https://evil.example"),
@@ -1147,7 +1541,7 @@ pub(crate) mod tests {
 
     #[test]
     fn sign_in_is_limited_per_username_after_five_failures() {
-        let limit = Limit::default();
+        let limit = Limit::new(FREE_TRIES);
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         // Five at once, as a burst would send them: the sixth waits, though none has
@@ -1179,7 +1573,7 @@ pub(crate) mod tests {
     /// not a name being guessed at now.
     #[test]
     fn the_limit_forgets_the_longest_unused_name_when_full() {
-        let limit = Limit::default();
+        let limit = Limit::new(FREE_TRIES);
         let t0 = Instant::now();
         limit.attempt("old", t0).unwrap();
         for _ in 0..5 {
@@ -1193,6 +1587,203 @@ pub(crate) mod tests {
         let map = limit.map();
         assert_eq!(map.len(), MAX_TRACKED);
         assert!(!map.contains_key("old") && map.contains_key("ada"));
+    }
+
+    /// `X-Forwarded-For` is believed only from a trusted proxy, and only as far back as the
+    /// first hop that isn't one: what is left of it, the client could have written.
+    #[test]
+    fn the_client_ip_comes_through_trusted_proxies_only() {
+        let trusted: Vec<IpNet> = vec!["172.16.0.0/12".parse().unwrap()];
+        let ip = |peer: &str, xff: &[&str]| {
+            let mut h = HeaderMap::new();
+            for v in xff {
+                h.append("x-forwarded-for", HeaderValue::from_str(v).unwrap());
+            }
+            client_ip(peer.parse().unwrap(), &h, &trusted).to_string()
+        };
+        // An untrusted peer's header is ignored.
+        assert_eq!(ip("198.51.100.1", &["203.0.113.9"]), "198.51.100.1");
+        // Through the proxy: the address it heard from.
+        assert_eq!(ip("172.18.0.2", &["203.0.113.9"]), "203.0.113.9");
+        // A forged first hop is left of the real one, and not believed.
+        assert_eq!(
+            ip("172.18.0.2", &["6.6.6.6, 203.0.113.9", "172.18.0.3"]),
+            "203.0.113.9"
+        );
+        // No header: the proxy itself.
+        assert_eq!(ip("172.18.0.2", &[]), "172.18.0.2");
+        // Ports and brackets, as some proxies write them.
+        assert_eq!(ip("172.18.0.2", &["203.0.113.9:5678"]), "203.0.113.9");
+        assert_eq!(ip("172.18.0.2", &["[2001:db8::1]:443"]), "2001:db8::1");
+        assert_eq!(ip("172.18.0.2", &["[2001:db8::1]"]), "2001:db8::1");
+        // A hop that isn't an address stands for the client, not the proxy.
+        assert_eq!(ip("172.18.0.2", &["junk, 172.18.0.3"]), "junk");
+        // IPv4 as IPv6 (a dual-stack socket) is matched as IPv4.
+        assert_eq!(ip("::ffff:172.18.0.2", &["203.0.113.9"]), "203.0.113.9");
+    }
+
+    /// A range of TRUSTED_PROXIES written as IPv4-mapped IPv6 matches IPv4 peers.
+    #[test]
+    fn mapped_trusted_proxies_match_ipv4_peers() {
+        let net = ipv4_if_mapped("::ffff:172.16.0.0/108".parse().unwrap());
+        assert_eq!(net, "172.16.0.0/12".parse::<IpNet>().unwrap());
+        let h = HeaderMap::from_iter([(
+            header::HeaderName::from_static("x-forwarded-for"),
+            HeaderValue::from_static("203.0.113.9"),
+        )]);
+        assert_eq!(
+            client_ip("172.18.0.2".parse().unwrap(), &h, &[net]),
+            "203.0.113.9"
+        );
+    }
+
+    /// An IPv6 client is limited by its /64: rotating addresses in it buys nothing.
+    #[test]
+    fn ipv6_clients_are_limited_by_their_64() {
+        let key = |ip: &str| ClientIp(Some(ip.into())).key().unwrap();
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+        assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("203.0.113.9"), "203.0.113.9");
+    }
+
+    /// Failures from one IP are limited across usernames; a household signing in from one
+    /// address never is.
+    #[tokio::test]
+    async fn sign_in_failures_are_limited_per_ip() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        let from = |ip: &str, username: &str, password: &str| {
+            let body = json!({ "username": username, "password": password }).to_string();
+            let req = request("POST", "/api/auth/sign-in", None, Some(body));
+            send(&app, from_ip(req, ip))
+        };
+        let home = "203.0.113.7";
+        for _ in 0..25 {
+            assert_eq!(
+                from(home, "ada", "correct horse").await.status,
+                StatusCode::OK
+            );
+        }
+        for n in 0..FREE_IP_TRIES {
+            let a = from(home, &format!("guess{n}"), "x").await;
+            assert_eq!(a.code(), "bad_credentials");
+        }
+        assert_eq!(
+            from(home, "ada", "correct horse").await.code(),
+            "rate_limited"
+        );
+        assert_eq!(
+            from("203.0.113.8", "ada", "correct horse").await.status,
+            StatusCode::OK
+        );
+    }
+
+    /// Sign-ins (with why one failed), sign-outs and keys are in the audit log with the
+    /// client's IP: the real one through a trusted proxy, never one an untrusted peer wrote.
+    /// Only an admin reads it.
+    #[tokio::test]
+    async fn the_audit_log_records_sign_ins_with_the_client_ip() {
+        let (s, app) = server(Config {
+            trusted_proxies: vec!["172.16.0.0/12".parse().unwrap()],
+            ..on()
+        });
+        let ada = set_up(&s, &app).await;
+        let via = |peer: &str, xff: &str, username: &str, password: &str| {
+            let body = json!({ "username": username, "password": password }).to_string();
+            let mut req = request("POST", "/api/auth/sign-in", None, Some(body));
+            req.headers_mut()
+                .insert("x-forwarded-for", HeaderValue::from_str(xff).unwrap());
+            send(&app, from_ip(req, peer))
+        };
+        via("172.18.0.2", "203.0.113.9", "ADA", "wrong horse").await;
+        // A password typed as the username isn't recorded.
+        via("172.18.0.2", "203.0.113.9", "correct horse", "x").await;
+        via("198.51.100.1", "6.6.6.6", "ada", "correct horse").await;
+        call(&app, "POST", "/api/auth/sign-out", Some(&ada), None).await;
+        let ada = sign_in(&app, "ada", "correct horse").await.cookie();
+        let key = json!({ "name": "downloader", "expiresAt": null });
+        call(&app, "POST", "/api/me/keys", Some(&ada), Some(key)).await;
+
+        let log = call(&app, "GET", "/api/admin/audit", Some(&ada), None).await;
+        let rows: Vec<_> = log.body.as_array().unwrap().iter().rev().collect();
+        let row = |r: &Value| {
+            [&r["event"], &r["username"], &r["detail"], &r["ip"]]
+                .map(|v| v.as_str().map(str::to_owned))
+        };
+        let s_ = |v: &str| Some(v.to_owned());
+        assert_eq!(
+            rows.iter().map(|r| row(r)).collect::<Vec<_>>(),
+            [
+                [s_("sign_in"), s_("Ada"), s_("setup"), None],
+                [
+                    s_("sign_in_failed"),
+                    s_("Ada"),
+                    s_("bad_credentials"),
+                    s_("203.0.113.9")
+                ],
+                [
+                    s_("sign_in_failed"),
+                    s_("(unknown)"),
+                    s_("bad_credentials"),
+                    s_("203.0.113.9")
+                ],
+                [s_("sign_in"), s_("Ada"), s_("password"), s_("198.51.100.1")],
+                [s_("sign_out"), s_("Ada"), None, None],
+                [s_("sign_in"), s_("Ada"), s_("password"), None],
+                [s_("key_created"), s_("Ada"), s_("downloader"), None],
+            ]
+        );
+        assert!(rows.iter().all(|r| r["at"].as_u64().unwrap() >= now() - 60));
+
+        db::test_user(&s.db(), "bob");
+        db::reset_password(&mut s.db(), "bob", &hash("bobs password"), false).unwrap();
+        let bob = sign_in(&app, "bob", "bobs password").await.cookie();
+        let refused = call(&app, "GET", "/api/admin/audit", Some(&bob), None).await;
+        assert_eq!(refused.code(), "admin_only");
+    }
+
+    /// Refusals no limit counts write no rows: a flood can't fill the log.
+    #[tokio::test]
+    async fn a_flood_of_refusals_writes_a_bounded_audit_log() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        let rows = || db::audit_log(&s.db()).unwrap().len();
+        let before = rows();
+        for n in 0..30 {
+            let long = "a".repeat(MAX_USERNAME + 1);
+            let name = if n % 2 == 0 {
+                long
+            } else {
+                format!("guess{n}")
+            };
+            let body = json!({ "username": name, "password": "x" }).to_string();
+            let req = request("POST", "/api/auth/sign-in", None, Some(body));
+            send(&app, from_ip(req, "203.0.113.7")).await;
+        }
+        assert_eq!(rows() - before, FREE_IP_TRIES as usize);
+        // Setup on a set-up server, any number of times.
+        for _ in 0..10 {
+            let setup = json!({ "code": "x", "username": " ", "password": "x" });
+            call(&app, "POST", "/api/auth/setup", None, Some(setup)).await;
+        }
+        assert_eq!(rows() - before, FREE_IP_TRIES as usize);
+    }
+
+    /// Rows older than 90 days go as new ones come.
+    #[test]
+    fn the_audit_log_keeps_90_days() {
+        let conn = db::open(Path::new(":memory:")).unwrap();
+        let day = 86_400;
+        db::audit(&conn, 0, None, db::Who::Nobody, "old", None).unwrap();
+        db::audit(&conn, day, None, db::Who::Nobody, "kept", None).unwrap();
+        db::audit(&conn, 91 * day, None, db::Who::Name("x"), "new", None).unwrap();
+        let events: Vec<_> = db::audit_log(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event)
+            .collect();
+        assert_eq!(events, ["new", "kept"]);
     }
 
     #[test]
@@ -1321,6 +1912,90 @@ pub(crate) mod tests {
         );
     }
 
+    /// A request from a script with `key` as `Authorization: Bearer`, and no `Origin`.
+    fn with_key(method: &str, uri: &str, key: &str) -> Request {
+        let mut req = request(method, uri, None, None);
+        req.headers_mut().remove(header::ORIGIN);
+        let bearer = HeaderValue::from_str(&format!("Bearer {key}")).unwrap();
+        req.headers_mut().insert(header::AUTHORIZATION, bearer);
+        req
+    }
+
+    /// A key acts as its user, with their role; it is shown once, and stops when revoked,
+    /// expired, or its user is turned off.
+    #[tokio::test]
+    async fn an_api_key_works_until_revoked_or_expired() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        let bob = db::test_user(&s.db(), "bob");
+        db::reset_password(&mut s.db(), "bob", &hash("bobs password"), false).unwrap();
+        let cookie = sign_in(&app, "bob", "bobs password").await.cookie();
+        let create = |name: &str| {
+            call(
+                &app,
+                "POST",
+                "/api/me/keys",
+                Some(&cookie),
+                Some(json!({ "name": name, "expiresAt": null })),
+            )
+        };
+        let made = create("downloader").await;
+        assert_eq!(made.status, StatusCode::OK, "{:?}", made.body);
+        let key = made.body["key"].as_str().unwrap().to_owned();
+        assert!(key.starts_with("ek_") && key.len() == 46, "{key}");
+        assert_eq!(made.body["info"]["prefix"], key[..8]);
+        let listed = call(&app, "GET", "/api/me/keys", Some(&cookie), None).await;
+        assert_eq!(listed.body.as_array().unwrap().len(), 1);
+        assert!(!listed.body.to_string().contains(&key));
+
+        let library = send(&app, with_key("GET", "/api/library", &key)).await;
+        assert_eq!(library.status, StatusCode::OK);
+        let scan = send(&app, with_key("POST", "/api/library/scan", &key)).await;
+        assert_eq!(scan.code(), "admin_only");
+        let used = db::api_keys(&s.db(), bob).unwrap();
+        assert!(used[0].last_used_at.is_some());
+
+        // Turned off: refused; on again: it works again.
+        let bad_key = |key: &str| {
+            let key = key.to_owned();
+            let app = app.clone();
+            async move {
+                let a = send(&app, with_key("GET", "/api/library", &key)).await;
+                (a.status, a.code().to_owned())
+            }
+        };
+        let refused = (StatusCode::UNAUTHORIZED, "bad_key".to_owned());
+        s.db()
+            .execute("UPDATE users SET disabled = 1 WHERE id = ?1", [bob])
+            .unwrap();
+        assert_eq!(bad_key(&key).await, refused);
+        s.db()
+            .execute("UPDATE users SET disabled = 0 WHERE id = ?1", [bob])
+            .unwrap();
+        assert_eq!(bad_key(&key).await.0, StatusCode::OK);
+
+        s.db()
+            .execute("UPDATE api_keys SET expires_at = ?1", [now() - 1])
+            .unwrap();
+        assert_eq!(bad_key(&key).await, refused);
+
+        let other = create("other").await.body;
+        let other_key = other["key"].as_str().unwrap();
+        let id = other["info"]["id"].as_str().unwrap();
+        assert_eq!(bad_key(other_key).await.0, StatusCode::OK);
+        let uri = format!("/api/me/keys/{id}");
+        let revoked = call(&app, "DELETE", &uri, Some(&cookie), None).await;
+        assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+        assert_eq!(bad_key(other_key).await, refused);
+        assert_eq!(bad_key("ek_made-up").await, refused);
+
+        // Past expiry dates and blank names are refused.
+        let past = json!({ "name": "x", "expiresAt": 1 });
+        let a = call(&app, "POST", "/api/me/keys", Some(&cookie), Some(past)).await;
+        assert_eq!(a.code(), "key_expiry");
+        assert_eq!(create(" ").await.code(), "key_name");
+    }
+
     /// The cookie's Max-Age would end a session in daily use: when the server renews the
     /// session (hourly at most), it sends the cookie again.
     #[tokio::test]
@@ -1442,6 +2117,7 @@ pub(crate) mod tests {
                     "ADMIN_PASSWORD",
                     "ADMIN_PASSWORD_FILE",
                     "PUBLIC_URL",
+                    "TRUSTED_PROXIES",
                 ] {
                     std::env::remove_var(v);
                 }
@@ -1472,6 +2148,9 @@ pub(crate) mod tests {
         assert!(alone.unwrap().contains("ADMIN_PASSWORD"));
         let url = err(&[("PUBLIC_URL", "earmark.example.com")]);
         assert!(url.unwrap().contains("PUBLIC_URL"));
+        let proxies = err(&[("TRUSTED_PROXIES", "10.0.0.1, proxy")]);
+        assert!(proxies.unwrap().contains("TRUSTED_PROXIES: \"proxy\""));
+        assert_eq!(err(&[("TRUSTED_PROXIES", "10.0.0.1, 172.16.0.0/12")]), None);
         assert_eq!(
             err(&[("ADMIN_USERNAME", "ada"), ("ADMIN_PASSWORD_FILE", path)]),
             None

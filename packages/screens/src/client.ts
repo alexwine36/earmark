@@ -1,4 +1,7 @@
 import type {
+  AdminUser,
+  ApiKey,
+  AuditEntry,
   AuthStatus,
   BlockMap,
   BookDetail,
@@ -8,14 +11,20 @@ import type {
   LibraryBook,
   LibraryStatus,
   Me,
+  NewUser,
   OidcSignIn,
   Position,
   Review,
   SignedOut,
+  UserChange,
+  Users,
 } from "@repo/bindings";
 import { formats } from "./library-state";
 
 export type {
+  AdminUser,
+  ApiKey,
+  AuditEntry,
   AuthStatus,
   BlockMap,
   BookDetail,
@@ -27,6 +36,7 @@ export type {
   Position,
   Review,
   SignedOut,
+  Users,
 };
 
 /**
@@ -44,6 +54,25 @@ export interface DataClient {
   signOut(): Promise<SignedOut>;
   /** Replaces one of the user's preference stores (`earmark:appearance`, `earmark:reader`). */
   savePreference(key: string, value: unknown): Promise<void>;
+  /** The caller's API keys, without the keys themselves. */
+  apiKeys(): Promise<ApiKey[]>;
+  /** A new key for the caller; `key` is shown this once. `expiresAt`: unix seconds. */
+  createApiKey(
+    name: string,
+    expiresAt: number | null,
+  ): Promise<{ key: string; info: ApiKey }>;
+  revokeApiKey(id: string): Promise<void>;
+  /** Admins only, as are the rest: every user, and the URIs to register at the provider. */
+  users(): Promise<Users>;
+  createUser(user: NewUser): Promise<AdminUser>;
+  changeUser(id: string, change: UserChange): Promise<AdminUser>;
+  deleteUser(id: string): Promise<void>;
+  /** Sets a user's password and signs them out everywhere. */
+  setPassword(id: string, password: string): Promise<void>;
+  /** Forgets a user's OIDC identity. */
+  unlinkOidc(id: string): Promise<void>;
+  /** The audit log, newest first. */
+  auditLog(): Promise<AuditEntry[]>;
   listBooks(): Promise<LibraryBook[]>;
   health(): Promise<Health>;
   getBook(id: string): Promise<BookDetail>;

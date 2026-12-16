@@ -39,6 +39,7 @@ base64 = "0.22"
 rand = "0.9"
 openidconnect = "4"
 url = "2"
+ipnet = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
