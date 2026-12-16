@@ -362,10 +362,14 @@ pub fn audit(s: &Shared, ip: ClientIp, who: db::Who, event: &str, detail: Option
 }
 
 /// Records a sign-in's answer (`how`: password, setup, oidc) in the audit log: who signed
-/// in, or, with the name typed (`typed`), why not.
+/// in, or, with the name typed (`typed`), why not. Callers record only tries a rate limit
+/// counts, so no one can write rows without bound.
 pub fn audit_sign_in(s: &Shared, ip: ClientIp, how: &str, typed: Option<&str>, res: &Response) {
     match res.extensions().get::<Outcome>() {
         Some(Outcome::SignedIn(id)) => audit(s, ip, db::Who::Id(*id), "sign_in", Some(how)),
+        // The tries before it are recorded; the ones it turns away aren't, or a flood of
+        // them would fill the log.
+        Some(Outcome::Refused("rate_limited")) => {}
         Some(Outcome::Refused(code)) => {
             let who = typed.map_or(db::Who::Nobody, db::Who::Name);
             audit(s, ip, who, "sign_in_failed", Some(code));
@@ -641,14 +645,15 @@ async fn password_sign_in(s: &Shared, ip: ClientIp, b: SignIn) -> Result<Respons
     // As typed, for the lookup: the column's NOCASE folds only ASCII. Folded, for the limit.
     let name = b.username.trim();
     let key = name.to_lowercase();
-    if name.len() > MAX_USERNAME {
-        return Err(too_long());
-    }
+    // Counted before anything else is refused, so every recorded failure is limited.
     if let Some(ip) = ip.key()
         && let Err((wait, count)) = s.auth.ip_limit.attempt(&ip, Instant::now())
     {
         eprintln!("sign-in refused: {ip} is rate limited after {count} failures");
         return Err(rate_limited(wait));
+    }
+    if name.len() > MAX_USERNAME {
+        return Err(too_long());
     }
     if let Err(wait) = s.auth.limit.attempt(&key, Instant::now()) {
         eprintln!(
@@ -738,7 +743,14 @@ fn too_long() -> Response {
 /// Completes the first admin with the setup code from the log, and signs them in.
 pub async fn setup(State(s): State<Shared>, ip: ClientIp, Json(b): Json<Setup>) -> Response {
     let res = complete_setup(&s, b).await.unwrap_or_else(|e| e);
-    audit_sign_in(&s, ip, "setup", None, &res);
+    // Only what the setup-code limit counts: a set-up server's 409 or a blank username
+    // would be rows anyone could write without bound.
+    if matches!(
+        res.extensions().get::<Outcome>(),
+        Some(Outcome::SignedIn(_) | Outcome::Refused("setup_code"))
+    ) {
+        audit_sign_in(&s, ip, "setup", None, &res);
+    }
     res
 }
 
@@ -1608,6 +1620,33 @@ pub(crate) mod tests {
         let bob = sign_in(&app, "bob", "bobs password").await.cookie();
         let refused = call(&app, "GET", "/api/admin/audit", Some(&bob), None).await;
         assert_eq!(refused.code(), "admin_only");
+    }
+
+    /// Refusals no limit counts write no rows: a flood can't fill the log.
+    #[tokio::test]
+    async fn a_flood_of_refusals_writes_a_bounded_audit_log() {
+        let (s, app) = server(on());
+        set_up(&s, &app).await;
+        let rows = || db::audit_log(&s.db()).unwrap().len();
+        let before = rows();
+        for n in 0..30 {
+            let long = "a".repeat(MAX_USERNAME + 1);
+            let name = if n % 2 == 0 {
+                long
+            } else {
+                format!("guess{n}")
+            };
+            let body = json!({ "username": name, "password": "x" }).to_string();
+            let req = request("POST", "/api/auth/sign-in", None, Some(body));
+            send(&app, from_ip(req, "203.0.113.7")).await;
+        }
+        assert_eq!(rows() - before, FREE_IP_TRIES as usize);
+        // Setup on a set-up server, any number of times.
+        for _ in 0..10 {
+            let setup = json!({ "code": "x", "username": " ", "password": "x" });
+            call(&app, "POST", "/api/auth/setup", None, Some(setup)).await;
+        }
+        assert_eq!(rows() - before, FREE_IP_TRIES as usize);
     }
 
     /// Rows older than 90 days go as new ones come.

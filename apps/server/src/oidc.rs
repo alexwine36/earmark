@@ -469,6 +469,9 @@ pub async fn callback(
         return StatusCode::NOT_FOUND.into_response();
     };
     let pending = q.state.as_deref().and_then(|state| oidc.take(state));
+    // Only sign-ins this server started (each counted by the /start limit) are recorded:
+    // anyone can call the callback with a made-up state.
+    let started = pending.is_some();
     let link = pending.as_ref().and_then(|p| p.link);
     let back = if link.is_some() { SETTINGS } else { SIGN_IN };
     let mut res = finish(&s, oidc, &headers, q, pending, back)
@@ -476,7 +479,8 @@ pub async fn callback(
         .unwrap_or_else(|e| e);
     match link {
         Some(user) => connected(&s, ip, user, &res),
-        None => auth::audit_sign_in(&s, ip, "oidc", None, &res),
+        None if started => auth::audit_sign_in(&s, ip, "oidc", None, &res),
+        None => {}
     }
     match auth::set_cookie(&s, STATE_COOKIE, STATE_PATH, "", 0) {
         Ok(clear) => _ = res.headers_mut().append(header::SET_COOKIE, clear),
@@ -1147,7 +1151,8 @@ mod tests {
         // Taken by that try: once only.
         let again = t.callback(&query, &cookie).await;
         assert_eq!(error(&again), "oidc_state");
-        // The audit log has the sign-in, and each refusal with its reason.
+        // The audit log has the sign-in, and the refusal of a sign-in this server started,
+        // with its reason; not made-up or spent states, which anyone can send.
         let log: Vec<_> = db::audit_log(&t.s.db())
             .unwrap()
             .into_iter()
@@ -1158,12 +1163,7 @@ mod tests {
         let refused = ("sign_in_failed".to_owned(), None, "oidc_state".to_owned());
         assert_eq!(
             log,
-            [
-                ("sign_in".to_owned(), ada, "oidc".to_owned()),
-                refused.clone(),
-                refused.clone(),
-                refused,
-            ]
+            [("sign_in".to_owned(), ada, "oidc".to_owned()), refused]
         );
     }
 
