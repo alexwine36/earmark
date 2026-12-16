@@ -82,6 +82,20 @@ The book was "A Christmas Two-Parter" (part 1 = 60 s, part 2 = 12:22).
 
 **Needed on the phone:** a free personal team is enough to sideload (the app runs for 7 days, then needs a reinstall). The phone needs Developer Mode on and must be unlocked for the install. On first launch iOS may ask to trust the developer profile (Settings › General › VPN & Device Management) and to allow local-network access.
 
+### Safe area
+
+The first device run found the library's header (the Settings button) under the status bar and Dynamic Island, where it couldn't be tapped. The app's page asks to cover the whole screen (`viewport-fit=cover`), and nothing kept the content clear.
+
+The fix is in the shared layout, so the web app on an iPhone gets it too:
+- `viewport-fit=cover` in both apps' viewport meta.
+- The `env(safe-area-inset-*)` values as `body` padding (`packages/ui` `globals.css`).
+- The reader and the player as a `fullscreen-safe` layer, so their background runs under the status bar while their content stays clear.
+- Sheets inset by the safe area.
+
+Every inset is 0 on a computer, so desktop doesn't change.
+
+**Checked:** in the simulator (portrait: library header, player, reader; the headless simulator can't rotate), and by the user on the iPhone, upright and sideways: the library's Settings button, the reader's contents sheet and the player were all clear and tappable.
+
 ## Real sign-in (#92) and the seam
 
 The app's only auth seam is `connect(url, token)` in Rust: whatever produces a bearer token calls it, and the proxy sends it. For AO's planned flow (`/api/auth/mobile/start` → `earmark://auth?code=…` → `/api/auth/mobile/token`):
