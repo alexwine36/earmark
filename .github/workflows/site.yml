@@ -1,0 +1,76 @@
+# The website (apps/site) on GitHub Pages, built from the latest image release (vX.Y.Z), so the
+# docs describe what people can install. Runs after each successful Release run, or by hand
+# with a tag. A PR only builds it (ci.yml, "Site").
+name: Site
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The vX.Y.Z tag to build (default: the latest)"
+        required: false
+
+permissions: {}
+
+# One deploy at a time; a newer one waits rather than cancelling one in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check out the release
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          tag=${TAG:-$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)}
+          git checkout --quiet "$tag"
+          # Releases before the website have nothing to build: finish without deploying.
+          if [ ! -d apps/site ]; then
+            echo "::notice::$tag has no apps/site: nothing to deploy until a release includes it."
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@v2
+        if: steps.tag.outputs.tag
+        with:
+          bun-version-file: package.json
+      - if: steps.tag.outputs.tag
+        run: bun install --frozen-lockfile
+      - if: steps.tag.outputs.tag
+        run: bunx playwright install chromium
+        working-directory: apps/site
+      - if: steps.tag.outputs.tag
+        run: bunx turbo run build --filter=site
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.tag.outputs.tag
+        with:
+          path: apps/site/dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.tag
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

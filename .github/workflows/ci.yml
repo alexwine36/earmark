@@ -128,3 +128,32 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun run test:bindings-drift
+
+  site:
+    name: Site (build, drift)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # The homepage's screenshots are taken from the built Storybook in Chromium.
+      - run: bunx playwright install chromium
+        working-directory: apps/site
+      - name: build
+        run: bunx turbo run build --filter=site
+      - name: configuration page drift
+        if: ${{ !cancelled() }}
+        run: bun run test:site-drift
+      # The `site` changelog output, among the rest of monochange.toml.
+      - name: monochange config
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --global @monochange/cli@0.26.0 @monochange/cli-linux-x64-gnu@0.26.0
+          monochange step validate
