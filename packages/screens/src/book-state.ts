@@ -61,10 +61,6 @@ const FRONT =
 /** Matter anywhere, the back included, that isn't the book's: copyright, the author's note. */
 const BACK = /^(copyright( page)?|also by .+|about the authors?)\.?$/i;
 const matter = (title: string) => FRONT.test(title) || BACK.test(title);
-/** Front matter: by its heading, or a contents page under another name ("Questions"),
- * most of whose paragraphs link into the book. */
-const front = (it: { title?: string; links: number; paragraphs: number }) =>
-  (it.title && matter(it.title)) || it.links * 2 > it.paragraphs;
 /** The endnotes' heading. */
 export const NOTES = /^((end|reference) ?)?notes( (and|on) sources)?\.?$/i;
 /** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
@@ -106,17 +102,20 @@ export function toc(blocks: ContentBlock[]) {
       last,
       title,
       images: own.every((b) => b.kind === "image"),
-      paragraphs: paragraphs.length,
-      links: paragraphs.filter((b) => b.link).length,
+      // By its heading, or a contents page under another name ("Questions"), most of
+      // whose paragraphs link into the book.
+      front:
+        (!!title && matter(title)) ||
+        paragraphs.filter((b) => b.link).length * 2 > paragraphs.length,
     };
   });
-  const firstChapter = items.findIndex((it) => it.title && !front(it));
+  const firstChapter = items.findIndex((it) => it.title && !it.front);
   // Front matter: up to its last heading before the first chapter's. With no chapter
   // headings, only one in the first half counts, so a Copyright at the back cuts nothing.
   let cut = -1;
   for (const [i, it] of items.entries())
     if (
-      front(it) &&
+      it.front &&
       (firstChapter < 0 ? i * 2 <= items.length : i < firstChapter)
     )
       cut = i;

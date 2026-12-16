@@ -32,6 +32,9 @@ pub const CANDIDATE: f64 = 0.75;
 /// How much both thresholds drop when the two are alone together in one folder.
 pub const SAME_FOLDER: f64 = 0.15;
 
+/// Words before a book's number in its series: "Dune, Book 1".
+const SERIES: [&str; 3] = ["book", "volume", "vol"];
+
 /// Audio extensions besides M4B. Files of these in one folder are one book, in parts.
 const AUDIO: [&str; 7] = ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"];
 
@@ -420,7 +423,7 @@ struct Forms {
     short: Option<String>,
     /// Numbers standing alone: "What If? 2", "Rocky II".
     numbers: Vec<u32>,
-    /// The number after "Book", "Volume", "Vol." or "Part".
+    /// The number after one of [`SERIES`].
     series: Option<u32>,
 }
 
@@ -430,13 +433,15 @@ impl Forms {
         let w = words(&s);
         let mut numbers = Vec::new();
         let mut series = None;
-        for (i, t) in w.iter().enumerate() {
-            let marked = i > 0 && matches!(w[i - 1].as_str(), "book" | "volume" | "vol" | "part");
+        let mut prev = "";
+        for t in &w {
+            let marked = SERIES.contains(&prev);
             match number(t, marked) {
                 Some(n) if marked => series = Some(n),
                 Some(n) => numbers.push(n),
                 None => {}
             }
+            prev = t;
         }
         let full = clean(w, authors);
         let short = s
@@ -498,26 +503,23 @@ fn number(w: &str, marked: bool) -> Option<u32> {
     if let Ok(n) = w.parse() {
         return Some(n);
     }
-    let value = |b: u8| match b {
-        b'i' => 1,
-        b'v' => 5,
-        b'x' => 10,
-        _ => 0,
-    };
-    let b = w.as_bytes();
-    if (b.len() < 2 && !marked) || b.iter().any(|&c| value(c) == 0) {
+    let v: Vec<i64> = w
+        .bytes()
+        .map(|b| match b {
+            b'i' => Some(1),
+            b'v' => Some(5),
+            b'x' => Some(10),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    if v.len() < 2 && !marked {
         return None;
     }
     // A letter before a larger one subtracts: "iv" is 4. The sum stays positive.
-    let n: i64 = (0..b.len())
-        .map(|i| {
-            let v = value(b[i]);
-            if b.get(i + 1).is_some_and(|&next| value(next) > v) {
-                -v
-            } else {
-                v
-            }
-        })
+    let n: i64 = v
+        .iter()
+        .zip(v[1..].iter().chain([&0]))
+        .map(|(&a, &b)| if b > a { -a } else { a })
         .sum();
     u32::try_from(n).ok()
 }
@@ -573,7 +575,7 @@ fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
     w.retain(|t| t != "unabridged" && t != "abridged");
     if let [.., marker, n] = w.as_slice()
         && w.len() > 2
-        && matches!(marker.as_str(), "book" | "volume" | "vol")
+        && SERIES.contains(&marker.as_str())
         && n.chars().all(|c| c.is_ascii_digit())
     {
         w.truncate(w.len() - 2);

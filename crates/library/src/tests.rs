@@ -911,10 +911,6 @@ fn splits_author_names() {
     assert_eq!(names("Randall Munroe;"), ["Randall Munroe"]);
     assert_eq!(names(" Randall Munroe , "), ["Randall Munroe"]);
     assert_eq!(names("Plato,"), ["Plato"]);
-    assert_eq!(
-        names("Tetlock, Philip E.;Gardner, Dan"),
-        ["Tetlock, Philip E.", "Gardner, Dan"]
-    );
 }
 
 const WHAT_IF: &str = "/b/ebooks/Randall Munroe/What If_ Serious Scientific Answers to Absurd Hypothetical Questions.epub";

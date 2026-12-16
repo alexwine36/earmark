@@ -168,8 +168,7 @@ test("a contents page under another name is front matter", () => {
   expect(list.map((c) => c.title)).toEqual(["Disclaimer", "Global Windstorm"]);
   expect(syncWords(list).line).toBe("Synced through chapter 2 of 2");
   // Unlinked, it stays a chapter.
-  const plain = book("Questions", "Disclaimer", "Global Windstorm");
-  expect(toc(plain).map((c) => c.title)[0]).toBe("Questions");
+  expect(toc(book("Questions", "Disclaimer"))[0]?.title).toBe("Questions");
 });
 
 test("the synced count is of the narrated chapters, known by name", () => {
