@@ -184,10 +184,36 @@ fn metadata_of(doc: &roxmltree::Document) -> Metadata {
             .or_else(refined)
             .map(String::from)
     };
-    let narrates = |c: &roxmltree::Node<'_, '_>| property(*c, "role").as_deref() == Some("nrt");
-    let (narrators, creators): (Vec<_>, Vec<_>) = named("creator")
-        .filter(|c| text(*c).is_some())
-        .partition(narrates);
+    // Every role a creator has: EPUB 2's `opf:role`, EPUB 3's `role` refinements (an author
+    // who reads their own book has two).
+    let roles = |c: roxmltree::Node<'_, '_>| -> Vec<String> {
+        let id = c.attribute("id").map(|i| format!("#{i}"));
+        c.attributes()
+            .filter(|a| a.name() == "role")
+            .map(|a| a.value().trim().to_owned())
+            .chain(
+                named("meta")
+                    .filter(|m| {
+                        id.is_some()
+                            && m.attribute("refines") == id.as_deref()
+                            && m.attribute("property") == Some("role")
+                    })
+                    .filter_map(text)
+                    .map(String::from),
+            )
+            .collect()
+    };
+    // A creator with no role is an author; one with only `nrt` isn't.
+    let (mut narrators, mut creators) = (Vec::new(), Vec::new());
+    for c in named("creator").filter(|c| text(*c).is_some()) {
+        let roles = roles(c);
+        if roles.iter().any(|r| r == "nrt") {
+            narrators.push(c);
+        }
+        if roles.iter().any(|r| r != "nrt") || roles.is_empty() {
+            creators.push(c);
+        }
+    }
     let author_sort = creators
         .first()
         .and_then(|c| property(*c, "file-as"))
@@ -1117,6 +1143,12 @@ mod tests {
                 s("Jeff Zinn, Matt Damon"),
                 vec!["Howard Zinn".into()]
             )
+        );
+        // An author who reads their own book: both.
+        let both = r##"<dc:creator id="g">Neil Gaiman</dc:creator><meta refines="#g" property="role">aut</meta><meta refines="#g" property="role">nrt</meta>"##;
+        assert_eq!(
+            meta(both),
+            (None, None, s("Neil Gaiman"), vec!["Neil Gaiman".into()])
         );
         assert_eq!(
             meta("<dc:creator>Plato</dc:creator>"),

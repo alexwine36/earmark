@@ -227,7 +227,7 @@ export function BookPage({
               {book.title}
             </h1>
             <div className="mt-1 text-tint-muted-foreground">{book.author}</div>
-            {book.narrator && (
+            {f.audiobook && book.narrator && (
               <div className="text-sm text-tint-muted-foreground">
                 Narrated by {book.narrator}
               </div>
