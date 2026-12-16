@@ -59,7 +59,13 @@ const paragraphs = [
           <p
             data-block
             data-mark={i === 0 ? "" : undefined}
-            class:list={["cursor-pointer", i > 0 && "indent-[1.4em]"]}
+            role="button"
+            tabindex="0"
+            aria-pressed="false"
+            class:list={[
+              "cursor-pointer rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              i > 0 && "indent-[1.4em]",
+            ]}
           >
             {p.map((sentence) => <span>{sentence} </span>)}
           </p>
@@ -238,6 +244,7 @@ const paragraphs = [
       b.removeAttribute("data-mark");
       b.removeAttribute("data-land");
       b.removeAttribute("data-picked");
+      b.ariaPressed = "false";
     }
     const block = blocks[here];
     show("read");
@@ -249,14 +256,24 @@ const paragraphs = [
     status.textContent = `Reading at paragraph ${here + 1}, where the narrator was.`;
   });
 
-  // Tapping a paragraph picks it: Listen from here starts there.
-  blocks.forEach((b, i) =>
-    b.addEventListener("click", () => {
-      for (const o of blocks) o.removeAttribute("data-picked");
+  // Tapping a paragraph, or Enter or Space on it, picks it: Listen from here starts there.
+  blocks.forEach((b, i) => {
+    const pick = () => {
+      for (const o of blocks) {
+        o.removeAttribute("data-picked");
+        o.ariaPressed = "false";
+      }
       b.dataset.picked = "";
+      b.ariaPressed = "true";
       here = i;
-    }),
-  );
+    };
+    b.addEventListener("click", pick);
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      pick();
+    });
+  });
 
   play.addEventListener("click", () => setPlaying(!playing));
 

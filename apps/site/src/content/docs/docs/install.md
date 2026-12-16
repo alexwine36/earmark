@@ -8,7 +8,7 @@ Earmark is one Docker image holding the server and the web app. It reads your bo
 
 ## With Docker Compose
 
-1. In a folder for Earmark, download the latest release's [`compose.yaml`](https://github.com/alexwine36/earmark/blob/main/compose.yaml), which pins its image, and its settings, [`.env.example`](https://github.com/alexwine36/earmark/blob/main/.env.example), as `.env`:
+1. In a folder for Earmark, download the [latest release](https://github.com/alexwine36/earmark/releases/latest)'s `compose.yaml`, which pins its image, and its settings, `.env.example`, as `.env`:
 
    ```sh
    tag=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/alexwine36/earmark/releases/latest)")

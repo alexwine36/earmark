@@ -64,7 +64,7 @@ description: Every environment variable the server reads, with its default.
 
 <!-- Generated from .env.example by \`bun run config-reference\` in apps/site: edit that file. -->
 
-Every setting is an environment variable, set in \`compose.yaml\` or in an \`.env\` file ([\`.env.example\`](https://github.com/alexwine36/earmark/blob/main/.env.example) lists them all). ${prose(intro)}
+Every setting is an environment variable, set in \`compose.yaml\` or in an \`.env\` file (the [latest release](https://github.com/alexwine36/earmark/releases/latest)'s \`.env.example\` lists them all). ${prose(intro)}
 
 ${sections.join("\n")}`;
 }

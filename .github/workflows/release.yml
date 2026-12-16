@@ -86,8 +86,9 @@ jobs:
       sha: ${{ needs.release.outputs.sha }}
 
   # The website follows the image: its docs describe the release people install.
+  # After the image, so the docs never name a version ghcr doesn't have yet.
   site:
-    needs: release
+    needs: [release, image]
     if: needs.release.outputs.version != ''
     permissions:
       contents: read
