@@ -1,7 +1,7 @@
 // The configuration page, generated from .env.example so the two can't disagree:
 // `bun run config-reference` rewrites it, and `bun run test:site-drift` fails when it's stale.
 
-const VAR = /^#? ?([A-Z][A-Z0-9_]*)=(.*)$/;
+const VAR = /^#? ?([A-Z][A-Z0-9_]*)=/;
 
 type Entry = { vars: string[]; lines: string[]; text: string[] };
 
@@ -18,7 +18,7 @@ export function parse(env: string): { intro: string[]; entries: Entry[] } {
     const v = line.match(VAR);
     const last = entries.at(-1);
     if (v) {
-      const text = `${v[1]}=${v[2]}`;
+      const text = line.replace(/^# ?/, "");
       if (joinable && last) {
         last.vars.push(v[1]);
         last.lines.push(text);

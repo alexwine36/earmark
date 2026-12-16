@@ -4,10 +4,13 @@
 import { BookCover, titleHue } from "@repo/ui/components/book-cover";
 import { ModeSwitch } from "@repo/ui/components/mode-switch";
 import { Progress } from "@repo/ui/components/progress";
+import { Pause, Play } from "lucide-react";
+import { button } from "../lib";
 
 const title = "The Wind in the Willows";
 const author = "Kenneth Grahame";
 const noop = () => {};
+const shadow = "shadow-[0_30px_80px_-20px_oklch(0_0_0/0.7)]";
 
 // Chapter I, from Project Gutenberg's #289 (public domain), one sentence per string.
 const paragraphs = [
@@ -35,19 +38,18 @@ const paragraphs = [
 
 <div
   data-demo
-  data-paragraphs={JSON.stringify(paragraphs)}
   class="demo relative grid h-[34rem] grid-rows-[minmax(0,1fr)] w-full max-w-[30rem] justify-self-center sm:h-[36rem]"
 >
   <section
     data-view="read"
     aria-label="Reading"
     data-page="sepia"
-    class="view relative flex flex-col overflow-hidden rounded-md bg-page text-page-ink shadow-[0_30px_80px_-20px_oklch(0_0_0/0.7)]"
+    class:list={["view relative flex flex-col overflow-hidden rounded-md bg-page text-page-ink", shadow]}
   >
     <p class="pt-4 text-center text-xs text-page-muted">{title}</p>
     <div
       data-scroller
-      class="fade min-h-0 flex-1 overflow-y-auto overscroll-contain px-9 pt-6 pb-24 font-reading text-[1.1875rem] leading-[1.6] [text-wrap:pretty] sm:h-[28rem]"
+      class="fade min-h-0 flex-1 overflow-y-auto overscroll-contain px-9 pt-6 pb-24 font-reading text-[1.1875rem] leading-[1.6] [text-wrap:pretty]"
     >
       <h3 class="mb-5 text-center text-sm tracking-[0.2em] text-page-muted">
         I. THE RIVER BANK
@@ -59,7 +61,7 @@ const paragraphs = [
             data-mark={i === 0 ? "" : undefined}
             class:list={["cursor-pointer", i > 0 && "indent-[1.4em]"]}
           >
-            {p.join(" ")}
+            {p.map((sentence) => <span>{sentence} </span>)}
           </p>
         ))
       }
@@ -73,7 +75,7 @@ const paragraphs = [
     data-view="listen"
     aria-label="Listening"
     inert
-    class="view tint flex flex-col gap-5 rounded-xl bg-tint p-6 text-tint-foreground shadow-[0_30px_80px_-20px_oklch(0_0_0/0.7)]"
+    class:list={["view tint flex flex-col gap-5 rounded-xl bg-tint p-6 text-tint-foreground", shadow]}
     style={{ "--tint-h": titleHue(title), "--tint-c": 1 }}
   >
     <div class="flex items-center gap-3.5">
@@ -104,17 +106,14 @@ const paragraphs = [
         data-play
         type="button"
         aria-label="Pause"
-        class="grid size-14 place-items-center rounded-full bg-tint-button text-tint-button-foreground transition-transform duration-150 ease-out-quint active:scale-[0.97] focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none motion-reduce:transition-none"
+        class={button({
+          variant: "pill",
+          className:
+            "size-14 bg-tint-button text-tint-button-foreground hover:bg-tint-button/90 [&_svg:not([class*='size-'])]:size-6",
+        })}
       >
-        <svg data-icon="pause" viewBox="0 0 24 24" class="size-6" aria-hidden="true"
-          ><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"
-          ></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"
-          ></rect></svg
-        >
-        <svg data-icon="play" viewBox="0 0 24 24" class="hidden size-6" aria-hidden="true"
-          ><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z" fill="currentColor"
-          ></path></svg
-        >
+        <Pause data-icon="pause" fill="currentColor" />
+        <Play data-icon="play" fill="currentColor" className="hidden" />
       </button>
       <div data-switch>
         <ModeSwitch to="read" onSwitch={noop} />
@@ -155,11 +154,11 @@ const paragraphs = [
   const CHARS_PER_S = 15;
 
   const demo = document.querySelector<HTMLElement>("[data-demo]")!;
-  const paragraphs: string[][] = JSON.parse(demo.dataset.paragraphs!);
   const read = demo.querySelector<HTMLElement>('[data-view="read"]')!;
   const listen = demo.querySelector<HTMLElement>('[data-view="listen"]')!;
   const scroller = read.querySelector<HTMLElement>("[data-scroller]")!;
   const blocks = [...read.querySelectorAll<HTMLElement>("[data-block]")];
+  const paragraphs = blocks.map((b) => [...b.children].map((s) => s.textContent!.trim()));
   const now = listen.querySelector<HTMLElement>("[data-now]")!;
   const fill = listen.querySelector<HTMLElement>('[data-slot="progress-indicator"]')!;
   const elapsed = listen.querySelector<HTMLElement>("[data-elapsed]")!;
@@ -178,6 +177,7 @@ const paragraphs = [
     total += s.text.length / CHARS_PER_S;
   }
   const sentenceAt = (t: number) => starts.findLastIndex((s) => s <= t);
+  const firstOf = (para: number) => sentences.findIndex((s) => s.para === para);
 
   let here = 0;
   let t = 0;
@@ -194,7 +194,7 @@ const paragraphs = [
     if (i === shown) return;
     shown = i;
     const { para } = sentences[i];
-    const first = sentences.findIndex((s) => s.para === para);
+    const first = firstOf(para);
     now.replaceChildren(
       ...paragraphs[para].map((text, j) => {
         const span = document.createElement("span");
@@ -223,8 +223,7 @@ const paragraphs = [
   }
 
   toListen.addEventListener("click", () => {
-    const first = sentences.findIndex((s) => s.para === here);
-    t = Math.max(0, starts[first] - LEAD_S);
+    t = Math.max(0, starts[firstOf(here)] - LEAD_S);
     shown = -1;
     render();
     setPlaying(true);

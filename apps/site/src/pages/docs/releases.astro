@@ -1,16 +1,10 @@
 ---
 import { Aside } from "@astrojs/starlight/components";
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
-import { releases } from "../../lib";
+import { github, releases } from "../../lib";
 
 const all = await releases();
 const slug = (v: string) => `v${v.replaceAll(".", "-")}`;
-const date = (d?: string) =>
-  d &&
-  new Date(d).toLocaleDateString("en-GB", {
-    dateStyle: "long",
-    timeZone: "UTC",
-  });
 ---
 
 <StarlightPage
@@ -28,42 +22,31 @@ const date = (d?: string) =>
     all.map((r) => (
       <section>
         <h2 id={slug(r.id)}>
-          {r.id} <small class="release-date">{date(r.data.date)}</small>
+          {r.id} <small class="release-date">{r.data.date}</small>
         </h2>
-        {r.data.sections.flatMap((s) =>
-          s.entries
-            .filter((e) => e.upgrade)
-            .map((e) => (
-              <Aside type="caution" title="Before you upgrade">
-                <p>
+        {r.data.upgrades.map((e) => (
+          <Aside type="caution" title="Before you upgrade">
+            <p>
+              <strong set:html={e.summary} />
+            </p>
+            <Fragment set:html={e.details} />
+          </Aside>
+        ))}
+        {r.data.sections.map((s) => (
+          <>
+            <h3>{s.title}</h3>
+            <ul>
+              {s.entries.map((e) => (
+                <li>
                   <strong set:html={e.summary} />
-                </p>
-                <Fragment set:html={e.details} />
-              </Aside>
-            )),
-        )}
-        {r.data.sections.map((s) => {
-          const entries = s.entries.filter((e) => !e.upgrade);
-          return (
-            entries.length > 0 && (
-              <>
-                <h3>{s.title}</h3>
-                <ul>
-                  {entries.map((e) => (
-                    <li>
-                      <strong set:html={e.summary} />
-                      <Fragment set:html={e.details} />
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )
-          );
-        })}
+                  <Fragment set:html={e.details} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ))}
         <p>
-          <a href={`https://github.com/alexwine36/earmark/releases/tag/v${r.id}`}>
-            The release on GitHub
-          </a>
+          <a href={`${github}/releases/tag/v${r.id}`}>The release on GitHub</a>
         </p>
       </section>
     ))

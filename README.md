@@ -52,7 +52,7 @@ monochange create --package server --package earmark --type fix --reason "Scans 
 
 - The configuration page is generated from `.env.example`: after changing that file, run `bun run config-reference` in `apps/site` and commit the page. `bun run test:site-drift` fails when it's stale.
 - The user guides live in `apps/site/src/content/docs/docs/`; keep the README to development.
-- Pages deploys when a release tags the image: `release.yml` calls `.github/workflows/site.yml` with the new `vX.Y.Z` tag, so the docs describe what people can install. Run Site by hand with a tag (or none, for the latest) to redeploy.
+- Pages deploys when a release tags the image: `release.yml` calls `.github/workflows/site.yml` with the new `vX.Y.Z` tag, so the docs describe what people can install. Run Site by hand with a tag to redeploy it.
 
 ## Quality gates
 

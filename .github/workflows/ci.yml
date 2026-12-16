@@ -144,7 +144,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       # The homepage's screenshots are taken from the built Storybook in Chromium.
-      - run: bunx playwright install chromium
+      - run: bunx playwright install --only-shell chromium
         working-directory: apps/site
       - name: build
         run: bunx turbo run build --filter=site

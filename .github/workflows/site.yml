@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "The vX.Y.Z tag to build (default: the latest)"
-        required: false
+        description: "The vX.Y.Z tag to build"
+        required: true
 
 permissions: {}
 
@@ -28,44 +28,29 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
-      - name: Check out the release
-        id: tag
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          tag=${TAG:-$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)}
-          git checkout --quiet "$tag"
-          # Releases before the website have nothing to build: finish without deploying.
-          if [ ! -d apps/site ]; then
-            echo "::notice::$tag has no apps/site: nothing to deploy until a release includes it."
-            exit 0
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          ref: ${{ inputs.tag }}
       - uses: oven-sh/setup-bun@v2
-        if: steps.tag.outputs.tag
         with:
           bun-version-file: package.json
-      - if: steps.tag.outputs.tag
-        run: bun install --frozen-lockfile
-      - if: steps.tag.outputs.tag
-        run: bunx playwright install chromium
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # The homepage's screenshots are taken from the built Storybook in Chromium.
+      - run: bunx playwright install --only-shell chromium
         working-directory: apps/site
-      - if: steps.tag.outputs.tag
-        run: bunx turbo run build --filter=site
+      - run: bunx turbo run build --filter=site
       - uses: actions/upload-pages-artifact@v4
-        if: steps.tag.outputs.tag
         with:
           path: apps/site/dist
 
   deploy:
     needs: build
-    if: needs.build.outputs.tag
     runs-on: ubuntu-latest
     permissions:
       pages: write
