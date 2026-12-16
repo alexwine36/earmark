@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use scraper::{Html, Node};
 use serde::Serialize;
 use std::fmt;
+use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 use std::io::{Read, Seek};
 use std::path::Path;
 
@@ -633,8 +634,8 @@ fn spoken_text(node: NodeRef, out: &mut String) {
     }
 }
 
-/// Lowercase, letters and digits only, single spaces, digits spelled out. Apostrophes are
-/// dropped ("don't" → "dont") so contractions stay one word. Returns the normalized text
+/// Lowercase without accents ("Café" → "cafe"), letters and digits only, single spaces, digits
+/// spelled out. Apostrophes are dropped ("don't" → "dont") so contractions stay one word. Returns the normalized text
 /// and, for each of its chars, the byte offset of the source char in `s`.
 pub fn normalize(s: &str) -> (String, Vec<u32>) {
     let mut out = String::new();
@@ -674,9 +675,13 @@ pub fn normalize(s: &str) -> (String, Vec<u32>) {
             push(&mut out, &mut map, ' ', i);
         } else if c.is_alphanumeric() {
             for l in c.to_lowercase() {
-                push(&mut out, &mut map, l, i);
+                decompose_canonical(l, |d| {
+                    if !is_combining_mark(d) {
+                        push(&mut out, &mut map, d, i);
+                    }
+                });
             }
-        } else if !matches!(c, '\'' | '’' | '‘') {
+        } else if !is_combining_mark(c) && !matches!(c, '\'' | '’' | '‘') {
             push(&mut out, &mut map, ' ', i);
         }
     }
@@ -770,6 +775,13 @@ mod tests {
             &"“Don’t,” she said—at 3:15, in 1,452."[map[s_idx] as usize..][..3],
             "she"
         );
+    }
+
+    #[test]
+    fn normalize_drops_accents_precomposed_or_not() {
+        let (n, map) = normalize("Café NAÏVE nai\u{308}ve");
+        assert_eq!(n, "cafe naive naive");
+        assert_eq!(n.chars().count(), map.len());
     }
 
     #[test]
