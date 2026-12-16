@@ -1,0 +1,1249 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-16T20:31:18Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.6.0",
+    "@repo/screens": "0.6.0",
+    "cli": "0.1.7",
+    "earmark": "0.6.0",
+    "index": "0.1.4",
+    "library": "0.3.0",
+    "pipeline": "0.3.0",
+    "resolver": "0.1.7",
+    "server": "0.7.0",
+    "text": "0.4.0",
+    "types": "0.7.0",
+    "web": "0.6.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.6.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.6.0",
+      "rendered_title": "@repo/bindings v0.6.0 (2026-12-16)",
+      "rendered_changelog_title": "@repo/bindings [0.6.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.6.0) (2026-12-16)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.6.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.6.0",
+      "rendered_title": "@repo/screens v0.6.0 (2026-12-16)",
+      "rendered_changelog_title": "@repo/screens [0.6.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.6.0) (2026-12-16)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.7",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.7",
+      "rendered_title": "cli v0.1.7 (2026-12-16)",
+      "rendered_changelog_title": "cli [0.1.7](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.7) (2026-12-16)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.6.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.6.0",
+      "rendered_title": "v0.6.0 (2026-12-16)",
+      "rendered_changelog_title": "[0.6.0](https://github.com/alexwine36/earmark/releases/tag/v0.6.0) (2026-12-16)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "index",
+      "kind": "package",
+      "version": "0.1.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "index/v0.1.4",
+      "rendered_title": "index v0.1.4 (2026-12-16)",
+      "rendered_changelog_title": "index [0.1.4](https://github.com/alexwine36/earmark/releases/tag/index/v0.1.4) (2026-12-16)",
+      "members": [
+        "index"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.3.0",
+      "rendered_title": "library v0.3.0 (2026-12-16)",
+      "rendered_changelog_title": "library [0.3.0](https://github.com/alexwine36/earmark/releases/tag/library/v0.3.0) (2026-12-16)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.3.0",
+      "rendered_title": "pipeline v0.3.0 (2026-12-16)",
+      "rendered_changelog_title": "pipeline [0.3.0](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.3.0) (2026-12-16)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.7",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.7",
+      "rendered_title": "resolver v0.1.7 (2026-12-16)",
+      "rendered_changelog_title": "resolver [0.1.7](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.7) (2026-12-16)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.7.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.7.0",
+      "rendered_title": "server v0.7.0 (2026-12-16)",
+      "rendered_changelog_title": "server [0.7.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.7.0) (2026-12-16)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "text",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "text/v0.4.0",
+      "rendered_title": "text v0.4.0 (2026-12-16)",
+      "rendered_changelog_title": "text [0.4.0](https://github.com/alexwine36/earmark/releases/tag/text/v0.4.0) (2026-12-16)",
+      "members": [
+        "text"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.7.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.7.0",
+      "rendered_title": "types v0.7.0 (2026-12-16)",
+      "rendered_changelog_title": "types [0.7.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.7.0) (2026-12-16)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.6.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.6.0",
+      "rendered_title": "web v0.6.0 (2026-12-16)",
+      "rendered_changelog_title": "web [0.6.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.6.0) (2026-12-16)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "cli",
+    "earmark",
+    "index",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "text",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/index/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/text/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.7",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "index",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.7",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.7.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "text",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.4.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.7.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797500000-library-management.md",
+    ".changeset/1797510000-sync-again-keeps-sync.md",
+    ".changeset/1797520000-finished-books.md",
+    ".changeset/1797520000-own-table-of-contents.md",
+    ".changeset/1797530000-series-and-narrator.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797500000-library-management.md",
+      "summary": "Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip. Split any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "3c6417f23b1a6b3aab3dbe6881782549b6beb647",
+            "short_sha": "3c6417f",
+            "url": "https://github.com/alexwine36/earmark/commit/3c6417f23b1a6b3aab3dbe6881782549b6beb647",
+            "authored_at": "2026-12-16T12:47:21-07:00",
+            "committed_at": "2026-12-16T12:47:21-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#83",
+            "title": "feat(screens): library management page, closes #80",
+            "url": "https://github.com/alexwine36/earmark/pull/83",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "3c6417f23b1a6b3aab3dbe6881782549b6beb647",
+            "short_sha": "3c6417f",
+            "url": "https://github.com/alexwine36/earmark/commit/3c6417f23b1a6b3aab3dbe6881782549b6beb647",
+            "authored_at": "2026-12-16T12:47:21-07:00",
+            "committed_at": "2026-12-16T12:47:21-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#83",
+            "title": "feat(screens): library management page, closes #80",
+            "url": "https://github.com/alexwine36/earmark/pull/83",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#80",
+            "title": "Library management page: see, split, join and undo matches",
+            "url": "https://github.com/alexwine36/earmark/issues/80",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797510000-sync-again-keeps-sync.md",
+      "summary": "Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile. If the new run fails, the old sync stays and the book shows why.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "ffa83ca7e746b6daad418f65f7aec932f876a9e8",
+            "short_sha": "ffa83ca",
+            "url": "https://github.com/alexwine36/earmark/commit/ffa83ca7e746b6daad418f65f7aec932f876a9e8",
+            "authored_at": "2026-12-16T12:42:19-07:00",
+            "committed_at": "2026-12-16T12:42:19-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#85",
+            "title": "fix(server): Sync again keeps the current sync until the new one is ready, closes #36",
+            "url": "https://github.com/alexwine36/earmark/pull/85",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "ffa83ca7e746b6daad418f65f7aec932f876a9e8",
+            "short_sha": "ffa83ca",
+            "url": "https://github.com/alexwine36/earmark/commit/ffa83ca7e746b6daad418f65f7aec932f876a9e8",
+            "authored_at": "2026-12-16T12:42:19-07:00",
+            "committed_at": "2026-12-16T12:42:19-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#85",
+            "title": "fix(server): Sync again keeps the current sync until the new one is ready, closes #36",
+            "url": "https://github.com/alexwine36/earmark/pull/85",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#36",
+            "title": "Sync again: keep a Ready book's current sync until the new run replaces it",
+            "url": "https://github.com/alexwine36/earmark/issues/36",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#71",
+            "title": "Mark a book finished (and not started)",
+            "url": "https://github.com/alexwine36/earmark/issues/71",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797520000-finished-books.md",
+      "summary": "Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished. The book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "c26f09835e637b8db9bca134c67ac8c10ebb7003",
+            "short_sha": "c26f098",
+            "url": "https://github.com/alexwine36/earmark/commit/c26f09835e637b8db9bca134c67ac8c10ebb7003",
+            "authored_at": "2026-12-16T12:52:04-07:00",
+            "committed_at": "2026-12-16T12:52:04-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#84",
+            "title": "feat(screens): mark a book finished or not started, closes #71",
+            "url": "https://github.com/alexwine36/earmark/pull/84",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "c26f09835e637b8db9bca134c67ac8c10ebb7003",
+            "short_sha": "c26f098",
+            "url": "https://github.com/alexwine36/earmark/commit/c26f09835e637b8db9bca134c67ac8c10ebb7003",
+            "authored_at": "2026-12-16T12:52:04-07:00",
+            "committed_at": "2026-12-16T12:52:04-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#84",
+            "title": "feat(screens): mark a book finished or not started, closes #71",
+            "url": "https://github.com/alexwine36/earmark/pull/84",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#71",
+            "title": "Mark a book finished (and not started)",
+            "url": "https://github.com/alexwine36/earmark/issues/71",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#72",
+            "title": "Up next in the series",
+            "url": "https://github.com/alexwine36/earmark/issues/72",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797520000-own-table-of-contents.md",
+      "summary": "Chapters take their names and nesting from the book's own table of contents when it has one: a part with its chapters inside it, the notes' sections inside Notes, and a chapter that starts partway through a file. Which chapters count toward the sync is decided as before, so the sync line doesn't change. The reader's header names the chapter at the reading line.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "text",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "79375eed68bf95ebc0aff1a41009cd9451a57a6d",
+            "short_sha": "79375ee",
+            "url": "https://github.com/alexwine36/earmark/commit/79375eed68bf95ebc0aff1a41009cd9451a57a6d",
+            "authored_at": "2026-12-16T13:07:54-07:00",
+            "committed_at": "2026-12-16T13:07:54-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#86",
+            "title": "feat(text): chapters from the EPUB's own table of contents, closes #33",
+            "url": "https://github.com/alexwine36/earmark/pull/86",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "79375eed68bf95ebc0aff1a41009cd9451a57a6d",
+            "short_sha": "79375ee",
+            "url": "https://github.com/alexwine36/earmark/commit/79375eed68bf95ebc0aff1a41009cd9451a57a6d",
+            "authored_at": "2026-12-16T13:07:54-07:00",
+            "committed_at": "2026-12-16T13:07:54-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#86",
+            "title": "feat(text): chapters from the EPUB's own table of contents, closes #33",
+            "url": "https://github.com/alexwine36/earmark/pull/86",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#33",
+            "title": "Chapters: read the EPUB's own table of contents (nav.xhtml / toc.ncx) for nesting and titles",
+            "url": "https://github.com/alexwine36/earmark/issues/33",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#82",
+            "title": "Matching follow-ups: dash subtitles, years, spelled-out numbers, part openers",
+            "url": "https://github.com/alexwine36/earmark/issues/82",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797530000-series-and-narrator.md",
+      "summary": "Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like \"(Dune Chronicles #2)\") and its narrator. The book page says \"Narrated by …\", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: \"What If 2 - …\" is a sequel, a year on one title only or a track number isn't, and \"Part One\"/\"Part Two\" and \"Book 1\"/\"Book I\" are read as numbers.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "text",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "37117d264f2338ff9c76463c90e5060e84c8d677",
+            "short_sha": "37117d2",
+            "url": "https://github.com/alexwine36/earmark/commit/37117d264f2338ff9c76463c90e5060e84c8d677",
+            "authored_at": "2026-12-16T13:30:53-07:00",
+            "committed_at": "2026-12-16T13:30:53-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#89",
+            "title": "feat(library): series, number and narrator from the files, closes #68, closes #74",
+            "url": "https://github.com/alexwine36/earmark/pull/89",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "37117d264f2338ff9c76463c90e5060e84c8d677",
+            "short_sha": "37117d2",
+            "url": "https://github.com/alexwine36/earmark/commit/37117d264f2338ff9c76463c90e5060e84c8d677",
+            "authored_at": "2026-12-16T13:30:53-07:00",
+            "committed_at": "2026-12-16T13:30:53-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#89",
+            "title": "feat(library): series, number and narrator from the files, closes #68, closes #74",
+            "url": "https://github.com/alexwine36/earmark/pull/89",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#68",
+            "title": "Library: read series and number from the files",
+            "url": "https://github.com/alexwine36/earmark/issues/68",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#74",
+            "title": "Narrator on the book page and in search",
+            "url": "https://github.com/alexwine36/earmark/issues/74",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#82",
+            "title": "Matching follow-ups: dash subtitles, years, spelled-out numbers, part openers",
+            "url": "https://github.com/alexwine36/earmark/issues/82",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.6.0](https://github.com/alexwine36/earmark/releases/tag/v0.6.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.\n\nSplit any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)",
+              "#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.\n\nThe book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)",
+              "#### Chapters take their names and nesting from the book's own table of contents when it has one: a part with its chapters inside it, the notes' sections inside Notes, and a chapter that starts partway through a file.\n\nWhich chapters count toward the sync is decided as before, so the sync line doesn't change. The reader's header names the chapter at the reading line.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #86](https://github.com/alexwine36/earmark/pull/86) · _Closed issues:_ [#33](https://github.com/alexwine36/earmark/issues/33) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)",
+              "#### Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like \"(Dune Chronicles #2)\") and its narrator.\n\nThe book page says \"Narrated by …\", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: \"What If 2 - …\" is a sequel, a year on one title only or a track number isn't, and \"Part One\"/\"Part Two\" and \"Book 1\"/\"Book I\" are read as numbers.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #89](https://github.com/alexwine36/earmark/pull/89) · _Closed issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile.** If the new run fails, the old sync stays and the book shows why.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #85](https://github.com/alexwine36/earmark/pull/85) · _Closed issues:_ [#36](https://github.com/alexwine36/earmark/issues/36) · _Related issues:_ [#71](https://github.com/alexwine36/earmark/issues/71)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.6.0](https://github.com/alexwine36/earmark/releases/tag/v0.6.0) (2026-12-16)\n\n### Features\n\n#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.\n\nSplit any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)\n\n#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.\n\nThe book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)\n\n#### Chapters take their names and nesting from the book's own table of contents when it has one: a part with its chapters inside it, the notes' sections inside Notes, and a chapter that starts partway through a file.\n\nWhich chapters count toward the sync is decided as before, so the sync line doesn't change. The reader's header names the chapter at the reading line.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #86](https://github.com/alexwine36/earmark/pull/86) · _Closed issues:_ [#33](https://github.com/alexwine36/earmark/issues/33) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)\n\n#### Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like \"(Dune Chronicles #2)\") and its narrator.\n\nThe book page says \"Narrated by …\", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: \"What If 2 - …\" is a sequel, a year on one title only or a track number isn't, and \"Part One\"/\"Part Two\" and \"Book 1\"/\"Book I\" are read as numbers.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #89](https://github.com/alexwine36/earmark/pull/89) · _Closed issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)\n\n### Fixes\n\n- **Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile.** If the new run fails, the old sync stays and the book shows why.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #85](https://github.com/alexwine36/earmark/pull/85) · _Closed issues:_ [#36](https://github.com/alexwine36/earmark/issues/36) · _Related issues:_ [#71](https://github.com/alexwine36/earmark/issues/71)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.7.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.7.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.\n\nSplit any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)",
+              "#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.\n\nThe book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)",
+              "#### Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like \"(Dune Chronicles #2)\") and its narrator.\n\nThe book page says \"Narrated by …\", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: \"What If 2 - …\" is a sequel, a year on one title only or a track number isn't, and \"Part One\"/\"Part Two\" and \"Book 1\"/\"Book I\" are read as numbers.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #89](https://github.com/alexwine36/earmark/pull/89) · _Closed issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile.** If the new run fails, the old sync stays and the book shows why.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #85](https://github.com/alexwine36/earmark/pull/85) · _Closed issues:_ [#36](https://github.com/alexwine36/earmark/issues/36) · _Related issues:_ [#71](https://github.com/alexwine36/earmark/issues/71)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.7.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.7.0) (2026-12-16)\n\n### Features\n\n#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.\n\nSplit any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)\n\n#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.\n\nThe book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)\n\n#### Series, number and narrator from the files: the scan reads each book's series and number (EPUB series metadata, audio tags, or names like \"(Dune Chronicles #2)\") and its narrator.\n\nThe book page says \"Narrated by …\", and library search finds books by narrator and series. Matching uses them: different numbers in one series are never one book, the same series and number by the same author confirm a close title match, and two narrators' audiobooks are different editions that go to review instead of being picked between (a copy you chose before stays chosen). Sequel numbers are read better too: \"What If 2 - …\" is a sequel, a year on one title only or a track number isn't, and \"Part One\"/\"Part Two\" and \"Book 1\"/\"Book I\" are read as numbers.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #89](https://github.com/alexwine36/earmark/pull/89) · _Closed issues:_ [#68](https://github.com/alexwine36/earmark/issues/68), [#74](https://github.com/alexwine36/earmark/issues/74) · _Related issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)\n\n### Fixes\n\n- **Sync again keeps the book's current sync, its sync %, audiobook chapters and where you are, until the new run is ready, so read-along keeps working meanwhile.** If the new run fails, the old sync stays and the book shows why.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #85](https://github.com/alexwine36/earmark/pull/85) · _Closed issues:_ [#36](https://github.com/alexwine36/earmark/issues/36) · _Related issues:_ [#71](https://github.com/alexwine36/earmark/issues/71)"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.6.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.6.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.\n\nSplit any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)",
+              "#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.\n\nThe book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.6.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.6.0) (2026-12-16)\n\n### Features\n\n#### Admins can fix how the library is matched in Settings › Server › Library: every book with its files and why its ebook and audiobook are one, with a search and a Needs review chip.\n\nSplit any book, even one the scan was sure of. Join any two books, including two copies of the same ebook or audiobook, and choose which copy is used. Your pairs, splits, joins and choices are listed with Undo, after which the scan decides again. Positions, bookmarks and when a book was added move with a join or an undo, as they do with a pairing. In the library, the Needs review chip links to the page.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #83](https://github.com/alexwine36/earmark/pull/83) · _Closed issues:_ [#80](https://github.com/alexwine36/earmark/issues/80)\n\n#### Finished books: a book you read or listen to the end of is finished, leaves Continue and Reading, and sits under a new Finished chip; books already at 100% count as finished.\n\nThe book page can mark a book finished or not finished, or (after asking) not started, which forgets your place but keeps your bookmarks and speed. A finished book opens at its start without losing its place, and turning a page or listening on makes it one you're reading again. It's each reader's own.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #84](https://github.com/alexwine36/earmark/pull/84) · _Closed issues:_ [#71](https://github.com/alexwine36/earmark/issues/71) · _Related issues:_ [#72](https://github.com/alexwine36/earmark/issues/72)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
