@@ -5,10 +5,12 @@ import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { BookOpen, Headphones } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { errorMessage } from "./account";
 import type { DataClient, LibraryBook, ReviewAction } from "./client";
 import { ReviewDot } from "./library";
 import { shelf, shortPaths } from "./library-state";
+import { Section } from "./section";
 
 /** Why the ebook and audiobook are one book, after "Paired by". */
 export const PAIRED_BY: Record<PairedBy, string> = {
@@ -132,7 +134,7 @@ export function PickBook({
   );
 }
 
-/** A decision in words, above its copies' paths: the copy chosen first, then "over" the rest. */
+/** What a decision did, in words. */
 const DECIDED: Record<Decision["kind"], string> = {
   pair: "Paired",
   split: "Kept apart",
@@ -173,7 +175,8 @@ export function LibraryMatches({
           setBooks(b);
           setDecisions(d);
         },
-        (e: unknown) => setError(`Couldn't load the library: ${e}`),
+        (e: unknown) =>
+          setError(`Couldn't load the library: ${errorMessage(e)}`),
       ),
     [client],
   );
@@ -188,22 +191,28 @@ export function LibraryMatches({
     try {
       await change();
     } catch (e) {
-      setError(`Couldn't save that (${e}). Here's the library as it is now.`);
+      setError(
+        `Couldn't save that (${errorMessage(e)}). Here's the library as it is now.`,
+      );
     }
     await load();
     setBusy(false);
   };
-  const act =
-    (b: LibraryBook) =>
-    (action: ReviewAction, extra = {}) =>
-      run(() =>
-        client.review(b.id, action, {
-          seen: b.match.sources.map((s) => s.key),
-          ...extra,
-        }),
-      );
+  const act = (b: LibraryBook, action: ReviewAction, extra = {}) =>
+    run(() =>
+      client.review(b.id, action, {
+        seen: b.match.sources.map((s) => s.key),
+        ...extra,
+      }),
+    );
 
-  if (!books)
+  // Every keystroke shows a new search: the shelf is worked out only when it changes.
+  const shown = useMemo(
+    () =>
+      books && shelf(books, onlyReview ? "needsReview" : "", "title", search),
+    [books, onlyReview, search],
+  );
+  if (!books || !shown)
     return error ? (
       <p role="alert" className="text-destructive">
         {error}
@@ -211,7 +220,6 @@ export function LibraryMatches({
     ) : (
       <p className="text-muted-foreground">Loading…</p>
     );
-  const shown = shelf(books, onlyReview ? "needsReview" : "", "title", search);
   // Every decision's paths from the folder they all share.
   const keys = decisions.flatMap(keysOf);
   const short = new Map(shortPaths(keys).map((p, n) => [keys[n], p]));
@@ -228,6 +236,7 @@ export function LibraryMatches({
           type="search"
           aria-label="Search the library"
           placeholder="Search title or author"
+          enterKeyHint="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -277,17 +286,21 @@ export function LibraryMatches({
                       ))}
                     </ul>
                   )}
-                  <Copies book={b} busy={busy} onAct={act(b)} />
+                  <Copies
+                    book={b}
+                    busy={busy}
+                    onAct={(action, extra) => act(b, action, extra)}
+                  />
                   <PickBook
                     books={books.filter((x) => x.id !== b.id)}
                     label="Join with"
                     placeholder="another book…"
                     button="Join"
                     busy={busy}
-                    onPick={(id) => act(b)("join", { with: id })}
+                    onPick={(id) => act(b, "join", { with: id })}
                   />
                   {b.match.state === "needsReview" && (
-                    <Button disabled={busy} onClick={() => act(b)("confirm")}>
+                    <Button disabled={busy} onClick={() => act(b, "confirm")}>
                       Looks right
                     </Button>
                   )}
@@ -297,10 +310,7 @@ export function LibraryMatches({
           ))}
         </ul>
       </div>
-      <section aria-labelledby="decisions" className="space-y-3">
-        <h2 id="decisions" className="text-lg font-semibold">
-          Your decisions
-        </h2>
+      <Section id="decisions" title="Your decisions">
         {decisions.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             None yet. What you pair, split, join or choose shows here, and stays
@@ -340,7 +350,7 @@ export function LibraryMatches({
             })}
           </ul>
         )}
-      </section>
+      </Section>
     </>
   );
 }

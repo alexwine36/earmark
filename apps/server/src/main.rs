@@ -1208,12 +1208,8 @@ mod tests {
         let id = |file: &Path| db::BookId(find(file).id.parse().unwrap());
         let act = |file: &Path, action: &str, extra: serde_json::Value| {
             let b = find(file);
-            let mut body = serde_json::json!({
-                "seen": b.matched.sources.iter().map(|x| &x.key).collect::<Vec<_>>()
-            });
-            body.as_object_mut()
-                .unwrap()
-                .extend(extra.as_object().unwrap().clone());
+            let mut body = extra;
+            body["seen"] = b.matched.sources.iter().map(|x| x.key.clone()).collect();
             let (app, uri) = (app.clone(), format!("/api/books/{}/{action}", b.id));
             async move { call(&app, "POST", &uri, None, Some(body)).await }
         };

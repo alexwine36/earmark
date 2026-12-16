@@ -389,15 +389,11 @@ async fn review(
         decisions.retain(|old| !new.iter().any(|n| n.replaces(old)));
         decisions.extend(new);
         save(&s, items.as_deref(), &decisions)?;
-        // Before the lock goes, so no scan rematches in between.
+        // Under the lock, so no scan rematches in between.
         let now = match stays {
             Some(k) => db::book_with_key(&s.db(), &k).map_err(internal)?,
             None => None,
         };
-        drop(items);
-        // A pairing or split can change where a book's cover comes from. In the background:
-        // the scan may be rendering the whole library.
-        covers::update_soon(&s);
         Ok(Json(now.unwrap_or(id).to_string()))
     })
     .await
@@ -408,6 +404,9 @@ async fn review(
 fn save(s: &Shared, items: Option<&[Item]>, decisions: &[Decision]) -> Result<(), ApiError> {
     db::save_decisions(&mut s.db(), decisions).map_err(internal)?;
     rematch(s, items).map_err(internal)?;
+    // A pairing or split can change where a book's cover comes from. In the background:
+    // the scan may be rendering the whole library.
+    covers::update_soon(s);
     Ok(())
 }
 
@@ -436,8 +435,6 @@ pub async fn undo(
             .ok_or_else(not_found)?;
         decisions.remove(n);
         save(&s, items.as_deref(), &decisions)?;
-        drop(items);
-        covers::update_soon(&s);
         Ok(StatusCode::NO_CONTENT)
     })
     .await

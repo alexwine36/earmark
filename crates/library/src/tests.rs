@@ -458,6 +458,17 @@ fn matches_every_case() {
             vec!["Wonderland | Jane Doe | e:/e/2.epub | a:- |  | +/e/1.epub".into()],
         ),
         (
+            "joins chain: a copy joined to two others makes one book, whatever the scan order",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1), ("/e/3.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+                ("/e/3.epub", "Dune", "Frank Herbert"),
+            ],
+            vec![join("/e/1.epub", "/e/3.epub"), join("/e/2.epub", "/e/3.epub")],
+            vec!["Wonder | R. J. Palacio | e:/e/1.epub | a:- | 3 copies of the ebook | +/e/2.epub +/e/3.epub".into()],
+        ),
+        (
             "joined, then split: the newer decision wins",
             &[("/e/1.epub", 1), ("/e/2.epub", 1)],
             &[

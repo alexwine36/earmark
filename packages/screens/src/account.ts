@@ -94,7 +94,7 @@ export const isAdmin = (auth: AuthStatus | undefined) =>
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
  * setup page while the server is in setup, the sign-in page when signed out, on from those
- * pages once signed in, and to Settings from Settings › Server or its Library for anyone
+ * pages once signed in, and to Settings from Settings › Server and its pages for anyone
  * but an admin.
  */
 export function redirect(
@@ -105,7 +105,7 @@ export function redirect(
   const page = auth.user ? undefined : auth.setup ? "/setup" : "/sign-in";
   const onAccountPage = pathname === "/setup" || pathname === "/sign-in";
   if (!page) {
-    if (/^\/settings\/(server|library)\/?$/.test(pathname) && !isAdmin(auth))
+    if (/^\/settings\/server(\/|$)/.test(pathname) && !isAdmin(auth))
       return "/settings";
     return onAccountPage ? "/" : undefined;
   }

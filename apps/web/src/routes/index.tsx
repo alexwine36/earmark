@@ -21,7 +21,7 @@ function Library() {
       onBook={(id) => navigate({ to: "/books/$id", params: { id } })}
       onSettings={() => navigate({ to: "/settings" })}
       onReview={() =>
-        navigate({ to: "/settings/library", search: { review: true } })
+        navigate({ to: "/settings/server/library", search: { review: true } })
       }
     />
   );

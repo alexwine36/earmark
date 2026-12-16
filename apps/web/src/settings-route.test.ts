@@ -16,9 +16,12 @@ async function open(href: string) {
 
 test("each settings page opens directly", async () => {
   expect(await open("/settings")).toBe("/settings/");
-  for (const page of ["appearance", "account", "server", "library"] as const) {
+  for (const page of ["appearance", "account", "server"] as const) {
     expect(await open(`/settings/${page}`)).toBe(`/settings/${page}`);
   }
+  expect(await open("/settings/server/library?review")).toBe(
+    "/settings/server_/library",
+  );
 });
 
 test("the old one-page anchors open their section's page", async () => {

@@ -701,34 +701,56 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         .map(|(_, d)| d)
         .collect();
     let sides: Vec<Side> = items.iter().map(Side::of).collect();
-    // Both ways round, the pairs of keys the user split (`true`) or joined.
-    let linked = |split: bool| -> HashSet<(&str, &str)> {
-        decisions
-            .iter()
-            .filter_map(|d| match d {
-                Decision::Split { a, b } if split => Some([(a.as_str(), b.as_str()), (b, a)]),
-                Decision::Join { a, b } if !split => Some([(a.as_str(), b.as_str()), (b, a)]),
-                _ => None,
-            })
-            .flatten()
-            .collect()
+    // Both ways round, the pairs of keys the user split; and per copy, the first of the
+    // copies it's joined to, through any chain of joins (union-find).
+    let index: HashMap<&str, usize> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (it.key.as_str(), i))
+        .collect();
+    let mut splits: HashSet<(&str, &str)> = HashSet::new();
+    let mut root: Vec<usize> = (0..items.len()).collect();
+    let find = |root: &mut Vec<usize>, mut x: usize| {
+        while root[x] != x {
+            root[x] = root[root[x]];
+            x = root[x];
+        }
+        x
     };
-    let (splits, joins) = (linked(true), linked(false));
+    for d in &decisions {
+        match d {
+            Decision::Split { a, b } => splits.extend([(a.as_str(), b.as_str()), (b, a)]),
+            Decision::Join { a, b } => {
+                if let (Some(&x), Some(&y)) = (index.get(a.as_str()), index.get(b.as_str())) {
+                    let (x, y) = (find(&mut root, x), find(&mut root, y));
+                    root[x.max(y)] = x.min(y);
+                }
+            }
+            _ => {}
+        }
+    }
+    let root: Vec<usize> = (0..items.len()).map(|i| find(&mut root, i)).collect();
+    let mut joined = vec![0usize; items.len()];
+    for &r in &root {
+        joined[r] += 1;
+    }
     let apart = |x: usize, y: usize| splits.contains(&(&*items[x].key, &*items[y].key));
-    let joined = |x: usize, y: usize| joins.contains(&(&*items[x].key, &*items[y].key));
 
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, s) in sides.iter().enumerate() {
-        let fits =
-            |g: &Vec<usize>| items[g[0]].format == s.item.format && g.iter().all(|&j| !apart(i, j));
+        let fits = |g: &Vec<usize>, with: &dyn Fn(usize) -> bool| {
+            items[g[0]].format == s.item.format
+                && g.iter().any(|&j| with(j))
+                && g.iter().all(|&j| !apart(i, j))
+        };
         // The group the user joined it to, else one with a copy of the same book.
-        let group = groups
-            .iter()
-            .position(|g| fits(g) && g.iter().any(|&j| joined(i, j)))
+        let group = (joined[root[i]] > 1)
+            .then(|| groups.iter().position(|g| fits(g, &|j| root[j] == root[i])))
+            .flatten()
             .or_else(|| {
                 groups
                     .iter()
-                    .position(|g| fits(g) && g.iter().any(|&j| sides[j].same_book(s)))
+                    .position(|g| fits(g, &|j| sides[j].same_book(s)))
             });
         match group {
             Some(g) => groups[g].push(i),
