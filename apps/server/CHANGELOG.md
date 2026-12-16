@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## server [0.5.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.5.0) (2026-12-16)
+
+### Features
+
+#### Upgrading behind a reverse proxy?
+
+Set `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)
+
+#### The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek.
+
+After a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #63](https://github.com/alexwine36/earmark/pull/63) · _Closed issues:_ [#53](https://github.com/alexwine36/earmark/issues/53), [#56](https://github.com/alexwine36/earmark/issues/56)
+
+#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.
+
+In the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)
+
 ## server [0.4.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.4.0) (2026-12-15)
 
 ### Breaking changes

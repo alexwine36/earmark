@@ -1,0 +1,1117 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-16T02:49:08Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.4.0",
+    "@repo/screens": "0.4.0",
+    "audio": "0.3.0",
+    "cli": "0.1.5",
+    "earmark": "0.4.0",
+    "index": "0.1.2",
+    "library": "0.2.0",
+    "pipeline": "0.2.0",
+    "resolver": "0.1.5",
+    "server": "0.5.0",
+    "text": "0.2.0",
+    "types": "0.5.0",
+    "web": "0.4.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.4.0",
+      "rendered_title": "@repo/bindings v0.4.0 (2026-12-16)",
+      "rendered_changelog_title": "@repo/bindings [0.4.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.4.0) (2026-12-16)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.4.0",
+      "rendered_title": "@repo/screens v0.4.0 (2026-12-16)",
+      "rendered_changelog_title": "@repo/screens [0.4.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.4.0) (2026-12-16)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "audio",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "audio/v0.3.0",
+      "rendered_title": "audio v0.3.0 (2026-12-16)",
+      "rendered_changelog_title": "audio [0.3.0](https://github.com/alexwine36/earmark/releases/tag/audio/v0.3.0) (2026-12-16)",
+      "members": [
+        "audio"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.5",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.5",
+      "rendered_title": "cli v0.1.5 (2026-12-16)",
+      "rendered_changelog_title": "cli [0.1.5](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.5) (2026-12-16)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.4.0",
+      "rendered_title": "v0.4.0 (2026-12-16)",
+      "rendered_changelog_title": "[0.4.0](https://github.com/alexwine36/earmark/releases/tag/v0.4.0) (2026-12-16)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "index",
+      "kind": "package",
+      "version": "0.1.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "index/v0.1.2",
+      "rendered_title": "index v0.1.2 (2026-12-16)",
+      "rendered_changelog_title": "index [0.1.2](https://github.com/alexwine36/earmark/releases/tag/index/v0.1.2) (2026-12-16)",
+      "members": [
+        "index"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.2.0",
+      "rendered_title": "library v0.2.0 (2026-12-16)",
+      "rendered_changelog_title": "library [0.2.0](https://github.com/alexwine36/earmark/releases/tag/library/v0.2.0) (2026-12-16)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.2.0",
+      "rendered_title": "pipeline v0.2.0 (2026-12-16)",
+      "rendered_changelog_title": "pipeline [0.2.0](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.2.0) (2026-12-16)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.5",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.5",
+      "rendered_title": "resolver v0.1.5 (2026-12-16)",
+      "rendered_changelog_title": "resolver [0.1.5](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.5) (2026-12-16)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.5.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.5.0",
+      "rendered_title": "server v0.5.0 (2026-12-16)",
+      "rendered_changelog_title": "server [0.5.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.5.0) (2026-12-16)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "text",
+      "kind": "package",
+      "version": "0.2.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "text/v0.2.0",
+      "rendered_title": "text v0.2.0 (2026-12-16)",
+      "rendered_changelog_title": "text [0.2.0](https://github.com/alexwine36/earmark/releases/tag/text/v0.2.0) (2026-12-16)",
+      "members": [
+        "text"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.5.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.5.0",
+      "rendered_title": "types v0.5.0 (2026-12-16)",
+      "rendered_changelog_title": "types [0.5.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.5.0) (2026-12-16)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.4.0",
+      "rendered_title": "web v0.4.0 (2026-12-16)",
+      "rendered_changelog_title": "web [0.4.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.4.0) (2026-12-16)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "audio",
+    "cli",
+    "earmark",
+    "index",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "text",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/audio/Cargo.toml",
+    "crates/cli/Cargo.toml",
+    "crates/index/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/text/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "audio",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.5",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "index",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.5",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.5.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "text",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.2.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.5.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797450000-admin-keys-audit-proxies.md",
+    ".changeset/1797450000-lock-screen-rewind-speed.md",
+    ".changeset/1797450000-pair-ebook-audiobook-subtitle.md",
+    ".changeset/1797460000-book-page-synopsis-contents-links.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797450000-admin-keys-audit-proxies.md",
+      "summary": "Upgrading behind a reverse proxy? Set `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6c5ecda8073d25a721beb26b224bbdff9fdf7b11",
+            "short_sha": "6c5ecda",
+            "url": "https://github.com/alexwine36/earmark/commit/6c5ecda8073d25a721beb26b224bbdff9fdf7b11",
+            "authored_at": "2026-12-15T17:44:53-07:00",
+            "committed_at": "2026-12-15T17:44:53-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#43",
+            "title": "feat(server): admin users page, API keys, audit log and trusted proxies, closes #39",
+            "url": "https://github.com/alexwine36/earmark/pull/43",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "da7f6564e728376eb95768f7407bfcef79232607",
+            "short_sha": "da7f656",
+            "url": "https://github.com/alexwine36/earmark/commit/da7f6564e728376eb95768f7407bfcef79232607",
+            "authored_at": "2026-12-15T18:15:12-07:00",
+            "committed_at": "2026-12-15T18:15:12-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#51",
+            "title": "docs(changeset): lead the admin release note with the TRUSTED_PROXIES upgrade step",
+            "url": "https://github.com/alexwine36/earmark/pull/51",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#39",
+            "title": "User management: local accounts, OIDC sign-in, per-user positions",
+            "url": "https://github.com/alexwine36/earmark/issues/39",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797450000-lock-screen-rewind-speed.md",
+      "summary": "The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek. After a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "050eaf7524c91c32be1c5179c8bf7ab5e0b27b60",
+            "short_sha": "050eaf7",
+            "url": "https://github.com/alexwine36/earmark/commit/050eaf7524c91c32be1c5179c8bf7ab5e0b27b60",
+            "authored_at": "2026-12-15T19:48:50-07:00",
+            "committed_at": "2026-12-15T19:48:50-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#63",
+            "title": "feat(screens): lock-screen and headset controls, rewind after a pause, speed per book, closes #53, closes #56",
+            "url": "https://github.com/alexwine36/earmark/pull/63",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "050eaf7524c91c32be1c5179c8bf7ab5e0b27b60",
+            "short_sha": "050eaf7",
+            "url": "https://github.com/alexwine36/earmark/commit/050eaf7524c91c32be1c5179c8bf7ab5e0b27b60",
+            "authored_at": "2026-12-15T19:48:50-07:00",
+            "committed_at": "2026-12-15T19:48:50-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#63",
+            "title": "feat(screens): lock-screen and headset controls, rewind after a pause, speed per book, closes #53, closes #56",
+            "url": "https://github.com/alexwine36/earmark/pull/63",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#53",
+            "title": "Player: lock-screen, headset and media-key controls",
+            "url": "https://github.com/alexwine36/earmark/issues/53",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#56",
+            "title": "Player: rewind a little after a pause, and remember speed per book",
+            "url": "https://github.com/alexwine36/earmark/issues/56",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797450000-pair-ebook-audiobook-subtitle.md",
+      "summary": "An ebook and its audiobook are now paired when the audiobook's author tag lists several authors with commas or \"and\" (Superforecasting: \"Philip E. Tetlock\" and \"Philip Tetlock, Dan Gardner\"), and when the audiobook's ISBN or ASIN tag matches the ebook's ISBN. The book page says why its ebook and audiobook were paired: by ISBN or ASIN, by title and author, or by hand",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "76a42eb614032491ef7579d2bc23ca12c16c3d10",
+            "short_sha": "76a42eb",
+            "url": "https://github.com/alexwine36/earmark/commit/76a42eb614032491ef7579d2bc23ca12c16c3d10",
+            "authored_at": "2026-12-15T18:10:02-07:00",
+            "committed_at": "2026-12-15T18:10:02-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#48",
+            "title": "fix(library): pair an ebook and audiobook when only one has the subtitle, closes #44",
+            "url": "https://github.com/alexwine36/earmark/pull/48",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "76a42eb614032491ef7579d2bc23ca12c16c3d10",
+            "short_sha": "76a42eb",
+            "url": "https://github.com/alexwine36/earmark/commit/76a42eb614032491ef7579d2bc23ca12c16c3d10",
+            "authored_at": "2026-12-15T18:10:02-07:00",
+            "committed_at": "2026-12-15T18:10:02-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#48",
+            "title": "fix(library): pair an ebook and audiobook when only one has the subtitle, closes #44",
+            "url": "https://github.com/alexwine36/earmark/pull/48",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#44",
+            "title": "Library: an ebook and its audiobook aren't paired when only one has the subtitle (Superforecasting)",
+            "url": "https://github.com/alexwine36/earmark/issues/44",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#45",
+            "title": "Book page: show a synopsis from the book's metadata, and make tapping a chapter open it",
+            "url": "https://github.com/alexwine36/earmark/issues/45",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797460000-book-page-synopsis-contents-links.md",
+      "summary": "The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it. In the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "audio",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "text",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "8f7591fdd0ab3fbd340f6a61ea70c98a4b23d221",
+            "short_sha": "8f7591f",
+            "url": "https://github.com/alexwine36/earmark/commit/8f7591fdd0ab3fbd340f6a61ea70c98a4b23d221",
+            "authored_at": "2026-12-15T19:19:53-07:00",
+            "committed_at": "2026-12-15T19:19:53-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#52",
+            "title": "feat(screens): a synopsis on the book page, and tapping a chapter opens it, closes #45",
+            "url": "https://github.com/alexwine36/earmark/pull/52",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "8f7591fdd0ab3fbd340f6a61ea70c98a4b23d221",
+            "short_sha": "8f7591f",
+            "url": "https://github.com/alexwine36/earmark/commit/8f7591fdd0ab3fbd340f6a61ea70c98a4b23d221",
+            "authored_at": "2026-12-15T19:19:53-07:00",
+            "committed_at": "2026-12-15T19:19:53-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#52",
+            "title": "feat(screens): a synopsis on the book page, and tapping a chapter opens it, closes #45",
+            "url": "https://github.com/alexwine36/earmark/pull/52",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#45",
+            "title": "Book page: show a synopsis from the book's metadata, and make tapping a chapter open it",
+            "url": "https://github.com/alexwine36/earmark/issues/45",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.4.0](https://github.com/alexwine36/earmark/releases/tag/v0.4.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Upgrading behind a reverse proxy?\n\nSet `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)",
+              "#### The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek.\n\nAfter a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #63](https://github.com/alexwine36/earmark/pull/63) · _Closed issues:_ [#53](https://github.com/alexwine36/earmark/issues/53), [#56](https://github.com/alexwine36/earmark/issues/56)",
+              "#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.\n\nIn the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **An ebook and its audiobook are now paired when the audiobook's author tag lists several authors with commas or \"and\" (Superforecasting: \"Philip E. Tetlock\" and \"Philip Tetlock, Dan Gardner\"), and when the audiobook's ISBN or ASIN tag matches the ebook's ISBN.** The book page says why its ebook and audiobook were paired: by ISBN or ASIN, by title and author, or by hand\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #48](https://github.com/alexwine36/earmark/pull/48) · _Closed issues:_ [#44](https://github.com/alexwine36/earmark/issues/44) · _Related issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.4.0](https://github.com/alexwine36/earmark/releases/tag/v0.4.0) (2026-12-16)\n\n### Features\n\n#### Upgrading behind a reverse proxy?\n\nSet `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n#### The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek.\n\nAfter a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #63](https://github.com/alexwine36/earmark/pull/63) · _Closed issues:_ [#53](https://github.com/alexwine36/earmark/issues/53), [#56](https://github.com/alexwine36/earmark/issues/56)\n\n#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.\n\nIn the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)\n\n### Fixes\n\n- **An ebook and its audiobook are now paired when the audiobook's author tag lists several authors with commas or \"and\" (Superforecasting: \"Philip E. Tetlock\" and \"Philip Tetlock, Dan Gardner\"), and when the audiobook's ISBN or ASIN tag matches the ebook's ISBN.** The book page says why its ebook and audiobook were paired: by ISBN or ASIN, by title and author, or by hand\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #48](https://github.com/alexwine36/earmark/pull/48) · _Closed issues:_ [#44](https://github.com/alexwine36/earmark/issues/44) · _Related issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.5.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.5.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Upgrading behind a reverse proxy?\n\nSet `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)",
+              "#### The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek.\n\nAfter a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #63](https://github.com/alexwine36/earmark/pull/63) · _Closed issues:_ [#53](https://github.com/alexwine36/earmark/issues/53), [#56](https://github.com/alexwine36/earmark/issues/56)",
+              "#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.\n\nIn the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.5.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.5.0) (2026-12-16)\n\n### Features\n\n#### Upgrading behind a reverse proxy?\n\nSet `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n#### The player now works from the lock screen, a headset and media keys, which show the cover, title, author and chapter: play, pause, skip back and forward, previous and next chapter, and seek.\n\nAfter a pause it resumes a little earlier, more the longer the pause, never before the paragraph's start. Each book opens at the speed you last listened to it at.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #63](https://github.com/alexwine36/earmark/pull/63) · _Closed issues:_ [#53](https://github.com/alexwine36/earmark/issues/53), [#56](https://github.com/alexwine36/earmark/issues/56)\n\n#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.\n\nIn the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.4.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.4.0) (2026-12-16)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Upgrading behind a reverse proxy?\n\nSet `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)",
+              "#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.\n\nIn the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.4.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.4.0) (2026-12-16)\n\n### Features\n\n#### Upgrading behind a reverse proxy?\n\nSet `TRUSTED_PROXIES` to the proxy's network subnet (e.g. Traefik's Docker network), or every client shares the proxy's address and its sign-in limits; the server logs a warning when it's missing. Admins manage users in Settings: add them (with or without a password), make them admins or readers, turn them off, set their passwords, unlink their sign-in provider and delete them; the last admin can't be demoted, turned off or deleted. Settings › Activity shows admins every sign-in (and why one failed), sign-out and admin action, with the client's address, kept 90 days. Every user makes API keys for scripts (`Authorization: Bearer ek_…`), shown once, with an optional expiry, and revokes them there; with a sign-in provider, each user connects it to their account from Settings. Sign-in failures and provider sign-ins are now limited per address. Resetting a password now also revokes that user's API keys. docs/authentik.md sets Earmark up with Authentik and Traefik\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #43](https://github.com/alexwine36/earmark/pull/43) · _Related issues:_ [#39](https://github.com/alexwine36/earmark/issues/39)\n\n#### The book page shows what the book is about, from its own metadata (the EPUB's description, else the audiobook's description or comment tag), with the chapters folded below it.\n\nIn the reader, the book's own contents page works: tapping an entry opens that chapter, even at the entry's left edge, where a tap used to turn back a page\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #52](https://github.com/alexwine36/earmark/pull/52) · _Closed issues:_ [#45](https://github.com/alexwine36/earmark/issues/45)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
