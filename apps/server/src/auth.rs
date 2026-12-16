@@ -1820,13 +1820,7 @@ pub(crate) mod tests {
             (limited.status, limited.code()),
             (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
         );
-        // The window started at the first failure: slow sign-ins (argon2) may eat a second.
-        let after: u64 = limited.headers[header::RETRY_AFTER]
-            .to_str()
-            .unwrap()
-            .parse()
-            .unwrap();
-        assert!((1..=30).contains(&after), "Retry-After {after}");
+        assert_eq!(limited.headers[header::RETRY_AFTER], "30");
     }
 
     #[tokio::test]
