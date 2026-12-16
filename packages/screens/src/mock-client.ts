@@ -26,7 +26,7 @@ export const mockBooks: LibraryBook[] = [
     timesFinished: 0,
     title: "The Wind in the Willows",
     author: "Kenneth Grahame",
-    narrator: "Alan Bennett",
+    narrator: "Mark F. Smith",
     progress: 6,
     status: "ready",
     sync: 98,

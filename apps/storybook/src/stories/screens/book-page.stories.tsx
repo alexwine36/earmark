@@ -59,7 +59,7 @@ export const WithCover: Story = {
       canvas.getByText("Paired by title and author"),
     ).toBeInTheDocument();
     await expect(
-      canvas.getByText("Narrated by Alan Bennett"),
+      canvas.getByText("Narrated by Mark F. Smith"),
     ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("listen");
