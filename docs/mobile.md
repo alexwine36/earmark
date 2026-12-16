@@ -19,7 +19,9 @@ The server has no CORS. A page served from `tauri://localhost` calling `http://s
 - The key never reaches a URL, the page's storage or the server's logs. It sits only in the app's sandbox (`server.json` in the app data dir). **Shortcut:** it moves to the Keychain with real sign-in (below).
 - The server's existing bearer support (`auth.rs`, API keys) needed no change. Its CSRF check already lets a bearer request through.
 
-**Range requests and memory.** Tauri's async protocol answers with a whole body (`Response<Vec<u8>>`), not a stream. So the proxy never asks the server for more than 2 MiB at once (`CHUNK`): an open range (`bytes=0-`) or a longer one is cut to 2 MiB before it's sent on, and the server answers `206` with a `Content-Range` that says so. The media element takes a shorter range than it asked for and asks again. In practice WebKit's loader asks for small ranges itself. The proxy log for the 6.4 MB file showed `bytes=0-1`, `bytes=0-7`, then `0-65535`, a jump to the end (`6420480-6420489`, for the duration), then 64 KiB chunks as it played. A request without `Range` (covers, JSON) passes through whole; those are small. The server answers a bare `bytes=0-` with the whole file (6.4 MB in one 206), so without the cut the first request would buffer an entire audiobook file in memory.
+**Range requests and memory.** Tauri's async protocol answers with a whole body (`Response<Vec<u8>>`), not a stream. So the proxy never asks the server for more than 2 MiB at once (`CHUNK`): an open range (`bytes=0-`) or a longer one is cut to 2 MiB before it's sent on, and the server answers `206` with a `Content-Range` that says so. The media element takes a shorter range than it asked for and asks again. In practice WebKit's loader asks for small ranges itself. The proxy log for the 6.4 MB file showed `bytes=0-1`, `bytes=0-7`, then `0-65535`, a jump to the end (`6420480-6420489`, for the duration), then 64 KiB chunks as it played. A request for a book's audio (`/api/books/{id}/audio/{n}`) always goes with a range: one without `Range` is sent as `bytes=0-` and cut like any other, and a suffix range (`bytes=-N`, the last N bytes) is capped at 2 MiB too. Other requests without `Range` (covers, JSON, EPUB assets) pass through whole; those are small. The server answers a bare `bytes=0-`, or no `Range` at all, with the whole file (6.4 MB in one body), so without the cut one request could hold an entire audiobook file in memory. The proxy's HTTP client gives up after 10 s without a connection, or 30 s without a byte, and answers `502 unreachable`, so a server that stops answering doesn't hang the player.
+
+**Content Security Policy.** The page may load only its own files, and talk only to the IPC channel and `earmark-server:` (both spellings: `earmark-server://localhost` on iOS, `http://earmark-server.localhost` on Android and Windows). Images take `data:` and `blob:` too, and styles may be inline (`'unsafe-inline'` for `style-src` only, which Tauri leaves alone; the UI sets inline styles such as the tint). Checked in the simulator under the policy, with no violation reported: covers, the API, the reader, and audio metadata through the proxy.
 
 ## 1. The shared screens against a real server
 
@@ -78,7 +80,7 @@ The book was "A Christmas Two-Parter" (part 1 = 60 s, part 2 = 12:22).
 | Disconnecting headphones pauses | yes | the user's report |
 | Position saved to the server during and after the locked session | yes | `PUT /position` about every 10 s while playing, locked or not: `ms` 271911 → 281950 → 301767 → 352965 |
 
-**Not shown:** whether the final pause (step 7, just before the app was swiped away) reached the server as `pausedAt`. The log capture had stopped by then, and the last save (`ms: 352965`) has `pausedAt: null`, which a save while playing also has. The resume rewind still works without it: it counts from `updatedAt` when `pausedAt` is missing (`useResumeRewind`). Worth one more look when Downloads and offline saves come.
+**Not shown:** whether the final pause (step 7, just before the app was swiped away) reached the server as `pausedAt`. The log capture had stopped by then, and the last save (`ms: 352965`) has `pausedAt: null`, which a save while playing also has. The resume rewind still works without it: it counts from `updatedAt` when `pausedAt` is missing (`useResumeRewind`). Likely cause: the save on page hide is a `fetch` with `keepalive` to `earmark-server:`, and WebKit probably keeps a keepalive request alive past the page only for HTTP(S): a request to a custom scheme is answered by the app's own process, which iOS suspends or kills with the page. Not tested. A follow-up for the offline and sync work: save the position from Rust (it outlives the page in the background) or queue it and send it on the next start.
 
 **Needed on the phone:** a free personal team is enough to sideload (the app runs for 7 days, then needs a reinstall). The phone needs Developer Mode on and must be unlocked for the install. On first launch iOS may ask to trust the developer profile (Settings › General › VPN & Device Management) and to allow local-network access.
 
@@ -95,6 +97,11 @@ The fix is in the shared layout, so the web app on an iPhone gets it too:
 Every inset is 0 on a computer, so desktop doesn't change.
 
 **Checked:** in the simulator (portrait: library header, player, reader; the headless simulator can't rotate), and by the user on the iPhone, upright and sideways: the library's Settings button, the reader's contents sheet and the player were all clear and tappable.
+
+## Open items
+
+- **Cleartext key on `http://`.** With a server at an `http://` address, the API key crosses the network in cleartext on every request. That's acceptable for the spike, on a home network. A warning, or a refusal for an `http://` address that isn't private, comes with the real sign-in work (#92).
+- **The final pause's `pausedAt`** (above, "On the iPhone"): queue or send it from Rust, with the offline and sync work.
 
 ## Real sign-in (#92) and the seam
 

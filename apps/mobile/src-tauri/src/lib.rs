@@ -4,7 +4,7 @@
 //! the server has no CORS, so every request (API, covers, book images, audio) goes through
 //! here; the key never reaches a URL. docs/mobile.md has the why.
 
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -72,17 +72,23 @@ fn disconnect(c: State<Connection>) -> Result<(), String> {
 /// file is fetched in ranges of this size, never at once.
 const CHUNK: u64 = 2 * 1024 * 1024;
 
-/// `range`, a single `bytes=` range, cut to at most `CHUNK` bytes; an open end (`bytes=0-`)
-/// gets one. Anything else (a suffix range, several ranges) passes as it is.
-fn bounded(range: &str) -> String {
-    let parsed = range.strip_prefix("bytes=").and_then(|r| r.split_once('-'));
-    if let Some((start, end)) = parsed
-        && let Ok(start) = start.parse::<u64>()
-        && (end.is_empty() || end.parse::<u64>().is_ok_and(|end| end >= start + CHUNK))
-    {
-        return format!("bytes={start}-{}", start + CHUNK - 1);
-    }
-    range.to_owned()
+/// The `Range` to send the server for `path` (and the page's `range`): a single `bytes=` range cut
+/// to at most `CHUNK` bytes, and always one for a book's audio files (`/api/books/{id}/audio/{n}`):
+/// without it the server answers with a whole file in one body. Several ranges pass as they are.
+fn range_for(path: &str, range: Option<&str>) -> Option<String> {
+    let audio = path.split('/').nth(4) == Some("audio");
+    let range = range.or(audio.then_some("bytes=0-"))?;
+    let Some((start, end)) = range.strip_prefix("bytes=").and_then(|r| r.split_once('-')) else {
+        return Some(range.to_owned());
+    };
+    let last = |start: u64| start.saturating_add(CHUNK - 1);
+    Some(match (start.parse::<u64>(), end.parse::<u64>()) {
+        // The last `n` bytes: at most a chunk of them.
+        (Err(_), Ok(n)) if start.is_empty() => format!("bytes=-{}", n.min(CHUNK)),
+        (Ok(s), Ok(e)) if e > last(s) => format!("bytes={s}-{}", last(s)),
+        (Ok(s), Err(_)) if end.is_empty() => format!("bytes={s}-{}", last(s)),
+        _ => range.to_owned(),
+    })
 }
 
 /// Lets the page (at `tauri://localhost`) read what this protocol answers.
@@ -127,12 +133,12 @@ async fn forward(c: &Connection, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
             out = out.header(name, v);
         }
     }
-    if let Some(range) = req
+    let range = req
         .headers()
         .get(header::RANGE)
-        .and_then(|r| r.to_str().ok())
-    {
-        out = out.header(header::RANGE, bounded(range));
+        .and_then(|r| r.to_str().ok());
+    if let Some(range) = range_for(req.uri().path(), range) {
+        out = out.header(header::RANGE, range);
     }
     let body = req.into_body();
     if !body.is_empty() {
@@ -176,7 +182,11 @@ pub fn run() {
             app.manage(Connection {
                 file,
                 server: Mutex::new(server),
-                http: reqwest::Client::new(),
+                // A server that stops answering gives `unreachable`, not a request hanging forever.
+                http: reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(10))
+                    .read_timeout(Duration::from_secs(30))
+                    .build()?,
             });
             Ok(())
         })
@@ -196,12 +206,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bounded_cuts_long_and_open_ranges_to_a_chunk() {
+    fn ranges_are_cut_to_a_chunk() {
         let last = CHUNK - 1;
-        assert_eq!(bounded("bytes=0-"), format!("bytes=0-{last}"));
-        assert_eq!(bounded("bytes=0-99999999"), format!("bytes=0-{last}"));
-        assert_eq!(bounded("bytes=10-20"), "bytes=10-20");
-        assert_eq!(bounded("bytes=-500"), "bytes=-500");
-        assert_eq!(bounded("bytes=0-1,5-9"), "bytes=0-1,5-9");
+        let page = |r| range_for("/api/books/1/content", Some(r));
+        assert_eq!(page("bytes=0-").unwrap(), format!("bytes=0-{last}"));
+        assert_eq!(page("bytes=0-99999999").unwrap(), format!("bytes=0-{last}"));
+        assert_eq!(page("bytes=10-20").unwrap(), "bytes=10-20");
+        assert_eq!(page("bytes=-500").unwrap(), "bytes=-500");
+        assert_eq!(page("bytes=-99999999").unwrap(), format!("bytes=-{CHUNK}"));
+        assert_eq!(page("bytes=0-1,5-9").unwrap(), "bytes=0-1,5-9");
+        let near_end = u64::MAX - 1;
+        assert_eq!(
+            page(&format!("bytes={near_end}-")).unwrap(),
+            format!("bytes={near_end}-{}", u64::MAX)
+        );
+    }
+
+    #[test]
+    fn audio_always_goes_in_chunks() {
+        let first = format!("bytes=0-{}", CHUNK - 1);
+        assert_eq!(range_for("/api/books/1/audio/0", None), Some(first));
+        assert_eq!(range_for("/api/books/1/cover/grid", None), None);
+        // An EPUB's own folder named "audio" is a book asset, not the audiobook.
+        assert_eq!(range_for("/api/books/1/assets/audio/a.png", None), None);
     }
 }
