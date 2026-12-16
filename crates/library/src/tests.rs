@@ -792,6 +792,40 @@ fn reads_tags() {
     assert_eq!(m.identifiers, ["B00RKO6MS8"]);
     let m = Meta::from_tags(&tags(&[("artist", "Tetlock, Philip E.")]), false);
     assert_eq!(m.authors, ["Tetlock, Philip E."]);
+    let series = |kv: &[(&str, &str)]| {
+        let m = Meta::from_tags(&tags(kv), false);
+        (m.series, m.series_number, m.narrator)
+    };
+    let s = |x: &str| Some(x.to_string());
+    assert_eq!(
+        series(&[
+            ("show", "Show"),
+            ("series", "Dune"),
+            ("part", "9"),
+            ("series-part", "2"),
+            ("composer", "Scott Brick"),
+        ]),
+        (s("Dune"), s("2"), s("Scott Brick"))
+    );
+    assert_eq!(
+        series(&[
+            ("mvnm", "Dune"),
+            ("mvin", "3"),
+            ("narrator", "Simon Vance"),
+            ("composer", "X")
+        ]),
+        (s("Dune"), s("3"), s("Simon Vance"))
+    );
+    assert_eq!(
+        series(&[("grouping", "Dune Chronicles #4")]),
+        (s("Dune Chronicles"), s("4"), None)
+    );
+    assert_eq!(series(&[("grouping", "Audiobooks")]), (None, None, None));
+    // A rip with the author as composer: no narrator.
+    assert_eq!(
+        series(&[("artist", "Frank Herbert"), ("composer", "Herbert, Frank")]),
+        (None, None, None)
+    );
 }
 
 #[test]
@@ -1278,6 +1312,22 @@ fn titles_differing_by_a_number_are_different_books() {
         ("Dune, Book 1", "Dune, Book 2"),
         ("Rocky", "Rocky II"),
         ("Foundation, Volume I", "Foundation, Volume 2"),
+        // A number before a " - " subtitle, and spelled-out ones.
+        (
+            "What If?",
+            "What If 2 - Additional Serious Scientific Answers",
+        ),
+        ("Shogun, Part One", "Shogun, Part Two"),
+        ("Mistborn: Book One", "Mistborn: Book Two"),
+        // Numbered volumes: a zero-padded number, a track or a year on both sides counts.
+        ("Wheel of Time 01", "Wheel of Time 02"),
+        ("Wheel of Time - 01", "Wheel of Time - 02"),
+        // A series number after a word that isn't one.
+        ("Book of the New Sun Vol 1", "Book of the New Sun Vol 2"),
+        (
+            "Best American Science Writing 2019",
+            "Best American Science Writing 2020",
+        ),
     ] {
         assert_eq!(score(a, b), 0.0, "{a} / {b}");
     }
@@ -1304,4 +1354,373 @@ fn titles_differing_by_a_number_are_different_books() {
     }
     // No numbers: as before.
     assert!(score("Dune", "Dune Messiah") < CANDIDATE);
+    // A year on one side only, or a track after " - ", is no sequel's: the titles are
+    // compared as words.
+    for (a, b) in [
+        ("The Martian", "The Martian 2015"),
+        ("Project Hail Mary", "Project Hail Mary - 01"),
+        ("1984", "1984 - 01"),
+    ] {
+        assert!(score(a, b) >= CONFIDENT, "{a} / {b}");
+    }
+    // Nor is a lone number or an author's numeral before " - ".
+    assert!(score("Dune Messiah", "2 - Dune Messiah") >= CANDIDATE);
+    assert!(
+        score(
+            "The Fellowship of the Ring",
+            "1 - The Fellowship of the Ring"
+        ) >= CANDIDATE
+    );
+    let mueller = [words("Robert S. Mueller III")];
+    assert_eq!(
+        Forms::of("Robert S. Mueller III - The Mueller Report", &mueller).numbers,
+        [] as [u32; 0]
+    );
+    // One number written two ways.
+    assert!(score("Dune, Book 1", "Dune, Book I") >= CONFIDENT);
+}
+
+#[test]
+fn reads_series_from_names() {
+    let s = |x: &str, n: &str| Some((x.to_string(), n.to_string()));
+    for (raw, want) in [
+        (
+            "Don't Panic (Hitchhiker's Guide #3)",
+            s("Hitchhiker's Guide", "3"),
+        ),
+        (
+            "The Way of Kings [Stormlight Archive, Book 1]",
+            s("Stormlight Archive", "1"),
+        ),
+        (
+            "Leviathan Wakes (Unabridged) (The Expanse #1.5)",
+            s("The Expanse", "1.5"),
+        ),
+        ("Dune, Book Two", s("Dune", "2")),
+        ("Shogun Part IV: The Return", s("Shogun", "4")),
+        ("2 - Dune Messiah", None),
+        ("The Martian (2015)", None),
+        ("Book 1", None),
+    ] {
+        assert_eq!(series_in(raw), want, "{raw}");
+    }
+    assert_eq!(index("1.0").as_deref(), Some("1"));
+    assert_eq!(index("2/7").as_deref(), Some("2"));
+    assert_eq!(index("II").as_deref(), Some("2"));
+    assert_eq!(index("n/a"), None);
+}
+
+/// Sets a copy's series, number and narrator.
+fn tag(items: &mut [Item], key: &str, series: Option<(&str, &str)>, narrator: Option<&str>) {
+    let m = &mut items.iter_mut().find(|i| i.key == key).unwrap().meta;
+    m.series = series.map(|s| s.0.into());
+    m.series_number = series.map(|s| s.1.into());
+    m.narrator = narrator.map(Into::into);
+}
+
+/// The books `found` makes, as `summary` shows them, and why each pair is one.
+fn matched(found: &[Item], decisions: &[Decision]) -> Vec<(String, Option<PairedBy>)> {
+    match_books(found, decisions, &HashSet::new())
+        .iter()
+        .map(|b| (summary(b), b.matched.by))
+        .collect()
+}
+
+#[test]
+fn series_numbers_confirm_a_pair_but_never_make_one() {
+    let sanderson = "Brandon Sanderson";
+    // File names that don't match each other, so the tags decide.
+    let (e1, e2, a1, a2) = ("/e/e1.epub", "/e/e2.epub", "/a/a1.m4b", "/a/a2.m4b");
+    let mut found = scan(
+        &[(e1, 1), (e2, 1), (a1, 1), (a2, 1)],
+        &[
+            (e1, "Mistborn: The Final Empire", sanderson),
+            (e2, "Mistborn: The Well of Ascension", sanderson),
+            (a1, "Mistborn: Final Empire", "Sanderson, Brandon"),
+            (a2, "Mistborn: Secret History", sanderson),
+        ],
+    );
+    tag(&mut found, e1, Some(("Mistborn", "1.0")), None);
+    tag(&mut found, e2, Some(("Mistborn", "2")), None);
+    tag(&mut found, a1, Some(("Mistborn", "1")), None);
+    tag(&mut found, a2, Some(("Mistborn", "3.5")), None);
+    // A candidate (equal main titles, different subtitles) made sure by the series; a
+    // candidate whose series numbers differ kept apart.
+    assert_eq!(
+        matched(&found, &[]),
+        [
+            (
+                format!("Mistborn: The Final Empire | {sanderson} | e:{e1} | a:{a1} | "),
+                Some(PairedBy::Series)
+            ),
+            (
+                format!("Mistborn: The Well of Ascension | {sanderson} | e:{e2} | a:- | "),
+                None
+            ),
+            (
+                format!("Mistborn: Secret History | {sanderson} | e:- | a:{a2} | "),
+                None
+            ),
+        ]
+    );
+    let b = &match_books(&found, &[], &HashSet::new())[0];
+    assert_eq!(
+        (b.series.as_deref(), b.series_number.as_deref()),
+        (Some("Mistborn"), Some("1"))
+    );
+    // Both with ISBNs, and different ones: the series doesn't make it sure.
+    for (key, isbn) in [(e1, "9780765311788"), (a1, "9781427205735")] {
+        found
+            .iter_mut()
+            .find(|i| i.key == key)
+            .unwrap()
+            .meta
+            .identifiers = vec![isbn.into()];
+    }
+    assert_eq!(
+        matched(&found, &[])[0].0,
+        format!(
+            "Mistborn: The Final Empire | {sanderson} | e:{e1} | a:{a1} | titles differ: “Mistborn: The Final Empire” and “Mistborn: Final Empire”"
+        )
+    );
+
+    // Different books both numbered 1 (a prequel, or Calibre's 1 for an unnumbered series)
+    // are neither copies nor a pair.
+    let jordan = "Robert Jordan";
+    let (spring, eye, gardens, deadhouse) = (
+        "/e/spring.epub",
+        "/e/eye.epub",
+        "/e/gardens.epub",
+        "/a/deadhouse.m4b",
+    );
+    let mut found = scan(
+        &[(spring, 1), (eye, 1), (gardens, 1), (deadhouse, 1)],
+        &[
+            (spring, "New Spring", jordan),
+            (eye, "The Eye of the World", jordan),
+            (gardens, "Gardens of the Moon", "Steven Erikson"),
+            (deadhouse, "Deadhouse Gates", "Steven Erikson"),
+        ],
+    );
+    for (key, series) in [
+        (spring, "The Wheel of Time"),
+        (eye, "The Wheel of Time"),
+        (gardens, "Malazan Book of the Fallen"),
+        (deadhouse, "Malazan Book of the Fallen"),
+    ] {
+        tag(&mut found, key, Some((series, "1.0")), None);
+    }
+    assert_eq!(match_books(&found, &[], &HashSet::new()).len(), 4);
+
+    // Narnia, numbered by publication in the ebooks and by story in the audiobook: the
+    // titles pair The Magician's Nephew; The Lion… stays apart.
+    let lewis = "C. S. Lewis";
+    let (lion, nephew, nephew_audio) = ("/e/lion.epub", "/e/nephew.epub", "/a/nephew.m4b");
+    let mut found = scan(
+        &[(lion, 1), (nephew, 1), (nephew_audio, 1)],
+        &[
+            (lion, "The Lion, the Witch and the Wardrobe", lewis),
+            (nephew, "The Magician's Nephew", lewis),
+            (nephew_audio, "The Magician's Nephew", lewis),
+        ],
+    );
+    tag(
+        &mut found,
+        lion,
+        Some(("The Chronicles of Narnia", "1")),
+        None,
+    );
+    tag(
+        &mut found,
+        nephew,
+        Some(("The Chronicles of Narnia", "6")),
+        None,
+    );
+    tag(
+        &mut found,
+        nephew_audio,
+        Some(("The Chronicles of Narnia", "1")),
+        None,
+    );
+    assert_eq!(
+        matched(&found, &[]),
+        [
+            (
+                format!("The Lion, the Witch and the Wardrobe | {lewis} | e:{lion} | a:- | "),
+                None
+            ),
+            (
+                format!("The Magician's Nephew | {lewis} | e:{nephew} | a:{nephew_audio} | "),
+                Some(PairedBy::TitleAndAuthor)
+            ),
+        ]
+    );
+
+    // A main title that is the other's main title only: their numbers still keep them
+    // apart, as copies or as a pair.
+    let (one, two, two_audio, gun, tower) = (
+        "/e/x1.epub",
+        "/e/x2.epub",
+        "/a/x2.m4b",
+        "/e/gunslinger.epub",
+        "/a/tower.m4b",
+    );
+    let mut found = scan(
+        &[(one, 1), (two, 1), (two_audio, 1), (gun, 1), (tower, 1)],
+        &[
+            (one, "Mistborn", sanderson),
+            (two, "Mistborn: The Well of Ascension", sanderson),
+            (two_audio, "Mistborn: The Well of Ascension", sanderson),
+            (gun, "The Dark Tower: The Gunslinger", "Stephen King"),
+            (tower, "The Dark Tower", "Stephen King"),
+        ],
+    );
+    for (key, series, n) in [
+        (one, "Mistborn", "1"),
+        (two, "Mistborn", "2"),
+        (two_audio, "Mistborn", "2"),
+        (gun, "The Dark Tower", "1"),
+        (tower, "The Dark Tower", "7"),
+    ] {
+        tag(&mut found, key, Some((series, n)), None);
+    }
+    assert_eq!(
+        matched(&found, &[])
+            .into_iter()
+            .map(|b| b.0)
+            .collect::<Vec<_>>(),
+        [
+            format!("Mistborn | {sanderson} | e:{one} | a:- | "),
+            format!("Mistborn: The Well of Ascension | {sanderson} | e:{two} | a:{two_audio} | "),
+            format!("The Dark Tower: The Gunslinger | Stephen King | e:{gun} | a:- | "),
+            format!("The Dark Tower | Stephen King | e:- | a:{tower} | "),
+        ]
+    );
+
+    // From the name alone.
+    let found = scan(&[("/e/Dune (Dune Chronicles #2).epub", 1)], &[]);
+    let b = &match_books(&found, &[], &HashSet::new())[0];
+    assert_eq!(
+        (b.series.as_deref(), b.series_number.as_deref()),
+        (Some("Dune Chronicles"), Some("2"))
+    );
+}
+
+#[test]
+fn narrators_editions_are_not_copies() {
+    let (e, brick, vance) = ("/e/dune.epub", "/a/brick/Dune.m4b", "/a/vance/Dune.m4b");
+    let editions = |b: &str, v: &str| {
+        let mut found = scan(
+            &[(e, 1), (brick, 2), (vance, 1)],
+            &[
+                (e, "Dune", "Frank Herbert"),
+                (brick, "Dune", "Frank Herbert"),
+                (vance, "Dune", "Frank Herbert"),
+            ],
+        );
+        tag(&mut found, brick, None, Some(b));
+        tag(&mut found, vance, None, Some(v));
+        match_books(&found, &[], &HashSet::new())
+            .iter()
+            .map(summary)
+            .collect::<Vec<_>>()
+    };
+    // Two editions: the ebook goes to review with one, the other stays its own book.
+    assert_eq!(
+        editions("Scott Brick", "Simon Vance"),
+        [
+            format!(
+                "Dune | Frank Herbert | e:{e} | a:{brick} | narrators differ: “Scott Brick” and “Simon Vance”"
+            ),
+            format!("Dune | Frank Herbert | e:- | a:{vance} | "),
+        ]
+    );
+    // Messy tags naming one narrator: copies, as before.
+    for (b, v) in [
+        ("Scott Brick", "Scott Brick, Narrator"),
+        ("Scott Brick & Simon Vance", "Simon Vance"),
+    ] {
+        assert_eq!(
+            editions(b, v),
+            [format!(
+                "Dune | Frank Herbert | e:{e} | a:{brick} | 2 copies of the audiobook | +{vance}"
+            )],
+            "{b} / {v}"
+        );
+    }
+}
+
+#[test]
+fn narrator_editions_and_the_users_choices() {
+    let herbert = "Frank Herbert";
+    let e = "/e/dune.epub";
+    // A copy without a narrator joins Brick's, but that group never takes Vance's, and the
+    // ebook goes to review whichever copy names Brick's group.
+    let mut found = Vec::new();
+    for (brick, plain) in [
+        ("/a/1/Dune.m4b", "/a/2/Dune.m4b"),
+        ("/a/2/Dune.m4b", "/a/1/Dune.m4b"),
+    ] {
+        let vance = "/a/3/Dune.m4b";
+        found = scan(
+            // The untagged copy is the one in use.
+            &[(e, 1), (brick, 2), (plain, 3), (vance, 1)],
+            &[
+                (e, "Dune", herbert),
+                (brick, "Dune", herbert),
+                (plain, "Dune", herbert),
+                (vance, "Dune", herbert),
+            ],
+        );
+        tag(&mut found, brick, None, Some("Read by Scott Brick"));
+        tag(&mut found, vance, None, Some("Simon Vance (Narrator)"));
+        assert_eq!(
+            matched(&found, &[])
+                .into_iter()
+                .map(|b| b.0)
+                .collect::<Vec<_>>(),
+            [
+                format!(
+                    "Dune | {herbert} | e:{e} | a:{plain} | narrators differ: “Scott Brick” and “Simon Vance”; 2 copies of the audiobook | +{brick}"
+                ),
+                format!("Dune | {herbert} | e:- | a:{vance} | "),
+            ],
+            "{brick} {plain}"
+        );
+    }
+    let (brick, plain, vance) = ("/a/2/Dune.m4b", "/a/1/Dune.m4b", "/a/3/Dune.m4b");
+    let b = &match_books(&found, &[], &HashSet::new())[0];
+    assert_eq!(b.narrator.as_deref(), Some("Scott Brick"));
+    // Chosen before narrators were read: Vance's stays the copy in use, paired.
+    let keep = Decision::Keep {
+        keep: vance.into(),
+        over: vec![brick.into(), plain.into()],
+    };
+    assert_eq!(
+        matched(&found, &[keep])
+            .into_iter()
+            .map(|b| b.0)
+            .collect::<Vec<_>>(),
+        [format!(
+            "Dune | {herbert} | e:{e} | a:{vance} |  | +{plain} +{brick}"
+        )]
+    );
+
+    // Another book's edition that's only a candidate for this ebook is no rival.
+    let king = "Stephen King";
+    let (gun, guidall, drawing) = ("/e/gun.epub", "/a/gun.m4b", "/a/drawing.m4b");
+    let mut found = scan(
+        &[(gun, 1), (guidall, 1), (drawing, 1)],
+        &[
+            (gun, "The Dark Tower: The Gunslinger", king),
+            (guidall, "The Dark Tower: The Gunslinger", king),
+            (drawing, "The Dark Tower: The Drawing of the Three", king),
+        ],
+    );
+    tag(&mut found, guidall, None, Some("George Guidall"));
+    tag(&mut found, drawing, None, Some("Frank Muller"));
+    assert_eq!(
+        matched(&found, &[])[0].0,
+        format!("The Dark Tower: The Gunslinger | {king} | e:{gun} | a:{guidall} | ")
+    );
 }

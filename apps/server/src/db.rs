@@ -354,6 +354,11 @@ const MIGRATIONS: &[&str] = &[
      WHERE CASE WHEN (SELECT sum(json_extract(value, '$.ms')) FROM json_each(b.audio)) > 0
        THEN p.ms >= (SELECT sum(json_extract(value, '$.ms')) FROM json_each(b.audio))
        ELSE coalesce(p.text_pct, 0) >= 100 END;",
+    // v22: the series, the book's number in it and the narrator (`library::Book`); NULL
+    // until the next scan reads them.
+    "ALTER TABLE books ADD COLUMN series TEXT;
+     ALTER TABLE books ADD COLUMN series_number TEXT;
+     ALTER TABLE books ADD COLUMN narrator TEXT;",
 ];
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
@@ -525,7 +530,8 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 tx.prepare_cached(
                     "UPDATE books SET title = ?2, author = ?3, files_sig = ?4, matched = ?5,
-                       author_sort = ?6, description = ?7
+                       author_sort = ?6, description = ?7, series = ?8, series_number = ?9,
+                       narrator = ?10
                      WHERE id = ?1",
                 )?
                 .execute(params![
@@ -535,15 +541,19 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     sig,
                     matched,
                     b.author_sort,
-                    b.description
+                    b.description,
+                    b.series,
+                    b.series_number,
+                    b.narrator
                 ])?;
                 (id, process, old_sig != sig)
             }
             None => {
                 tx.prepare_cached(
                     "INSERT INTO books
-                       (title, author, files_sig, matched, author_sort, description, added_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce(
+                       (title, author, files_sig, matched, author_sort, description, series,
+                        series_number, narrator, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8, ?9, ?10, coalesce(
                        (SELECT added_at FROM books WHERE id = ?7),
                        CAST(unixepoch('subsec') * 1000 AS INTEGER)))",
                 )?
@@ -554,7 +564,10 @@ pub fn replace_library(conn: &mut Connection, books: &[Book]) -> rusqlite::Resul
                     matched,
                     b.author_sort,
                     b.description,
-                    was
+                    was,
+                    b.series,
+                    b.series_number,
+                    b.narrator
                 ])?;
                 (BookId(tx.last_insert_rowid()), None, true)
             }
@@ -681,7 +694,8 @@ SELECT id, title, author,
    WHERE e.user_id = ?1 AND e.book_id = books.id AND e.kind = 'finished'
      AND (SELECT kind FROM reading_events n
           WHERE n.user_id = ?1 AND n.book_id = books.id AND n.id > e.id
-          ORDER BY n.id LIMIT 1) IS NOT 'unfinished')
+          ORDER BY n.id LIMIT 1) IS NOT 'unfinished'),
+  series, series_number, narrator
 FROM books LEFT JOIN positions p ON p.book_id = books.id AND p.user_id = ?1"
 );
 
@@ -789,6 +803,9 @@ fn library_book(r: &Row) -> rusqlite::Result<LibraryBook> {
         added_at: r.get(19)?,
         finished_at: r.get(20)?,
         times_finished: r.get(21)?,
+        series: r.get(22)?,
+        series_number: r.get(23)?,
+        narrator: r.get(24)?,
     })
 }
 
@@ -2323,6 +2340,9 @@ pub fn test_book(title: &str, ebook: &[&str], audiobook: &[&str]) -> Book {
         author: "Author".into(),
         author_sort: None,
         description: None,
+        series: None,
+        series_number: None,
+        narrator: None,
         links: Vec::new(),
         ebook: files(ebook),
         audiobook: files(audiobook),
@@ -2418,10 +2438,25 @@ mod tests {
         a.title = "A renamed".into();
         a.author_sort = Some("Le Guin, Ursula K.".into());
         a.description = Some("About A.".into());
+        (a.series, a.series_number) = (Some("Earthsea".into()), Some("1".into()));
         let mut c = test_book("c", &[], &["/c.m4b"]);
         c.author_sort = Some("Folger Shakespeare Library".into());
         c.description = Some("About C.".into());
+        c.narrator = Some("Ray Porter".into());
         replace_library(&mut conn, &[a, c]).unwrap();
+        // Updated (A) and inserted (C) books both keep them.
+        let read: Vec<_> = library(&conn, FIRST_ADMIN)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.series, b.series_number, b.narrator))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some("Earthsea".into()), Some("1".into()), None),
+                (None, None, Some("Ray Porter".into()))
+            ]
+        );
         assert_eq!(
             summary(&conn),
             [

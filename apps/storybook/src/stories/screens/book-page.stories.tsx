@@ -58,6 +58,9 @@ export const WithCover: Story = {
     await expect(
       canvas.getByText("Paired by title and author"),
     ).toBeInTheDocument();
+    await expect(
+      canvas.getByText("Narrated by Alan Bennett"),
+    ).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Listen" }));
     await expect(args.onOpen).toHaveBeenCalledWith("listen");
     // The synopsis, a few lines of it until More.
@@ -221,6 +224,18 @@ export const WithNotes: Story = {
     await expect(section.getBoundingClientRect().left).toBeGreaterThan(
       notes.getBoundingClientRect().left,
     );
+  },
+};
+
+/** An ebook alone whose EPUB names a narrator: no "Narrated by" without audio. */
+export const EbookOnlyWithNarrator: Story = {
+  args: {
+    client: mockClient(undefined, as({ status: "ebookOnly" })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("No audiobook")).toBeInTheDocument();
+    await expect(canvas.queryByText(/^Narrated by/)).toBeNull();
   },
 };
 

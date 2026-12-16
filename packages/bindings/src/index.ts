@@ -216,6 +216,12 @@ export type LibraryBook = {
 	 *  `null` sorts by the surname.
 	 */
 	authorSort?: string | null,
+	/**  The series, from the files' metadata, else their names ("(Dune Chronicles #2)"). */
+	series?: string | null,
+	/**  The book's number in the series ("2", "2.5"), when known. */
+	seriesNumber?: string | null,
+	/**  Who reads the audiobook, from its tags or the EPUB ("Ray Porter"). */
+	narrator?: string | null,
 	/**  Reading position, 0–100. */
 	progress: number,
 	status: LibraryStatus,
@@ -371,7 +377,9 @@ export type OidcSignIn = {
 /**  Why a book's ebook and audiobook were taken for one book. */
 export type PairedBy = 
 /**  They share an ISBN or ASIN. */
-"identifier" | "titleAndAuthor" | 
+"identifier" | 
+/**  Their metadata gives the same series and number, and their authors agree. */
+"series" | "titleAndAuthor" | 
 /**  The user paired them, or confirmed the pairing. */
 "manual";
 
