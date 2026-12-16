@@ -18,7 +18,9 @@ export function httpClient(base: string, onSignedOut: () => void) {
   async function check(res: Response) {
     if (res.ok) return res;
     const failure = await res.json().catch(() => null);
-    if (failure?.code === "signed_out") onSignedOut();
+    // bad_key: an API key (the mobile app's) revoked or expired, its way of being signed out.
+    if (failure?.code === "signed_out" || failure?.code === "bad_key")
+      onSignedOut();
     throw new Error(failure?.message ?? `the server answered ${res.status}`);
   }
 

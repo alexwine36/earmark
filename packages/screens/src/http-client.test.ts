@@ -29,14 +29,17 @@ test("every request and media URL goes to the client's base", async () => {
   );
 });
 
-test("a session that ran out calls onSignedOut, and still rejects", async () => {
-  globalThis.fetch = (async () =>
-    Response.json(
-      { code: "signed_out", message: "Sign in again." },
-      { status: 401 },
-    )) as unknown as typeof fetch;
-  let out = 0;
-  const { client } = httpClient(base, () => out++);
-  await expect(client.listBooks()).rejects.toThrow("Sign in again.");
-  expect(out).toBe(1);
-});
+test.each(["signed_out", "bad_key"])(
+  "a %s answer calls onSignedOut, and still rejects",
+  async (code) => {
+    globalThis.fetch = (async () =>
+      Response.json(
+        { code, message: "Sign in again." },
+        { status: 401 },
+      )) as unknown as typeof fetch;
+    let out = 0;
+    const { client } = httpClient(base, () => out++);
+    await expect(client.listBooks()).rejects.toThrow("Sign in again.");
+    expect(out).toBe(1);
+  },
+);

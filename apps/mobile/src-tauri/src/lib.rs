@@ -153,6 +153,7 @@ async fn forward(c: &Connection, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
         header::CACHE_CONTROL,
         header::ETAG,
         header::LAST_MODIFIED,
+        header::CONTENT_SECURITY_POLICY,
     ] {
         if let Some(v) = res.headers().get(&name) {
             answer = answer.header(name, v.clone());
