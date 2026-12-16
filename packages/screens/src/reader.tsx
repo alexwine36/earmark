@@ -402,9 +402,13 @@ export function Reader(p: ReaderProps) {
   /**
    * A tap in the middle shows the controls (not on a button, a link or a selection). While
    * following along, a tap on a paragraph picks it instead; a second tap on it shows them.
+   * A tap on a contents entry goes where it links.
    */
   const onClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
+    const link = t.closest<HTMLElement>("[data-link]")?.dataset.link;
+    const to = blocks.findIndex((b) => b.id === link);
+    if (link && !endsSwipe() && to >= 0) return go(to);
     if (t.closest("button, a")) return;
     if (endsSwipe() || getSelection()?.isCollapsed === false) return;
     const hit = t.closest<HTMLElement>("[data-i]");
@@ -805,13 +809,25 @@ const Block = memo(function Block({
     "data-narrator": narrator ? "" : undefined,
     "data-picked": picked ? "" : undefined,
   };
+  // A contents entry: raised over the page-turn zones, so a tap on it is never a turn.
+  const text = b.link ? (
+    <button
+      type="button"
+      data-link={b.link}
+      className="relative z-10 cursor-pointer text-start underline decoration-current/30 underline-offset-[0.2em] hover:decoration-current"
+    >
+      {b.text}
+    </button>
+  ) : (
+    b.text
+  );
   if (b.kind === "heading")
     return (
       <h2
         {...attrs}
         className="mt-[1.5em] mb-[1em] text-center text-[1.3em] leading-tight font-medium text-balance break-after-avoid"
       >
-        {b.text}
+        {text}
       </h2>
     );
   if (b.kind === "image")
@@ -828,7 +844,7 @@ const Block = memo(function Block({
     ) : null;
   return (
     <p {...attrs} className="indent-[1.4em]">
-      {b.text}
+      {text}
     </p>
   );
 });

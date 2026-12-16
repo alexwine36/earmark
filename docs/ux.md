@@ -296,6 +296,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 - **Aa** holds the page colour (Day · Sepia · Dusk · Night), text size, layout (Pages · Scrolling) and **Keep playing while I read**. The page colour follows the app theme until the reader picks one.
 - A disabled **Listen from here** explains itself in one line when tapped (see "The switch moment").
 - The landing highlight after a switch is unchanged.
+- **The book's own contents page** works: an entry that is one link into the book opens there (a chapter's start, or the paragraph its `#id` names), from anywhere on the entry, edge-zone taps included. Links out of the book, and links inside prose, stay plain text.
 
 **Follow-along mini player** ("Keep playing while I read")
 - **The bar:** a floating bar at the bottom of the page, in the cover tint. Left to right: a small cover with its progress bar, the chapter, time left and speed, then ‹¶, play/pause and ¶›. Tapping the cover or the text opens the full player. The page number is hidden while the bar is up.

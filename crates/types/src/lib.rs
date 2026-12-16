@@ -258,6 +258,9 @@ pub struct ContentBlock {
     pub kind: BlockKind,
     /// Display text; alt text for images.
     pub text: String,
+    /// A contents entry's target: the id of the block a tap opens at. `null` for a block
+    /// that isn't one link into the book.
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -53,16 +53,19 @@ impl Content {
                 _ => None,
             })
             .collect();
+        let json: Bytes = serde_json::to_vec(&blocks)?.into();
         Ok(Self {
             archive: Mutex::new(text::Archive::open(path)?),
-            etag: etag_of((&epub, modified)),
+            // Of what is sent, not the file: a server that reads the EPUB differently (a
+            // new field) mustn't answer 304 with what the browser kept from the last one.
+            etag: etag_of(&json),
             ids: ids_hash(blocks.iter().map(|b| b.id.as_str())),
             order: blocks
                 .iter()
                 .enumerate()
                 .map(|(i, b)| (b.id.clone(), i))
                 .collect(),
-            json: serde_json::to_vec(&blocks)?.into(),
+            json,
             images,
             epub,
             modified,

@@ -52,6 +52,12 @@ pub struct Block {
     pub norm: String,
     #[serde(skip)]
     pub norm_map: Vec<u32>,
+    /// A link that is the whole block (a contents entry): from `blocks_from_xhtml`, its
+    /// href; from `read_epub`, the id of the block it goes to, or `None` outside the book.
+    pub link: Option<String>,
+    /// The ids of the block's elements, for links to a `#fragment`.
+    #[serde(skip)]
+    pub ids: Vec<String>,
 }
 
 pub struct Book {
@@ -178,7 +184,7 @@ pub fn plain_text(s: &str) -> Option<String> {
         text.lines()
             .collect::<Vec<_>>()
             .split(|l| l.trim().is_empty())
-            .map(|p| p.join(" ").split_whitespace().collect::<Vec<_>>().join(" "))
+            .map(|p| collapse(&p.join(" ")))
             .filter(|p| !p.is_empty())
             .collect()
     } else {
@@ -249,11 +255,36 @@ pub fn read_epub(path: &Path) -> Result<Book> {
             b
         }));
     }
+    let links: Vec<Option<String>> = blocks
+        .iter()
+        .map(|b| link_target(&spine, &blocks, b))
+        .collect();
+    for (b, link) in blocks.iter_mut().zip(links) {
+        b.link = link;
+    }
     Ok(Book {
         spine,
         blocks,
         language,
     })
+}
+
+/// The id of the block `b`'s link goes to: the one holding its `#fragment`, else its file's
+/// first. `None` for a link out of the book (`http:`, `mailto:`) or to a file not in the spine.
+fn link_target(spine: &[String], blocks: &[Block], b: &Block) -> Option<String> {
+    let href = b.link.as_deref().filter(|h| !h.contains(':'))?;
+    let (file, fragment) = href.split_once('#').unwrap_or((href, ""));
+    let here = spine.get(b.id.spine as usize)?;
+    let file = if file.is_empty() {
+        here.clone()
+    } else {
+        resolve_href(dir_of(here), file)
+    };
+    let to = u32::try_from(spine.iter().position(|p| *p == file)?).ok()?;
+    let mut there = blocks.iter().filter(|t| t.id.spine == to);
+    let first = there.clone().next()?;
+    let held = there.find(|t| !fragment.is_empty() && t.ids.iter().any(|i| i == fragment));
+    Some(held.unwrap_or(first).id.to_string())
 }
 
 /// An open EPUB, kept to read files from it (images) without reopening it each time.
@@ -427,8 +458,31 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                         .sum::<u32>();
                     let mut raw = String::new();
                     spoken_text(child, &mut raw);
-                    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let text = collapse(&raw);
                     let (norm, norm_map) = normalize(&text);
+                    // shortcut: only a link that is the whole block (contents pages); links
+                    // inside prose stay text until a book needs them.
+                    let mut links = child.descendants().filter(|d| {
+                        d.value()
+                            .as_element()
+                            .is_some_and(|e| e.name() == "a" && e.attr("href").is_some())
+                    });
+                    let link = match (links.next(), links.next()) {
+                        (Some(a), None) => {
+                            let mut said = String::new();
+                            spoken_text(a, &mut said);
+                            (collapse(&said) == text).then(|| {
+                                let e = a.value().as_element().expect("filtered to elements");
+                                e.attr("href").unwrap_or_default().to_string()
+                            })
+                        }
+                        _ => None,
+                    };
+                    let ids = child
+                        .descendants()
+                        .filter_map(|d| d.value().as_element()?.id())
+                        .map(String::from)
+                        .collect();
                     if !norm.trim().is_empty() {
                         out.push(Block {
                             id: BlockId {
@@ -445,6 +499,8 @@ fn walk(node: NodeRef, path: &str, spine: u32, pos: &mut u32, out: &mut Vec<Bloc
                             text,
                             norm,
                             norm_map,
+                            link,
+                            ids,
                         });
                     }
                     // Images inside a text block (often the only content of a <p>).
@@ -492,7 +548,14 @@ fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
         text: e.attr("alt").unwrap_or_default().to_string(),
         norm: String::new(),
         norm_map: Vec::new(),
+        link: None,
+        ids: Vec::new(),
     }
+}
+
+/// Whitespace collapsed to single spaces, trimmed.
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn is_img(name: &str) -> bool {
@@ -749,6 +812,60 @@ mod tests {
             Some("First line goes on.\n\nSecond & last.")
         );
         assert_eq!(plain_text(" <p> </p> "), None);
+    }
+
+    #[test]
+    fn contents_entries_link_to_their_chapters() {
+        let dir = std::env::temp_dir().join(format!("earmark-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("links.epub");
+        // Shaped like a real contents page: each entry a paragraph that is one link, a
+        // chapter number and title split by a <br/>.
+        let contents = r#"<html><body><h1 id="t">CONTENTS</h1><p class="ct"><a href="ch%201.xhtml"><span class="CN">CHAPTER ONE</span><br/>Openings</a></p><p><a href="ch%201.xhtml#s2">A Second Part</a></p><p><a href="ch%201.xhtml#nowhere">Lost</a></p><p><a href="https://example.com/">Elsewhere</a></p><p>Read <a href="ch%201.xhtml">this</a> first.</p></body></html>"#;
+        let files = [
+            ("mimetype", "application/epub+zip"),
+            (
+                "META-INF/container.xml",
+                r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/content.opf",
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="t" href="xhtml/toc.xhtml" media-type="application/xhtml+xml"/><item id="c" href="xhtml/ch%201.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="t"/><itemref idref="c"/></spine></package>"#,
+            ),
+            ("OEBPS/xhtml/toc.xhtml", contents),
+            (
+                "OEBPS/xhtml/ch 1.xhtml",
+                r#"<html><body><h2>Openings</h2><p>One.</p><div><p id="s2">Two.</p></div></body></html>"#,
+            ),
+        ];
+        write_zip(&path, files.map(|(n, b)| (n, b.as_bytes())));
+        let book = read_epub(&path).unwrap();
+        let id = |text: &str| {
+            book.blocks
+                .iter()
+                .find(|b| b.text == text)
+                .map(|b| b.id.to_string())
+        };
+        let link = |text: &str| {
+            book.blocks
+                .iter()
+                .find(|b| b.text == text)
+                .and_then(|b| b.link.clone())
+        };
+        assert_eq!(link("CHAPTER ONE Openings"), id("Openings"));
+        assert_eq!(
+            link("A Second Part"),
+            id("Two."),
+            "the block holding the fragment"
+        );
+        assert_eq!(
+            link("Lost"),
+            id("Openings"),
+            "an unknown fragment: the file's start"
+        );
+        assert_eq!(link("Elsewhere"), None, "out of the book");
+        assert_eq!(link("Read this first."), None, "a link inside prose");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

@@ -112,6 +112,11 @@ export type ContentBlock = {
 	spine: number,
 	/**  Display text; alt text for images. */
 	text: string,
+	/**
+	 *  A contents entry's target: the id of the block a tap opens at. `null` for a block
+	 *  that isn't one link into the book.
+	 */
+	link?: string | null,
 } & BlockKind;
 
 /**  The sizes a cover is served in. */
