@@ -1411,8 +1411,9 @@ export const ResumeAfterAPauseHere: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "Pause" }));
-    await expect(playhead()).toBeGreaterThan(start(3) + 7000);
+    // Playing from where it was left, before the pause.
+    await expectPlayhead(start(3) + 8000);
+    await userEvent.click(canvas.getByRole("button", { name: "Pause" }));
     const now = Date.now;
     Date.now = () => now() + 2 * 3_600_000;
     try {
