@@ -606,6 +606,123 @@ export const ScrollingNextChapter: Story = {
   },
 };
 
+const id = (i: number) => mockBook.content[i]?.id ?? "";
+const bookmarked = (b: MockBook, i: number, ms: number | null): MockBook => ({
+  ...b,
+  bookmarks: [{ id: "1", blockId: id(i), ms, note: null, createdAt: 0 }],
+});
+
+/** The bookmark control in the top bar: filled on a marked place; a tap unmarks it, another marks it again. */
+export const BookmarkedPlace: Story = {
+  args: { client: client(bookmarked(book({ index: 2 }), 2, null)) },
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    const mark = canvas.getByRole("button", { name: "Bookmark" });
+    await expect(mark).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(mark);
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "false"));
+    await userEvent.click(mark);
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "true"));
+  },
+};
+
+// Answers after 100 ms, as over the network.
+const added = fn(async (_: string, b: object) => {
+  await new Promise((r) => setTimeout(r, 100));
+  return {
+    id: "9",
+    blockId: "",
+    ms: null,
+    note: null,
+    createdAt: 0,
+    ...b,
+  };
+});
+const removed = fn(async () => {
+  await new Promise((r) => setTimeout(r, 100));
+});
+/**
+ * In the player, the bookmark keeps the playhead with its block. A double tap is two taps,
+ * each on what the one before left: marked once, then unmarked.
+ */
+export const BookmarkWhileListening: Story = {
+  args: {
+    mode: "listen",
+    client: {
+      ...client(book({ index: 2, ms: start(2) + 500, mode: "listen" })),
+      addBookmark: added,
+      removeBookmark: removed,
+    },
+  },
+  beforeEach: () => {
+    added.mockClear();
+    removed.mockClear();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mark = await canvas.findByRole("button", { name: "Bookmark" });
+    await expect(mark).toHaveAttribute("aria-pressed", "false");
+    await expectPlayhead(start(2) + 500);
+    await userEvent.dblClick(mark);
+    await waitFor(() => expect(removed).toHaveBeenCalledOnce());
+    await expect(added).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "false"));
+    const [, sent] = added.mock.calls[0] ?? [];
+    await expect(sent).toEqual({
+      blockId: id(2),
+      ms: expect.closeTo(start(2) + 500, -3),
+    });
+  },
+};
+
+/**
+ * Listening before there's a map: the place is the playhead, not the block the reader was
+ * at. A bookmark at 1:00 isn't here at 6:40, and a tap marks 6:40 without a block.
+ */
+export const BookmarkListeningWithoutMap: Story = {
+  args: {
+    mode: "listen",
+    client: {
+      ...client({
+        ...bookmarked(
+          book({ index: 2, ms: 400_000, mode: "listen" }),
+          2,
+          60_000,
+        ),
+        map: null,
+      }),
+      addBookmark: added,
+    },
+  },
+  beforeEach: () => {
+    added.mockClear();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mark = await canvas.findByRole("button", { name: "Bookmark" });
+    await expectPlayhead(400_000);
+    await expect(mark).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(mark);
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "true"));
+    await expect(added.mock.calls[0]?.[1]).toEqual({
+      blockId: "",
+      ms: expect.closeTo(400_000, -3),
+    });
+  },
+};
+
+/** A bookmark set while listening, opened in Listen: at the time it was set. */
+export const OpensAtBookmarkListening: Story = {
+  args: { mode: "listen", block: id(13), ms: start(13) + 2000 },
+  play: async () => expectPlayhead(start(13) + 2000),
+};
+
+/** A bookmark set while reading, opened in Listen: from its paragraph, with the lead-in. */
+export const OpensAtBookmarkReadInListen: Story = {
+  args: { mode: "listen", block: id(17) },
+  play: async () => expectPlayhead(start(17) - 1500),
+};
+
 /** The player, tinted from the cover (light; the toolbar switches theme). */
 export const Listen: Story = { args: { mode: "listen" } };
 

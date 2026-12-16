@@ -5,6 +5,7 @@ import type {
   AuthStatus,
   BlockMap,
   BookDetail,
+  Bookmark,
   ContentBlock,
   CoverSize,
   Health,
@@ -12,6 +13,7 @@ import type {
   LibraryStatus,
   Me,
   Mode,
+  NewBookmark,
   NewUser,
   OidcSignIn,
   Position,
@@ -29,6 +31,7 @@ export type {
   AuthStatus,
   BlockMap,
   BookDetail,
+  Bookmark,
   ContentBlock,
   Health,
   LibraryBook,
@@ -84,6 +87,16 @@ export interface DataClient {
   /** `null` before the book is first opened. */
   getPosition(id: string): Promise<Position | null>;
   savePosition(id: string, position: Position): Promise<void>;
+  /** The caller's bookmarks in the book, oldest first. */
+  bookmarks(id: string): Promise<Bookmark[]>;
+  addBookmark(id: string, bookmark: NewBookmark): Promise<Bookmark>;
+  /** Rejects with the server's message when the note is too long; `null` clears it. */
+  setBookmarkNote(
+    id: string,
+    bookmark: string,
+    note: string | null,
+  ): Promise<Bookmark>;
+  removeBookmark(id: string, bookmark: string): Promise<void>;
   /**
    * Settles a book's match (`review.seen`: the keys of `match.sources` as shown), and gives
    * the id of the book that holds its files now: a pairing keeps the lower id, so it may
@@ -101,12 +114,13 @@ export interface DataClient {
   coverUrl(id: string, cover: string, size: CoverSize): string;
 }
 
-/** A book with what its screens show: its text, map and position. */
+/** A book with what its screens show: its text, map, position and bookmarks. */
 export type LoadedBook = {
   book: BookDetail;
   blocks: ContentBlock[];
   map: BlockMap | null;
   position: Position | null;
+  bookmarks: Bookmark[];
 };
 
 /**
@@ -118,16 +132,18 @@ export async function loadBook(
   client: DataClient,
   id: string,
 ): Promise<LoadedBook> {
-  const [book, position] = await Promise.all([
+  const [book, position, bookmarks] = await Promise.all([
     client.getBook(id),
     client.getPosition(id),
+    // Bookmarks are extra: without them the book still opens.
+    client.bookmarks(id).catch(() => []),
   ]);
   const text = formats(book).ebook;
   const [blocks, map] = await Promise.all([
     text ? client.getContent(id).catch(() => []) : [],
     text ? client.getMap(id).catch(() => null) : null,
   ]);
-  return { book, blocks, map, position };
+  return { book, blocks, map, position, bookmarks };
 }
 
 /** The one-line status shown on a library row (ux.md), with its dot color. */

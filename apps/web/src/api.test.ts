@@ -94,3 +94,12 @@ test("a refused sign-in rejects with the server's message, without leaving", asy
   );
   expect(went).toBeUndefined();
 });
+
+test("removing a bookmark already removed elsewhere counts as removed", async () => {
+  serve(Response.json({ message: "no such bookmark" }, { status: 404 }));
+  await httpClient.removeBookmark("7", "1");
+  serve(new Response("boom", { status: 500 }));
+  await expect(httpClient.removeBookmark("7", "1")).rejects.toThrow(
+    "the server answered 500",
+  );
+});

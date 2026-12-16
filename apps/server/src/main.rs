@@ -194,6 +194,14 @@ fn router(state: Shared) -> Router {
             "/api/books/{id}/position",
             get(reader::position).put(reader::save_position),
         )
+        .route(
+            "/api/books/{id}/bookmarks",
+            get(reader::bookmarks).post(reader::create_bookmark),
+        )
+        .route(
+            "/api/books/{id}/bookmarks/{bookmark}",
+            put(reader::set_bookmark_note).delete(reader::delete_bookmark),
+        )
         .route("/api/me/preferences/{key}", put(auth::save_preference))
         .route(
             "/api/me/keys",

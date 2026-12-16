@@ -55,6 +55,8 @@ type ReaderProps = {
   title: string;
   onBack: () => void;
   onSettings: () => void;
+  /** The bookmark control, in the top bar. */
+  bookmark: ReactNode;
   /** The Listen switch, at the end of the controls. */
   listen: ReactNode;
   /** After the page count in the controls, e.g. "9 min left in chapter". */
@@ -646,6 +648,7 @@ export function Reader(p: ReaderProps) {
               >
                 <List className="size-5" />
               </Button>
+              {p.bookmark}
             </TopBar>
             <div className="absolute inset-x-3 bottom-3 z-10 mx-auto flex max-w-xl flex-col gap-3 rounded-2xl bg-page p-4 shadow-pill">
               {/* The notice row moves above the panel while it's open, so a tap on a

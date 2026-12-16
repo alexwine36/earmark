@@ -1212,6 +1212,22 @@ pub(crate) mod tests {
             ),
             ("GET", "/api/books/{id}/position", "/api/books/1/position"),
             ("PUT", "/api/books/{id}/position", "/api/books/1/position"),
+            ("GET", "/api/books/{id}/bookmarks", "/api/books/1/bookmarks"),
+            (
+                "POST",
+                "/api/books/{id}/bookmarks",
+                "/api/books/1/bookmarks",
+            ),
+            (
+                "PUT",
+                "/api/books/{id}/bookmarks/{bookmark}",
+                "/api/books/1/bookmarks/1",
+            ),
+            (
+                "DELETE",
+                "/api/books/{id}/bookmarks/{bookmark}",
+                "/api/books/1/bookmarks/1",
+            ),
             (
                 "PUT",
                 "/api/me/preferences/{key}",
@@ -1916,6 +1932,76 @@ pub(crate) mod tests {
             status(&app, "POST", "/api/library/scan", &ada).await,
             StatusCode::ACCEPTED
         );
+    }
+
+    /// Each reader sees and changes only their own bookmarks: another's is no such bookmark.
+    #[tokio::test]
+    async fn each_reader_has_their_own_bookmarks() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        db::test_user(&s.db(), "bob");
+        db::reset_password(&mut s.db(), "bob", &hash("bobs password"), false).unwrap();
+        let bob = sign_in(&app, "bob", "bobs password").await.cookie();
+        let list = "/api/books/1/bookmarks";
+
+        let new = json!({ "blockId": "b1", "ms": 5000, "note": "  the boat  " });
+        let made = call(&app, "POST", list, Some(&ada), Some(new)).await;
+        assert_eq!(made.status, StatusCode::CREATED);
+        assert_eq!(
+            (&made.body["blockId"], &made.body["ms"], &made.body["note"]),
+            (&json!("b1"), &json!(5000), &json!("the boat"))
+        );
+        let one = format!("{list}/{}", made.body["id"].as_str().unwrap());
+        // Set while reading: no time.
+        let read = json!({ "blockId": "b2" });
+        let read = call(&app, "POST", list, Some(&ada), Some(read)).await;
+        assert_eq!(read.body["ms"], Value::Null);
+        let none = json!({ "blockId": "b1" });
+        let missing = call(
+            &app,
+            "POST",
+            "/api/books/9/bookmarks",
+            Some(&ada),
+            Some(none),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+
+        let mine = call(&app, "GET", list, Some(&ada), None).await.body;
+        assert_eq!(mine.as_array().unwrap().len(), 2);
+        assert_eq!(
+            call(&app, "GET", list, Some(&bob), None).await.body,
+            json!([])
+        );
+        let note = |n: &str| Some(json!({ "note": n }));
+        for method in ["PUT", "DELETE"] {
+            let a = call(&app, method, &one, Some(&bob), note("mine now")).await;
+            assert_eq!(a.status, StatusCode::NOT_FOUND, "{method}");
+        }
+
+        // A blank note clears it; a long one is refused with a message.
+        let cleared = call(&app, "PUT", &one, Some(&ada), note(" ")).await;
+        assert_eq!(
+            (cleared.status, &cleared.body["note"]),
+            (StatusCode::OK, &Value::Null)
+        );
+        let long = "a".repeat(501);
+        let refused = call(&app, "PUT", &one, Some(&ada), note(&long)).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+        let long = json!({ "blockId": "b1", "note": long });
+        let refused = call(&app, "POST", list, Some(&ada), Some(long)).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+
+        assert_eq!(
+            status(&app, "DELETE", &one, &ada).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            status(&app, "DELETE", &one, &ada).await,
+            StatusCode::NOT_FOUND
+        );
+        let mine = call(&app, "GET", list, Some(&ada), None).await.body;
+        assert_eq!(mine.as_array().unwrap().len(), 1);
     }
 
     /// A request from a script with `key` as `Authorization: Bearer`, and no `Origin`.

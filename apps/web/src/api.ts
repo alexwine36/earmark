@@ -38,6 +38,8 @@ async function send(
 }
 
 const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
+const bookmarkUrl = (id: string, bookmark: string) =>
+  `${book(id)}/bookmarks/${encodeURIComponent(bookmark)}`;
 const user = (id: string) => `/api/admin/users/${encodeURIComponent(id)}`;
 
 /** The server's API, same origin (in dev, vite proxies `/api` to the server). */
@@ -82,6 +84,16 @@ export const httpClient: DataClient = {
   // keepalive: the save on page hide must outlive the page.
   savePosition: async (id, position) => {
     await send("PUT", `${book(id)}/position`, position, { keepalive: true });
+  },
+  bookmarks: (id) => get(`${book(id)}/bookmarks`),
+  addBookmark: async (id, b) =>
+    (await send("POST", `${book(id)}/bookmarks`, b)).json(),
+  setBookmarkNote: async (id, bookmark, note) =>
+    (await send("PUT", bookmarkUrl(id, bookmark), { note })).json(),
+  removeBookmark: async (id, bookmark) => {
+    const res = await fetch(bookmarkUrl(id, bookmark), { method: "DELETE" });
+    // Already removed (on another device) is removed.
+    if (res.status !== 404) await check(res);
   },
   review: async (id, action, review) =>
     (await send("POST", `${book(id)}/${action}`, review)).json(),

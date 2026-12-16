@@ -28,3 +28,13 @@ test("an audiobook alone loads without text, and an unreadable EPUB with none", 
   const both = { ...client, getBook: async () => mockBook.detail };
   expect(await loadBook(both, "a")).toMatchObject({ blocks: [], map: null });
 });
+
+test("a book opens without its bookmarks when they fail to load", async () => {
+  const client = {
+    ...mockClient(),
+    bookmarks: async () => {
+      throw new Error("the server answered 500");
+    },
+  };
+  expect(await loadBook(client, "a")).toMatchObject({ bookmarks: [] });
+});

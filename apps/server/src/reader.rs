@@ -1,5 +1,5 @@
 //! What the reader and player need: the book's text, its images, its audio, its map and
-//! the reading position.
+//! the reading position and bookmarks.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -20,9 +20,9 @@ use axum::{
 use pipeline::AudioFile;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
-use types::{AudioChapter, BlockKind, BlockMap, Position};
+use types::{AudioChapter, BlockKind, BlockMap, Bookmark, BookmarkNote, NewBookmark, Position};
 
-use crate::{ApiError, Shared, db, hash_hex, internal, not_found, tagged};
+use crate::{ApiError, Shared, db, hash_hex, internal, not_found, now, tagged};
 
 /// A book's text as the reader gets it, parsed once.
 pub struct Content {
@@ -336,6 +336,76 @@ pub async fn save_position(
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(not_found())
+    }
+}
+
+/// A bookmark's note is short: a few words to find it by.
+const MAX_NOTE: usize = 500;
+
+/// The note to store: trimmed, `None` when blank; refused when too long.
+fn note(n: Option<String>) -> Result<Option<String>, ApiError> {
+    let n = n.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+    if n.as_ref().is_some_and(|n| n.chars().count() > MAX_NOTE) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("Keep the note under {MAX_NOTE} characters."),
+        ));
+    }
+    Ok(n)
+}
+
+fn no_bookmark() -> ApiError {
+    (StatusCode::NOT_FOUND, "no such bookmark".into())
+}
+
+/// The caller's bookmarks in the book, oldest first.
+pub async fn bookmarks(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath(id): UrlPath<db::BookId>,
+) -> Result<Json<Vec<Bookmark>>, ApiError> {
+    db::bookmarks(&s.db(), user.id, id)
+        .map_err(internal)?
+        .map(Json)
+        .ok_or_else(not_found)
+}
+
+pub async fn create_bookmark(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath(id): UrlPath<db::BookId>,
+    Json(mut b): Json<NewBookmark>,
+) -> Result<(StatusCode, Json<Bookmark>), ApiError> {
+    b.note = note(b.note)?;
+    db::create_bookmark(&s.db(), user.id, id, &b, now())
+        .map_err(internal)?
+        .map(|b| (StatusCode::CREATED, Json(b)))
+        .ok_or_else(not_found)
+}
+
+/// Another reader's bookmark is no such bookmark.
+pub async fn set_bookmark_note(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath((id, bookmark)): UrlPath<(db::BookId, i64)>,
+    Json(b): Json<BookmarkNote>,
+) -> Result<Json<Bookmark>, ApiError> {
+    let n = note(b.note)?;
+    db::set_bookmark_note(&s.db(), user.id, id, bookmark, n.as_deref())
+        .map_err(internal)?
+        .map(Json)
+        .ok_or_else(no_bookmark)
+}
+
+pub async fn delete_bookmark(
+    State(s): State<Shared>,
+    Extension(user): Extension<db::User>,
+    UrlPath((id, bookmark)): UrlPath<(db::BookId, i64)>,
+) -> Result<StatusCode, ApiError> {
+    if db::delete_bookmark(&s.db(), user.id, id, bookmark).map_err(internal)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(no_bookmark())
     }
 }
 

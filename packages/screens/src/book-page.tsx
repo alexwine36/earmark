@@ -13,6 +13,7 @@ import {
 import { useAuth } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
+import { BookmarkList, bookmarkOpen, useBookmarks } from "./bookmarks";
 import {
   audioChapterAt,
   chapters,
@@ -25,7 +26,7 @@ import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
 import { coverProgress, formats, shortPaths } from "./library-state";
 
-/** Where to open the book instead of the saved position: a chapter's start. */
+/** Where to open the book instead of the saved position: a chapter's start, a bookmark. */
 export type OpenAt = { block?: string; ms?: number };
 
 /**
@@ -268,6 +269,19 @@ export function BookPage({
           </section>
         )}
 
+        <Bookmarks
+          data={data}
+          client={client}
+          // The mode the book was last in, where it has that format.
+          mode={
+            !f.ebook || (f.audiobook && position?.mode === "listen")
+              ? "listen"
+              : "read"
+          }
+          totalMs={totalMs}
+          onOpen={onOpen}
+        />
+
         {rows.length > 0 && (
           // Folded under the synopsis; open once started, to show where the book is up to.
           // The heading sits outside the toggle, whose contents a screen reader flattens.
@@ -318,6 +332,33 @@ export function BookPage({
         )}
       </div>
     </main>
+  );
+}
+
+/** The book's bookmarks; a tap opens the book there in `mode`. */
+function Bookmarks({
+  data: { book, blocks, map, bookmarks },
+  client,
+  mode,
+  totalMs,
+  onOpen,
+}: {
+  data: LoadedBook;
+  client: DataClient;
+  mode: Mode;
+  totalMs: number;
+  onOpen: (mode: Mode, at?: OpenAt) => void;
+}) {
+  const marks = useBookmarks(client, book.id, bookmarks);
+  return (
+    <BookmarkList
+      bookmarks={marks}
+      blocks={blocks}
+      map={map}
+      audioChapters={book.audioChapters}
+      totalMs={totalMs}
+      onOpen={(b) => onOpen(...bookmarkOpen(b, mode, blocks, map))}
+    />
   );
 }
 

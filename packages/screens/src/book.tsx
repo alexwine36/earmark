@@ -1,4 +1,4 @@
-import type { Mode, State } from "@repo/bindings";
+import type { Bookmark, Mode, State } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
 import { LandingBar } from "@repo/ui/components/landing-bar";
 import { ModeSwitch } from "@repo/ui/components/mode-switch";
@@ -30,6 +30,12 @@ import {
   tocAt,
   unavailable,
 } from "./book-state";
+import {
+  BookmarkButton,
+  bookmarkAt,
+  bookmarkNear,
+  useBookmarks,
+} from "./bookmarks";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import {
   cover,
@@ -181,6 +187,7 @@ function Book({
   onBack: () => void;
 }) {
   const { book, blocks, map, position } = data;
+  const bookmarks = useBookmarks(client, bookId, data.bookmarks);
   const [settings, setSettings] = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -285,6 +292,29 @@ function Book({
   );
 
   const start = map ? listenStart(map, index) : null;
+
+  // The place to bookmark: the block, with the playhead while listening. Listening without a
+  // map (or without text), the block isn't where the audio is: the playhead alone decides.
+  const byTime = mode === "listen" && !map;
+  const find = (l: Bookmark[], ms: number) =>
+    byTime ? bookmarkNear(l, ms) : bookmarkAt(l, blocks, map, at);
+  const here = () => ({
+    blockId: byTime ? "" : (blocks[at]?.id ?? ""),
+    ms: mode === "listen" ? Math.round(player.ms) : null,
+  });
+  // By time, re-renders when the bookmark here changes, not on every playback tick.
+  const near = usePlayerState(player, (p) =>
+    byTime ? (bookmarkNear(bookmarks.list, p.ms)?.id ?? null) : null,
+  );
+  const bookmark = (
+    <BookmarkButton
+      on={byTime ? near != null : !!bookmarkAt(bookmarks.list, blocks, map, at)}
+      onToggle={() => {
+        const ms = player.ms;
+        bookmarks.toggle(here(), (l) => find(l, ms));
+      }}
+    />
+  );
 
   const toListen = () => {
     if (!start) return;
@@ -428,6 +458,7 @@ function Book({
           onBack={onBack}
           onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
+          bookmark={bookmark}
           notice={
             barEl ??
             (formats(book).ebook && !hasText && (
@@ -472,6 +503,7 @@ function Book({
         title={book.title}
         onBack={onBack}
         onSettings={() => setSettingsOpen(true)}
+        bookmark={bookmark}
         left={
           map
             ? `${minutes(leftMs(spanOf(index)[1], timeOf(map, index), rate))} left in chapter`

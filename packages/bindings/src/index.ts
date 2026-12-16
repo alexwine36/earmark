@@ -104,6 +104,23 @@ export type BookDetail = {
 	description?: string | null,
 } & LibraryBook;
 
+/**  A marked place in a book, one reader's own: `GET /api/books/:id/bookmarks`. */
+export type Bookmark = {
+	id: string,
+	/**  The block it's at; `""` for a book without text (an audiobook alone). */
+	blockId: string,
+	/**  The playhead in ms when it was set while listening; `None` when set while reading. */
+	ms?: number | null,
+	note?: string | null,
+	/**  Unix seconds. */
+	createdAt: number | null,
+};
+
+/**  `PUT /api/books/:id/bookmarks/:bookmark`: the note, or `None` to clear it. */
+export type BookmarkNote = {
+	note?: string | null,
+};
+
 /**  One block of the book's text, in reading order, as the reader renders it. */
 export type ContentBlock = {
 	/**  Same id as in the `BlockMap`. */
@@ -268,6 +285,13 @@ export type NewApiKey = {
 	name: string,
 	/**  Unix seconds; `None`: never expires. */
 	expiresAt?: number | null,
+};
+
+/**  `POST /api/books/:id/bookmarks`. */
+export type NewBookmark = {
+	blockId: string,
+	ms?: number | null,
+	note?: string | null,
 };
 
 /**  `PUT /api/admin/users/{id}/password`. */
