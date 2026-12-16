@@ -2869,6 +2869,25 @@ mod tests {
         assert!(c.id != a && matches!(c.work, Work::Plan { .. }));
     }
 
+    /// Sync again runs on any synced book, not only one whose processing failed: it starts
+    /// over, and the book shows as not synced until the run finishes.
+    #[test]
+    fn a_ready_book_syncs_again() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(&mut conn, &[test_book("u", &["/u.epub"], &["/u.mp3"])]).unwrap();
+        let id = plan(&mut conn, 0);
+        conn.execute(
+            "UPDATE books SET process = 'ready', map = '{}', sync = 90",
+            [],
+        )
+        .unwrap();
+        let b = book(&conn, FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!((b.book.status, b.jobs.failed), (LibraryStatus::Ready, 0));
+        assert!(matches!(requeue(&mut conn, id).unwrap(), Requeue::Queued));
+        let b = library(&conn, FIRST_ADMIN).unwrap().remove(0);
+        assert_eq!((b.status, b.sync), (LibraryStatus::Queued, 0));
+    }
+
     #[test]
     fn a_requeued_book_waits_for_the_book_in_progress() {
         let mut conn = open(Path::new(":memory:")).unwrap();

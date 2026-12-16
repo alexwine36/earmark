@@ -1,4 +1,8 @@
-import { mockClient } from "@repo/screens/mock-client";
+import {
+  mockClient,
+  mockReader,
+  mockSignedIn,
+} from "@repo/screens/mock-client";
 import { ServerSettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
@@ -52,6 +56,24 @@ export const Library: Story = {
       await within(canvasElement).findByRole("button", { name: "Library" }),
     );
     await expect(args.onLibrary).toHaveBeenCalled();
+  },
+};
+
+/** With AUTH_DISABLED there are no users or sign-ins: only Library. */
+export const SignInOff: Story = {
+  args: {
+    client: mockSignedIn({
+      user: { ...mockReader, username: null, role: "admin" },
+      disabled: true,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Library" });
+    await expect(canvas.queryByRole("heading", { name: "Users" })).toBeNull();
+    await expect(
+      canvas.queryByRole("heading", { name: "Activity" }),
+    ).toBeNull();
   },
 };
 

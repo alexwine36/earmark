@@ -11,6 +11,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 const client = () => ({
   ...mockClient(),
   review: fn(async (id: string) => id),
+  process: fn(async () => {}),
 });
 
 const meta = {
@@ -44,6 +45,7 @@ export const Admin: Story = {
     await expect(args.client.review).toHaveBeenCalledWith("willows", "join", {
       seen: [],
       with: "middlemarch",
+      withSeen: [],
     });
 
     // Your decisions, newest first, each with Undo.
@@ -55,12 +57,43 @@ export const Admin: Story = {
       decisions.getByText("over ebooks/Jane Austen/Emma (1).epub"),
     ).toBeInTheDocument();
     await userEvent.click(
-      decisions.getAllByRole("button", { name: "Undo" })[0] as HTMLElement,
+      decisions.getByRole("button", { name: /^Undo: Kept apart/ }),
     );
     await expect(decisions.queryByText("Kept apart")).toBeNull();
     await expect(
-      decisions.getAllByRole("button", { name: "Undo" }),
+      decisions.getAllByRole("button", { name: /^Undo/ }),
     ).toHaveLength(mockDecisions.length - 1);
+  },
+};
+
+/** Any synced book syncs again, once the user confirms it starts over. */
+export const SyncAgain: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /The Wind in the Willows/ }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Sync again" }));
+    await expect(
+      canvas.getByText(/keeps its current sync until the new run finishes/),
+    ).toBeInTheDocument();
+    await expect(args.client.process).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Start over" }));
+    await expect(args.client.process).toHaveBeenCalledWith("willows");
+  },
+};
+
+/** A search that finds nothing says so, with no empty list. */
+export const NoMatch: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      await canvas.findByRole("searchbox", { name: "Search the library" }),
+      "zzz",
+    );
+    await expect(
+      await canvas.findByText("No books match."),
+    ).toBeInTheDocument();
   },
 };
 

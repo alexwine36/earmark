@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "./account";
 import type { DataClient, LibraryBook, ReviewAction } from "./client";
 import { ReviewDot } from "./library";
-import { shelf, shortPaths } from "./library-state";
+import { formats, shelf, shortPaths } from "./library-state";
 import { Section } from "./section";
 
 /** Why the ebook and audiobook are one book, after "Paired by". */
@@ -19,7 +19,10 @@ export const PAIRED_BY: Record<PairedBy, string> = {
   manual: "hand",
 };
 
-export type ReviewExtra = { key?: string; with?: string };
+export type ReviewExtra = { key?: string; with?: string; withSeen?: string[] };
+
+/** The keys of the book's copies as shown: a review's `seen`, or `withSeen`. */
+export const seenOf = (b: LibraryBook) => b.match.sources.map((s) => s.key);
 
 /**
  * A book's copies, each with its path from the folder they share, and what can be done
@@ -87,7 +90,7 @@ export function Copies({
   );
 }
 
-/** Picks another book from `books` and does `button` with it. */
+/** Picks another book from `books` and does `button` with it, as shown. */
 export function PickBook({
   books,
   label,
@@ -101,9 +104,10 @@ export function PickBook({
   placeholder: string;
   button: string;
   busy: boolean;
-  onPick: (id: string) => void;
+  onPick: (other: ReviewExtra) => void;
 }) {
   const [pick, setPick] = useState("");
+  const other = books.find((b) => b.id === pick);
   if (!books.length) return null;
   return (
     <div className="mt-3 flex items-center gap-2 text-sm">
@@ -125,8 +129,10 @@ export function PickBook({
       <Button
         variant="outline"
         size="sm"
-        disabled={busy || !pick}
-        onClick={() => onPick(pick)}
+        disabled={busy || !other}
+        onClick={() =>
+          other && onPick({ with: other.id, withSeen: seenOf(other) })
+        }
       >
         {button}
       </Button>
@@ -150,7 +156,7 @@ const keysOf = (d: Decision) =>
 
 /**
  * Settings › Server › Library: every book with how it was put together, to split, join,
- * confirm or choose a copy of, and the user's decisions, each with Undo.
+ * confirm, choose a copy of or sync again, and the user's decisions, each with Undo.
  */
 export function LibraryMatches({
   client,
@@ -165,6 +171,8 @@ export function LibraryMatches({
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string>();
+  // The book whose Sync again is waiting to be confirmed.
+  const [resync, setResync] = useState<string>();
   const [search, setSearch] = useState("");
   const [onlyReview, setOnlyReview] = useState(review);
 
@@ -199,12 +207,7 @@ export function LibraryMatches({
     setBusy(false);
   };
   const act = (b: LibraryBook, action: ReviewAction, extra = {}) =>
-    run(() =>
-      client.review(b.id, action, {
-        seen: b.match.sources.map((s) => s.key),
-        ...extra,
-      }),
-    );
+    run(() => client.review(b.id, action, { seen: seenOf(b), ...extra }));
 
   // Every keystroke shows a new search: the shelf is worked out only when it changes.
   const shown = useMemo(
@@ -252,14 +255,19 @@ export function LibraryMatches({
           </ToggleGroupItem>
         </ToggleGroup>
         <p aria-live="polite" className="text-sm text-muted-foreground">
-          {shown.length} {shown.length === 1 ? "book" : "books"}
+          {shown.length > 0
+            ? `${shown.length} ${shown.length === 1 ? "book" : "books"}`
+            : books.length > 0
+              ? "No books match."
+              : "No books yet. They show here once the server finds them in the library folders."}
         </p>
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border empty:hidden">
           {shown.map((b) => (
             <li key={b.id}>
               <button
                 type="button"
                 aria-expanded={open === b.id}
+                aria-controls={`book-${b.id}`}
                 onClick={() => setOpen(open === b.id ? undefined : b.id)}
                 className="flex w-full items-start gap-2 px-4 py-3 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
               >
@@ -278,7 +286,7 @@ export function LibraryMatches({
                 )}
               </button>
               {open === b.id && (
-                <div className="space-y-3 px-4 pb-4">
+                <div id={`book-${b.id}`} className="space-y-3 px-4 pb-4">
                   {b.match.reasons.length > 0 && (
                     <ul className="list-disc pl-5 text-sm">
                       {b.match.reasons.map((r) => (
@@ -297,13 +305,54 @@ export function LibraryMatches({
                     placeholder="another book…"
                     button="Join"
                     busy={busy}
-                    onPick={(id) => act(b, "join", { with: id })}
+                    onPick={(other) => act(b, "join", other)}
                   />
                   {b.match.state === "needsReview" && (
                     <Button disabled={busy} onClick={() => act(b, "confirm")}>
                       Looks right
                     </Button>
                   )}
+                  {/* Any synced book, not only a failed one (the book page's rule): one
+                      synced before processing improved can be run again. */}
+                  {formats(b).ebook &&
+                    formats(b).audiobook &&
+                    b.match.state !== "needsReview" &&
+                    (resync === b.id ? (
+                      <div className="text-sm">
+                        <p>
+                          This starts the sync over. The book keeps its current
+                          sync until the new run finishes.
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setResync(undefined);
+                              run(() => client.process(b.id));
+                            }}
+                          >
+                            Start over
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setResync(undefined)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setResync(b.id)}
+                      >
+                        Sync again
+                      </Button>
+                    ))}
                 </div>
               )}
             </li>
@@ -341,6 +390,7 @@ export function LibraryMatches({
                     variant="outline"
                     size="sm"
                     disabled={busy}
+                    aria-label={`Undo: ${DECIDED[d.kind]} ${paths.join(", ")}`}
                     onClick={() => run(() => client.undo(d))}
                   >
                     Undo

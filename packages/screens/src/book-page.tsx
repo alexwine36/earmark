@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useAuth } from "./account";
+import { isAdmin, useAuth } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
 import { BookmarkList, bookmarkOpen, useBookmarks } from "./bookmarks";
@@ -30,7 +30,13 @@ import type {
 import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
 import { coverProgress, formats } from "./library-state";
-import { Copies, PAIRED_BY, PickBook, type ReviewExtra } from "./matches";
+import {
+  Copies,
+  PAIRED_BY,
+  PickBook,
+  type ReviewExtra,
+  seenOf,
+} from "./matches";
 
 /** Where to open the book instead of the saved position: a chapter's start, a bookmark. */
 export type OpenAt = { block?: string; ms?: number };
@@ -55,7 +61,7 @@ export function BookPage({
   onBack: () => void;
 }) {
   // Changing the library (review, Sync again) is an admin's: shown once the server says.
-  const admin = useAuth(client)?.user?.role === "admin";
+  const admin = isAdmin(useAuth(client));
   const [data, setData] = useState<LoadedBook>();
   const [error, setError] = useState<string>();
   // The book on show, none once unmounted: a load lands only on the book it's for.
@@ -90,10 +96,12 @@ export function BookPage({
   /** Takes a review action; done once the page shows the outcome. */
   const review = async (action: ReviewAction, extra: ReviewExtra = {}) => {
     if (!data) return;
-    const { match, id } = data.book;
-    const seen = match.sources.map((s) => s.key);
+    const { id } = data.book;
     try {
-      const now = await client.review(id, action, { seen, ...extra });
+      const now = await client.review(id, action, {
+        seen: seenOf(data.book),
+        ...extra,
+      });
       if (now !== id) {
         // The files moved to another book: show Loading, not this book's panel, until it's up.
         setData(undefined);
@@ -490,7 +498,7 @@ function ReviewPanel({
           book={book}
           client={client}
           busy={busy}
-          onPair={(id) => act("pair", { with: id })}
+          onPair={(other) => act("pair", other)}
         />
       )}
       <Button className="mt-4" disabled={busy} onClick={() => act("confirm")}>
@@ -510,7 +518,7 @@ function PairWith({
   book: LibraryBook;
   client: DataClient;
   busy: boolean;
-  onPair: (id: string) => void;
+  onPair: (other: ReviewExtra) => void;
 }) {
   // The format this book lacks: pair it with a book that has only that one.
   const audiobook = !formats(book).audiobook;

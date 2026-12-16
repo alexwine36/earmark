@@ -196,8 +196,8 @@ export function AccountSettings({
 }
 
 /**
- * Settings › Server, for admins: Library, Users and Activity. The app sends anyone else to
- * the list (`redirect`), and the server refuses them anyway.
+ * Settings › Server, for admins: Library, and with sign-in on, Users and Activity. The app
+ * sends anyone else to the list (`redirect`), and the server refuses them anyway.
  */
 export function ServerSettings({
   client,
@@ -221,12 +221,16 @@ export function ServerSettings({
               </li>
             </ul>
           </nav>
-          <Section id="users" title="Users">
-            <Users client={client} />
-          </Section>
-          <Section id="activity" title="Activity">
-            <Activity client={client} />
-          </Section>
+          {!auth?.disabled && (
+            <>
+              <Section id="users" title="Users">
+                <Users client={client} />
+              </Section>
+              <Section id="activity" title="Activity">
+                <Activity client={client} />
+              </Section>
+            </>
+          )}
         </>
       )}
     </Page>

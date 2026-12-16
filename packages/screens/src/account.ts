@@ -87,9 +87,12 @@ export function useAct(reload: () => void) {
 export const dateTime = (s: number | null | undefined) =>
   s ? new Date(s * 1000).toLocaleString() : "—";
 
-/** Whether Settings › Server (Library, Users, Activity) is shown: admins, with sign-in on. */
+/**
+ * Whether the user may change the library and see Settings › Server: an admin, which with
+ * sign-in off (AUTH_DISABLED) everyone is.
+ */
 export const isAdmin = (auth: AuthStatus | undefined) =>
-  auth?.user?.role === "admin" && !auth.disabled;
+  auth?.user?.role === "admin";
 
 /**
  * Where the app goes instead of `pathname` (`href`: it with its search), if anywhere: the
