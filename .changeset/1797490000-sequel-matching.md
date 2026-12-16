@@ -3,7 +3,7 @@ earmark:
   type: fix
 library:
   type: fix
-server:
+text:
   type: fix
 "@repo/screens":
   type: fix
