@@ -16,12 +16,13 @@
 //!    that audiobook, both thresholds drop by [`SAME_FOLDER`]. Best pairs are taken first.
 //!    Titles whose numbers differ ("What If?" and "What If? 2") never match, as copies or
 //!    as a pair.
-//!    The user's splits keep two copies apart forever.
+//!    The user's splits keep two copies apart forever, and their joins keep two copies of
+//!    one format together.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+pub use types::Decision;
 use types::{Format, Match, MatchState, PairedBy, Source};
 
 /// Title similarity (0–1) at which an ebook and an audiobook by the same author are paired,
@@ -265,133 +266,6 @@ fn is_disc(name: &str) -> bool {
             !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
         })
     })
-}
-
-/// Something the user decided about the library; the matcher never overrides it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Decision {
-    /// This ebook and this audiobook are one book.
-    Pair { ebook: String, audiobook: String },
-    /// These two copies are different books.
-    Split { a: String, b: String },
-    /// Of its copies, use `keep`; `over` are the others the user saw.
-    Keep { keep: String, over: Vec<String> },
-}
-
-impl Decision {
-    fn keys(&self) -> Vec<&str> {
-        match self {
-            Self::Pair { ebook, audiobook } => vec![ebook, audiobook],
-            Self::Split { a, b } => vec![a, b],
-            Self::Keep { keep, over } => std::iter::once(keep)
-                .chain(over)
-                .map(String::as_str)
-                .collect(),
-        }
-    }
-
-    /// Whether this decision, newer, makes `older` moot: a pairing or split of the same two
-    /// copies, or a choice among some of the same copies.
-    #[must_use]
-    pub fn replaces(&self, older: &Self) -> bool {
-        let (new, old) = (self.keys(), older.keys());
-        match (self, older) {
-            (Self::Keep { .. }, Self::Keep { .. }) => new.iter().any(|k| old.contains(k)),
-            (Self::Keep { .. }, _) | (_, Self::Keep { .. }) => false,
-            _ => new.iter().all(|k| old.contains(k)),
-        }
-    }
-
-    /// Accepts the book as `m` shows it: its pairing and the copies it uses.
-    #[must_use]
-    pub fn confirm(m: &Match) -> Vec<Self> {
-        let mut out = Vec::new();
-        if let (Some(e), Some(a)) = (in_use(m, Format::Ebook), in_use(m, Format::Audiobook)) {
-            out.push(Self::Pair {
-                ebook: e.key.clone(),
-                audiobook: a.key.clone(),
-            });
-        }
-        for f in [Format::Ebook, Format::Audiobook] {
-            if let Some(keep) = in_use(m, f) {
-                let over = others(m, f, &keep.key);
-                if !over.is_empty() {
-                    out.push(Self::Keep {
-                        keep: keep.key.clone(),
-                        over,
-                    });
-                }
-            }
-        }
-        out
-    }
-
-    /// Takes copy `key` out of the book: its other format if it's in use, else (an unused
-    /// copy) the copy in use of its format. `None` if there's nothing to split it from.
-    #[must_use]
-    pub fn split(m: &Match, key: &str) -> Option<Self> {
-        let s = m.sources.iter().find(|s| s.key == key)?;
-        let format = if s.in_use { other(s.format) } else { s.format };
-        Some(Self::Split {
-            a: in_use(m, format)?.key.clone(),
-            b: key.into(),
-        })
-    }
-
-    /// Uses copy `key` over the book's other copies of its format.
-    #[must_use]
-    pub fn choose(m: &Match, key: &str) -> Option<Self> {
-        let s = m.sources.iter().find(|s| s.key == key)?;
-        let over = others(m, s.format, key);
-        (!over.is_empty()).then(|| Self::Keep {
-            keep: key.into(),
-            over,
-        })
-    }
-
-    /// Pairs two single-format books of different formats.
-    #[must_use]
-    pub fn pair(a: &Match, b: &Match) -> Option<Self> {
-        let (a, b) = (only_source(a)?, only_source(b)?);
-        let (e, a) = match (a.format, b.format) {
-            (Format::Ebook, Format::Audiobook) => (a, b),
-            (Format::Audiobook, Format::Ebook) => (b, a),
-            _ => return None,
-        };
-        Some(Self::Pair {
-            ebook: e.key.clone(),
-            audiobook: a.key.clone(),
-        })
-    }
-}
-
-/// The source in use of a single-format book.
-fn only_source(m: &Match) -> Option<&Source> {
-    let mut used = m.sources.iter().filter(|s| s.in_use);
-    match (used.next(), used.next()) {
-        (Some(s), None) => Some(s),
-        _ => None,
-    }
-}
-
-fn in_use(m: &Match, format: Format) -> Option<&Source> {
-    m.sources.iter().find(|s| s.in_use && s.format == format)
-}
-
-fn others(m: &Match, format: Format, key: &str) -> Vec<String> {
-    m.sources
-        .iter()
-        .filter(|s| s.format == format && s.key != key)
-        .map(|s| s.key.clone())
-        .collect()
-}
-
-const fn other(f: Format) -> Format {
-    match f {
-        Format::Ebook => Format::Audiobook,
-        Format::Audiobook => Format::Ebook,
-    }
 }
 
 /// A book as the library stores it.
@@ -793,7 +667,7 @@ pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
     for d in decisions.iter_mut() {
         let keys: Vec<&mut String> = match d {
             Decision::Pair { ebook, audiobook } => vec![ebook, audiobook],
-            Decision::Split { a, b } => vec![a, b],
+            Decision::Split { a, b } | Decision::Join { a, b } => vec![a, b],
             Decision::Keep { keep, over } => std::iter::once(keep).chain(over).collect(),
         };
         for k in keys {
@@ -807,7 +681,7 @@ pub fn fold_decisions(decisions: &mut Vec<Decision>, items: &[Item]) -> bool {
         }
     }
     decisions.retain(|d| match d {
-        Decision::Split { a, b } => a != b,
+        Decision::Split { a, b } | Decision::Join { a, b } => a != b,
         Decision::Keep { over, .. } => !over.is_empty(),
         Decision::Pair { .. } => true,
     });
@@ -827,25 +701,38 @@ pub fn match_books(items: &[Item], decisions: &[Decision], in_use: &HashSet<Stri
         .map(|(_, d)| d)
         .collect();
     let sides: Vec<Side> = items.iter().map(Side::of).collect();
-    let splits: HashSet<(&str, &str)> = decisions
-        .iter()
-        .filter_map(|d| match d {
-            Decision::Split { a, b } => Some([(a.as_str(), b.as_str()), (b, a)]),
-            _ => None,
-        })
-        .flatten()
-        .collect();
+    // Both ways round, the pairs of keys the user split (`true`) or joined.
+    let linked = |split: bool| -> HashSet<(&str, &str)> {
+        decisions
+            .iter()
+            .filter_map(|d| match d {
+                Decision::Split { a, b } if split => Some([(a.as_str(), b.as_str()), (b, a)]),
+                Decision::Join { a, b } if !split => Some([(a.as_str(), b.as_str()), (b, a)]),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let (splits, joins) = (linked(true), linked(false));
     let apart = |x: usize, y: usize| splits.contains(&(&*items[x].key, &*items[y].key));
+    let joined = |x: usize, y: usize| joins.contains(&(&*items[x].key, &*items[y].key));
 
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, s) in sides.iter().enumerate() {
-        let group = groups.iter_mut().find(|g| {
-            items[g[0]].format == s.item.format
-                && g.iter().any(|&j| sides[j].same_book(s))
-                && g.iter().all(|&j| !apart(i, j))
-        });
+        let fits = |g: &Vec<usize>| {
+            items[g[0]].format == s.item.format && g.iter().all(|&j| !apart(i, j))
+        };
+        // The group the user joined it to, else one with a copy of the same book.
+        let group = groups
+            .iter()
+            .position(|g| fits(g) && g.iter().any(|&j| joined(i, j)))
+            .or_else(|| {
+                groups
+                    .iter()
+                    .position(|g| fits(g) && g.iter().any(|&j| sides[j].same_book(s)))
+            });
         match group {
-            Some(g) => g.push(i),
+            Some(g) => groups[g].push(i),
             None => groups.push(vec![i]),
         }
     }

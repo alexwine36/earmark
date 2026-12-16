@@ -143,6 +143,13 @@ fn pair(e: &str, a: &str) -> Decision {
     }
 }
 
+fn join(a: &str, b: &str) -> Decision {
+    Decision::Join {
+        a: a.into(),
+        b: b.into(),
+    }
+}
+
 fn keep(k: &str, over: &[&str]) -> Decision {
     Decision::Keep {
         keep: k.into(),
@@ -428,6 +435,39 @@ fn matches_every_case() {
             vec![
                 "Wonder | R. J. Palacio | e:/e/1.epub | a:- | ".into(),
                 "Wonderland | Jane Doe | e:- | a:/a/2.m4b | ".into(),
+            ],
+        ),
+        (
+            "joined: two ebooks the matcher keeps apart are one book, until a copy is chosen",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+            ],
+            vec![join("/e/2.epub", "/e/1.epub")],
+            vec!["Wonder | R. J. Palacio | e:/e/1.epub | a:- | 2 copies of the ebook | +/e/2.epub".into()],
+        ),
+        (
+            "joined, with a copy chosen",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+            ],
+            vec![join("/e/1.epub", "/e/2.epub"), keep("/e/2.epub", &["/e/1.epub"])],
+            vec!["Wonderland | Jane Doe | e:/e/2.epub | a:- |  | +/e/1.epub".into()],
+        ),
+        (
+            "joined, then split: the newer decision wins",
+            &[("/e/1.epub", 1), ("/e/2.epub", 1)],
+            &[
+                ("/e/1.epub", "Wonder", "R. J. Palacio"),
+                ("/e/2.epub", "Wonderland", "Jane Doe"),
+            ],
+            vec![join("/e/1.epub", "/e/2.epub"), split("/e/2.epub", "/e/1.epub")],
+            vec![
+                "Wonder | R. J. Palacio | e:/e/1.epub | a:- | ".into(),
+                "Wonderland | Jane Doe | e:/e/2.epub | a:- | ".into(),
             ],
         ),
         (
@@ -882,6 +922,22 @@ fn review_actions_become_decisions() {
     assert_eq!(Decision::pair(&eb, &eb), None);
     assert_eq!(Decision::pair(&m, &eb), None, "already has both formats");
     assert_eq!(Decision::split(&eb, e), None);
+
+    // Joining: a format both have is joined, else the two are paired.
+    let e2 = single(source("/e2.epub", Format::Ebook, true));
+    assert_eq!(Decision::join(&eb, &au), Some(vec![pair(e, a)]));
+    assert_eq!(Decision::join(&m, &e2), Some(vec![join(e, "/e2.epub")]));
+    let both = Match {
+        sources: vec![
+            source("/e2.epub", Format::Ebook, true),
+            source("/a2.m4b", Format::Audiobook, true),
+        ],
+        ..Match::default()
+    };
+    assert_eq!(
+        Decision::join(&m, &both),
+        Some(vec![join(e, "/e2.epub"), join(a, "/a2.m4b")])
+    );
 }
 
 #[test]
@@ -890,6 +946,9 @@ fn decisions_replace_older_ones_about_the_same_copies() {
     assert!(!split("/a", "/x").replaces(&pair("/e", "/a")));
     assert!(keep("/a", &["/b"]).replaces(&keep("/b", &["/a"])));
     assert!(!keep("/a", &["/b"]).replaces(&pair("/e", "/a")));
+    assert!(split("/a", "/b").replaces(&join("/b", "/a")));
+    assert!(join("/a", "/b").replaces(&split("/a", "/b")));
+    assert!(!keep("/a", &["/b"]).replaces(&join("/a", "/b")));
 }
 
 #[test]

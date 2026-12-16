@@ -151,6 +151,20 @@ export type CreatedApiKey = {
 	info: ApiKey,
 };
 
+/**
+ *  Something the user decided about the library; the matcher never overrides it. Listed by
+ *  `GET /api/library/decisions`, and undone by `POST /api/library/decisions/undo`.
+ */
+export type Decision = 
+/**  This ebook and this audiobook are one book. */
+{ kind: "pair"; ebook: string; audiobook: string } | 
+/**  These two copies are different books. */
+{ kind: "split"; a: string; b: string } | 
+/**  Of its copies, use `keep`; `over` are the others the user saw. */
+{ kind: "keep"; keep: string; over: string[] } | 
+/**  These two copies of one format are one book, whatever the matcher thinks. */
+{ kind: "join"; a: string; b: string };
+
 /**  A book's format. */
 export type Format = "ebook" | "audiobook";
 
