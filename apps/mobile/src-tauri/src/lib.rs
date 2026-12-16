@@ -179,8 +179,11 @@ struct Asked {
     username: String,
 }
 
-/// Who `server`'s tokens sign in as, for the user to say yes to; then waits for that yes.
-async fn ask(c: &Connection, server: Server) -> Result<Asked, String> {
+/// Signs in at `url` with `grant`, and asks who as, for the user to say yes to (`keep`);
+/// `refused`: what to say when the server says no.
+async fn sign_in(c: &Connection, url: &str, grant: Value, refused: &str) -> Result<Asked, String> {
+    let server = exchange(c, url, grant).await;
+    let server = server.map_err(|e| e.unwrap_or_else(|| refused.into()))?;
     let res = c
         .http
         .get(format!("{}/api/auth", server.url))
@@ -188,6 +191,7 @@ async fn ask(c: &Connection, server: Server) -> Result<Asked, String> {
         .send()
         .await
         .map_err(|e| unreachable(&e))?;
+    let res = res.error_for_status().map_err(|e| e.to_string())?;
     let auth: Value = res.json().await.map_err(|e| e.to_string())?;
     let asked = Asked {
         server: server.url.clone(),
@@ -213,9 +217,7 @@ async fn pair(c: State<'_, Connection>, server: String, code: String) -> Result<
     let url = server_url(&server)?;
     let grant = json!({ "grant": "pair", "code": code, "device": DEVICE });
     let refused = "That code didn't work: it was used, or it expired. Show a new one in Settings › Devices and scan again.";
-    let server = exchange(&c, &url, grant).await;
-    let server = server.map_err(|e| e.unwrap_or_else(|| refused.into()))?;
-    ask(&c, server).await
+    sign_in(&c, &url, grant, refused).await
 }
 
 /// `n` random bytes, base64url.
@@ -268,9 +270,7 @@ async fn finish(c: State<'_, Connection>, code: String, state: String) -> Result
         "state": state,
         "codeVerifier": started.verifier,
     });
-    let server = exchange(&c, &started.url, grant).await;
-    let server = server.map_err(|e| e.unwrap_or_else(|| again.into()))?;
-    ask(&c, server).await
+    sign_in(&c, &started.url, grant, again).await
 }
 
 /// The user said yes: the app is connected to the server it signed in at.
@@ -410,7 +410,7 @@ async fn forward(c: &Connection, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
             .body(Vec::new())
             .unwrap();
     }
-    let Some(mut server) = c.current() else {
+    let Some(server) = c.current() else {
         return signed_out();
     };
     let path = req
@@ -439,27 +439,36 @@ async fn forward(c: &Connection, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
         headers,
         body: req.into_body(),
     };
-    if server.expires_at <= now() + 60 {
-        server = match refresh(c, &server).await {
-            Ok(s) => s,
-            Err(res) => return res,
-        };
+    match sent_signed_in(c, server, &ask).await {
+        Ok(Ok(res)) => answer(res).await,
+        Ok(Err(e)) => failure(StatusCode::BAD_GATEWAY, "unreachable", &unreachable(&e)),
+        Err(res) => res,
     }
-    let mut sent = ask.send(c, &server).await;
+}
+
+/// `ask` sent with `server`'s access token, refreshed first when it is about to run out,
+/// and again when the server refuses it. `Err`: signed out, or the refresh failed.
+async fn sent_signed_in(
+    c: &Connection,
+    mut server: Server,
+    ask: &Ask,
+) -> Result<reqwest::Result<reqwest::Response>, Response<Vec<u8>>> {
+    if server.expires_at <= now() + 60 {
+        server = refresh(c, &server).await?;
+    }
+    let sent = ask.send(c, &server).await;
     if sent
         .as_ref()
         .is_ok_and(|r| r.status() == StatusCode::UNAUTHORIZED)
     {
-        server = match refresh(c, &server).await {
-            Ok(s) => s,
-            Err(res) => return res,
-        };
-        sent = ask.send(c, &server).await;
+        server = refresh(c, &server).await?;
+        return Ok(ask.send(c, &server).await);
     }
-    let res = match sent {
-        Ok(res) => res,
-        Err(e) => return failure(StatusCode::BAD_GATEWAY, "unreachable", &unreachable(&e)),
-    };
+    Ok(sent)
+}
+
+/// The server's answer, for the page.
+async fn answer(res: reqwest::Response) -> Response<Vec<u8>> {
     let mut answer = cors(Response::builder().status(res.status()));
     for name in [
         header::CONTENT_TYPE,

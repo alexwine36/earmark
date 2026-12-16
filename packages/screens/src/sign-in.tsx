@@ -265,7 +265,6 @@ export function ConnectScreen({
       submit="Sign in with the browser"
       error={error}
       onSubmit={(f) => onBrowser(f("server"))}
-      onDone={() => {}}
     >
       <Button type="button" size="lg" className="w-full" onClick={onScan}>
         Scan QR code
@@ -306,7 +305,6 @@ export function ConfirmConnect({
       title={`Connect to ${server} as ${username}?`}
       submit="Connect"
       onSubmit={onConnect}
-      onDone={() => {}}
       after={
         <Button variant="ghost" className="w-full" onClick={onCancel}>
           Cancel
@@ -346,14 +344,15 @@ function AccountForm<T>({
   submit: string;
   /** `field(name)`: what the form's field `name` holds. */
   onSubmit: (field: (name: string) => string) => Promise<T>;
-  onDone: (answer: T) => void;
-  /** Shown until the form is sent. */
+  onDone?: (answer: T) => void;
+  /** Shown until the form is sent; a new one shows again. */
   error?: string;
   /** Below the form: another way in. */
   after?: ReactNode;
   children?: ReactNode;
 }) {
   const [error, setError] = useState(shown);
+  useEffect(() => setError(shown), [shown]);
   const [busy, setBusy] = useState(false);
   const send = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -362,7 +361,8 @@ function AccountForm<T>({
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await onSubmit(field));
+      const answer = await onSubmit(field);
+      onDone?.(answer);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);

@@ -44,16 +44,15 @@ const { client, createPlayer } = httpClient(base, forget);
 /** Signed in, waiting for "Connect to <server> as <username>?". */
 type Asked = { server: string; username: string };
 
-/** Links already handled: StrictMode runs effects twice, and a code works once. */
-const seen = new Set<string>();
+/** The link that launched the app, taken once: StrictMode runs effects twice, and a code
+ * works once. */
+let launchedWith: Promise<string[] | null> | undefined = getCurrent();
 
 /**
  * Signs in with what a link brings: a QR code's `earmark://connect` (the camera or the
  * scanner), or the browser's `earmark://auth` back from its sign-in.
  */
 async function signInWith(link: string): Promise<Asked | undefined> {
-  if (seen.has(link)) return undefined;
-  seen.add(link);
   const pairing = readConnectLink(link);
   if (pairing) return invoke("pair", pairing);
   const url = new URL(link);
@@ -101,7 +100,8 @@ function App() {
       const link = urls?.[0];
       if (link) open(async () => link);
     };
-    getCurrent().then(opened);
+    launchedWith?.then(opened);
+    launchedWith = undefined;
     const off = onOpenUrl(opened);
     return () => {
       off.then((stop) => stop());
@@ -126,7 +126,6 @@ function App() {
   if (!connected)
     return (
       <ConnectScreen
-        key={error}
         error={error}
         onScan={() => open(scanCode)}
         onBrowser={(server) => invoke("browser", { server })}

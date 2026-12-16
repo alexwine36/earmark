@@ -1,10 +1,11 @@
 import { Button } from "@repo/ui/components/button";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
-import { dateTime, errorMessage, useAct, useLoaded } from "./account";
+import { dateTime, useAct, useLoaded } from "./account";
 import { RevokeList } from "./api-keys";
 import type { DataClient } from "./client";
 import { connectLink } from "./pairing";
+import { clock } from "./player";
 
 /**
  * Settings › Account › Devices: where the app is signed in, by the name it gave, with when
@@ -62,10 +63,9 @@ function ConnectPhone({
 }) {
   const [shown, setShown] = useState<Shown>();
   const [now, setNow] = useState(Date.now);
-  const [error, setError] = useState<string>();
-  const show = async () => {
-    setError(undefined);
-    try {
+  const [act, error] = useAct(onConnected);
+  const show = () =>
+    act(async () => {
       const p = await client.pairingCode();
       const server = p.server ?? location.origin;
       setShown({
@@ -74,16 +74,14 @@ function ConnectPhone({
         until: Date.now() + (p.expiresIn ?? 0) * 1000,
       });
       setNow(Date.now());
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
+    });
+  const left = shown ? Math.max(0, Math.ceil((shown.until - now) / 1000)) : 0;
+  const ticking = left > 0;
   useEffect(() => {
-    if (!shown) return;
+    if (!ticking) return;
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
-  }, [shown]);
-  const left = shown ? Math.max(0, Math.ceil((shown.until - now) / 1000)) : 0;
+  }, [ticking]);
   const hide = () => {
     setShown(undefined);
     onConnected();
@@ -105,8 +103,7 @@ function ConnectPhone({
             <QRCodeSVG value={shown.link} size={192} />
           </div>
           <p className="text-sm" role="timer">
-            Works for {Math.floor(left / 60)}:
-            {String(left % 60).padStart(2, "0")} more, once.
+            Works for {clock(left * 1000)} more, once.
           </p>
           <p className="text-sm break-all text-muted-foreground">
             Server: {shown.server}

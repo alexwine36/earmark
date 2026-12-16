@@ -518,7 +518,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::auth::tests::{Answer, call, on, request, send, server, set_up, with_key};
+    use crate::auth::tests::{Answer, call, on, request, send, server, set_up, sign_in, with_key};
 
     pub(crate) const VERIFIER: &str = "a-verifier-the-app-keeps-to-itself-0123456789";
 
@@ -960,6 +960,14 @@ pub(crate) mod tests {
         );
     }
 
+    /// Bob, a reader Ada (`ada`: her cookie) adds, signed in: his id and cookie.
+    async fn bob(app: &Router, ada: &str) -> (String, String) {
+        let bob = json!({ "username": "bob", "email": null, "password": "bobs password", "role": "user" });
+        let made = call(app, "POST", "/api/admin/users", Some(ada), Some(bob)).await;
+        let cookie = sign_in(app, "bob", "bobs password").await.cookie();
+        (made.body["id"].as_str().unwrap().to_owned(), cookie)
+    }
+
     /// A pairing code from `cookie`'s session, as Settings › Devices makes one.
     async fn pairing(app: &Router, cookie: &str) -> Answer {
         call(app, "POST", "/api/me/devices/pair", Some(cookie), None).await
@@ -975,12 +983,7 @@ pub(crate) mod tests {
     async fn a_pairing_code_works_once_for_its_user_and_expires() {
         let (s, app) = server(on());
         let ada = set_up(&s, &app).await;
-        let bob = json!({ "username": "bob", "email": null, "password": "bobs password", "role": "user" });
-        call(&app, "POST", "/api/admin/users", Some(&ada), Some(bob)).await;
-        let body = json!({ "username": "bob", "password": "bobs password" });
-        let bob = call(&app, "POST", "/api/auth/sign-in", None, Some(body))
-            .await
-            .cookie();
+        let (_, bob) = bob(&app, &ada).await;
 
         let made = pairing(&app, &bob).await;
         assert_eq!(made.status, StatusCode::OK, "{:?}", made.body);
@@ -1018,14 +1021,9 @@ pub(crate) mod tests {
     async fn a_turned_off_users_pairing_code_fails() {
         let (s, app) = server(on());
         let ada = set_up(&s, &app).await;
-        let bob = json!({ "username": "bob", "email": null, "password": "bobs password", "role": "user" });
-        let made = call(&app, "POST", "/api/admin/users", Some(&ada), Some(bob)).await;
-        let body = json!({ "username": "bob", "password": "bobs password" });
-        let bob = call(&app, "POST", "/api/auth/sign-in", None, Some(body))
-            .await
-            .cookie();
+        let (id, bob) = bob(&app, &ada).await;
         let code = pairing(&app, &bob).await.body["code"].clone();
-        let uri = format!("/api/admin/users/{}", made.body["id"].as_str().unwrap());
+        let uri = format!("/api/admin/users/{id}");
         let off = json!({ "role": null, "disabled": true });
         call(&app, "PATCH", &uri, Some(&ada), Some(off)).await;
         let a = grant(&app, pair(&code)).await;
