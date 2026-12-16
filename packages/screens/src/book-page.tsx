@@ -13,6 +13,7 @@ import {
 import { useAuth } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
+import { BookmarkList, bookmarkOpen, useBookmarks } from "./bookmarks";
 import {
   audioChapterAt,
   chapters,
@@ -25,7 +26,7 @@ import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
 import { coverProgress, formats, shortPaths } from "./library-state";
 
-/** Where to open the book instead of the saved position: a chapter's start. */
+/** Where to open the book instead of the saved position: a chapter's start, a bookmark. */
 export type OpenAt = { block?: string; ms?: number };
 
 /**
@@ -268,6 +269,10 @@ export function BookPage({
           </section>
         )}
 
+        {data.bookmarks.length > 0 && (
+          <Bookmarks data={data} client={client} onOpen={onOpen} />
+        )}
+
         {rows.length > 0 && (
           // Folded under the synopsis; open once started, to show where the book is up to.
           // The heading sits outside the toggle, whose contents a screen reader flattens.
@@ -318,6 +323,34 @@ export function BookPage({
         )}
       </div>
     </main>
+  );
+}
+
+/** The book's bookmarks; a tap opens the book there in the mode it was last in. */
+function Bookmarks({
+  data: { book, blocks, map, position, bookmarks },
+  client,
+  onOpen,
+}: {
+  data: LoadedBook;
+  client: DataClient;
+  onOpen: (mode: Mode, at?: OpenAt) => void;
+}) {
+  const marks = useBookmarks(client, book.id, bookmarks);
+  const f = formats(book);
+  const mode: Mode =
+    !f.ebook || (f.audiobook && position?.mode === "listen")
+      ? "listen"
+      : "read";
+  return (
+    <BookmarkList
+      bookmarks={marks}
+      blocks={blocks}
+      map={map}
+      audioChapters={book.audioChapters}
+      totalMs={book.audioMs.reduce((a, b) => a + b, 0)}
+      onOpen={(b) => onOpen(mode, bookmarkOpen(b, mode, blocks, map))}
+    />
   );
 }
 

@@ -30,6 +30,7 @@ import {
   tocAt,
   unavailable,
 } from "./book-state";
+import { BookmarkButton, bookmarkAt, TICK_MS, useBookmarks } from "./bookmarks";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import {
   cover,
@@ -181,6 +182,7 @@ function Book({
   onBack: () => void;
 }) {
   const { book, blocks, map, position } = data;
+  const bookmarks = useBookmarks(client, bookId, data.bookmarks);
   const [settings, setSettings] = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -254,7 +256,7 @@ function Book({
   const chapters = book.audioChapters;
   const audioAt = usePlayerState(player, (p) => audioChapterAt(chapters, p.ms));
   const tick = usePlayerState(player, (p) =>
-    hasText ? 0 : Math.floor(p.ms / 10_000),
+    hasText ? 0 : Math.floor(p.ms / TICK_MS),
   );
   // A pause is saved at once, so a reload or another device rewinds by it.
   const pausedAt = useResumeRewind(player, map, position);
@@ -285,6 +287,18 @@ function Book({
   );
 
   const start = map ? listenStart(map, index) : null;
+
+  // The place to bookmark: the block, with the playhead while listening.
+  const here = () => ({
+    blockId: blocks[at]?.id ?? "",
+    ms: mode === "listen" ? Math.round(player.ms) : null,
+  });
+  const bookmark = (
+    <BookmarkButton
+      on={!!bookmarkAt(bookmarks.list, { ...here(), ms: tick * TICK_MS })}
+      onToggle={() => bookmarks.toggle(here())}
+    />
+  );
 
   const toListen = () => {
     if (!start) return;
@@ -428,6 +442,7 @@ function Book({
           onBack={onBack}
           onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
+          bookmark={bookmark}
           notice={
             barEl ??
             (formats(book).ebook && !hasText && (
@@ -472,6 +487,7 @@ function Book({
         title={book.title}
         onBack={onBack}
         onSettings={() => setSettingsOpen(true)}
+        bookmark={bookmark}
         left={
           map
             ? `${minutes(leftMs(spanOf(index)[1], timeOf(map, index), rate))} left in chapter`

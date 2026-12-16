@@ -29,7 +29,7 @@ import {
 } from "./use-player";
 
 /** 1:05 or 1:02:05. */
-function clock(ms: number) {
+export function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -87,6 +87,8 @@ type PlayerViewProps = {
   /** Switches to reading; none for a book without text, which hides Read. */
   onRead?: () => void;
   onSettings: () => void;
+  /** The bookmark control, beside Aa. */
+  bookmark: ReactNode;
   sleep: ReturnType<typeof useSleep>;
   /** The landing bar, above the scrubber so it never covers the transport. */
   notice?: ReactNode;
@@ -117,7 +119,10 @@ export function PlayerView(p: PlayerViewProps) {
         >
           <ArrowLeft className="size-5" />
         </Button>
-        <SettingsButton onClick={p.onSettings} />
+        <div className="flex">
+          {p.bookmark}
+          <SettingsButton onClick={p.onSettings} />
+        </div>
       </header>
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-7 pb-7">
         <div className="flex min-h-0 flex-1 justify-center py-2">

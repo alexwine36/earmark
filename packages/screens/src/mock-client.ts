@@ -6,6 +6,7 @@ import type {
   AuthStatus,
   BlockMap,
   BookDetail,
+  Bookmark,
   ContentBlock,
   DataClient,
   LibraryBook,
@@ -169,6 +170,7 @@ export type MockBook = {
   content: ContentBlock[];
   map: BlockMap | null;
   position: Position | null;
+  bookmarks?: Bookmark[];
 };
 
 function buildBook(): MockBook {
@@ -331,6 +333,7 @@ export function mockClient(
   // The server's rules the screens show: the last admin stays, a username is taken once.
   let keys: ApiKey[] = [];
   let users = mockUsers();
+  let marks = book.bookmarks ?? [];
   const find = (id: string) => {
     const u = users.find((u) => u.id === id);
     if (!u) throw new Error("There's no such user.");
@@ -436,6 +439,31 @@ export function mockClient(
     getMap: async () => book.map,
     getPosition: async () => book.position,
     savePosition: async () => {},
+    bookmarks: async () => marks,
+    addBookmark: async (_, b) => {
+      const made: Bookmark = {
+        id: String(Math.max(0, ...marks.map((m) => Number(m.id))) + 1),
+        blockId: b.blockId,
+        ms: b.ms ?? null,
+        note: b.note ?? null,
+        createdAt: Math.floor(Date.now() / 1000),
+      };
+      marks = [...marks, made];
+      return made;
+    },
+    // The server's rule on notes, for the stories.
+    setBookmarkNote: async (_, id, note) => {
+      if ((note?.length ?? 0) > 500)
+        throw new Error("Keep the note under 500 characters.");
+      const m = marks.find((m) => m.id === id);
+      if (!m) throw new Error("no such bookmark");
+      const changed = { ...m, note: note?.trim() || null };
+      marks = marks.map((x) => (x.id === id ? changed : x));
+      return changed;
+    },
+    removeBookmark: async (_, id) => {
+      marks = marks.filter((m) => m.id !== id);
+    },
     review: async (id) => id,
     process: async () => {},
     assetUrl: () => RIVER_SVG,

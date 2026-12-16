@@ -606,6 +606,71 @@ export const ScrollingNextChapter: Story = {
   },
 };
 
+const id = (i: number) => mockBook.content[i]?.id ?? "";
+const bookmarked = (b: MockBook, i: number, ms: number | null): MockBook => ({
+  ...b,
+  bookmarks: [{ id: "1", blockId: id(i), ms, note: null, createdAt: 0 }],
+});
+
+/** The bookmark control in the top bar: filled on a marked place; a tap unmarks it, another marks it again. */
+export const BookmarkedPlace: Story = {
+  args: { client: client(bookmarked(book({ index: 2 }), 2, null)) },
+  play: async ({ canvasElement }) => {
+    const canvas = await showControls(canvasElement);
+    const mark = canvas.getByRole("button", { name: "Bookmark" });
+    await expect(mark).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(mark);
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "false"));
+    await userEvent.click(mark);
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "true"));
+  },
+};
+
+const added = fn(async (_: string, b: object) => ({
+  id: "9",
+  blockId: "",
+  ms: null,
+  note: null,
+  createdAt: 0,
+  ...b,
+}));
+/** In the player, the bookmark keeps the playhead with its block. */
+export const BookmarkWhileListening: Story = {
+  args: {
+    mode: "listen",
+    client: {
+      ...client(book({ index: 2, ms: start(2) + 500, mode: "listen" })),
+      addBookmark: added,
+    },
+  },
+  beforeEach: () => added.mockClear(),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mark = await canvas.findByRole("button", { name: "Bookmark" });
+    await expect(mark).toHaveAttribute("aria-pressed", "false");
+    await expectPlayhead(start(2) + 500);
+    await userEvent.click(mark);
+    await waitFor(() => expect(mark).toHaveAttribute("aria-pressed", "true"));
+    const [, sent] = added.mock.calls[0] ?? [];
+    await expect(sent).toEqual({
+      blockId: id(2),
+      ms: expect.closeTo(start(2) + 500, -3),
+    });
+  },
+};
+
+/** A bookmark set while listening, opened in Listen: at the time it was set. */
+export const OpensAtBookmarkListening: Story = {
+  args: { mode: "listen", block: id(13), ms: start(13) + 2000 },
+  play: async () => expectPlayhead(start(13) + 2000),
+};
+
+/** A bookmark set while reading, opened in Listen: from its paragraph, with the lead-in. */
+export const OpensAtBookmarkReadInListen: Story = {
+  args: { mode: "listen", block: id(17) },
+  play: async () => expectPlayhead(start(17) - 1500),
+};
+
 /** The player, tinted from the cover (light; the toolbar switches theme). */
 export const Listen: Story = { args: { mode: "listen" } };
 

@@ -268,9 +268,11 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 - **Progress** is a 4 px bar along the cover's bottom edge, inside the cover, with no extra spacing (5 px at Large size). There's no bar before you start, and a full one once you finish.
 - **List size** rows carry the same cover-edge progress bar, beside the title, author and status line. They have no format icons.
 
-**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the synopsis, the "needs review" panel (when there is one), the sync map, then chapters. When processing stopped, the reason sits under the sync map with **Sync again**, which queues the book (`POST /api/books/:id/process`); a Ready book has it too when part of its processing failed. A Ready book short of 100% only because some text isn't narrated doesn't: syncing again would drop a working sync and come out the same. The cover carries the same progress bar. On a book with one format, the missing one is a quiet "No ebook" or "No audiobook" in place of its button, not a faded button. In the player, an audiobook-only book has no Read button.
+**Book page:** its own page, in A's layout, with the cover beside the title, in a cover-tinted header. Below the header: Read / Listen with the position in words, the synopsis, the "needs review" panel (when there is one), the sync map, bookmarks (when there are any), then chapters. When processing stopped, the reason sits under the sync map with **Sync again**, which queues the book (`POST /api/books/:id/process`); a Ready book has it too when part of its processing failed. A Ready book short of 100% only because some text isn't narrated doesn't: syncing again would drop a working sync and come out the same. The cover carries the same progress bar. On a book with one format, the missing one is a quiet "No ebook" or "No audiobook" in place of its button, not a faded button. In the player, an audiobook-only book has no Read button.
 - **The synopsis** is the book's own description, read once by the library scan: the EPUB's `dc:description`, else the audiobook's description or comment tag, as plain text with its paragraphs. It shows four lines in the reading face, with **More** when there's more. With no description in the files, there's no synopsis and nothing in its place. Nothing is looked up online.
 - **Chapters** sit folded under a "Chapters" heading with their count. They start open once the book is started, so where you are shows (the current chapter is marked), and folded before then, so the synopsis leads. Tapping a chapter opens the reader at its start, or for an audiobook alone the player at its start; the saved position doesn't override it.
+- **Bookmarks** are each reader's own, listed in book order: the chapter, the start of the paragraph (the time, for an audiobook alone) and the note. Tapping one opens the book there in the mode it was last in: Read at the paragraph, Listen at the moment it was set, or from the paragraph's start for one set while reading. Each row adds or edits a note and removes the bookmark.
+- **The bookmark button** sits in the reader's top bar (after Contents) and the player's (before Aa). It's filled while the place is bookmarked. A tap marks the paragraph, with the playhead while listening, and a second tap removes the mark. In an audiobook alone, the place is the 10-second stretch of audio.
 - **Chapter names** are the same on the book page and in the reader's Contents. Front matter is dropped by its heading (cover, title page, copyright, contents, dedication, praise…, also by…, about the author). An untitled file continues the chapter before it. "Chapter N" appears only in a book without headings.
 - **The needs-review panel** shows each copy's path from the folder the copies share, not the full server path.
 
@@ -292,7 +294,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 **Reader: text first, controls on tap** (closer to Apple Books)
 - **By default** the reader shows only the book's title at the top, the page, and the page number at the bottom. Text is justified and hyphenated.
 - **A tap on the middle of the page** shows the controls, and the page dims behind them:
-  - a top bar: back (**Back to the book**, to the book page), chapter, contents, Aa;
+  - a top bar: back (**Back to the book**, to the book page), chapter, contents, bookmark, Aa;
   - a floating bottom panel: page scrubber, "p. 84 of 412 · 9 min left in chapter", search, and **Listen from here**.
 - **Taps near the edges** turn the page.
 - **Aa** holds the page colour (Day · Sepia · Dusk · Night), text size, layout (Pages · Scrolling) and **Keep playing while I read**. The page colour follows the app theme until the reader picks one.
@@ -314,7 +316,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 - Highlight and Copy next to Play from here were suggestions from the canvas; neither has been planned.
 
 **Player:** tinted from the cover. From top to bottom:
-- a top bar: back (**Back to the book**) and Aa (the reading settings, so text size and "Keep playing while I read" are reachable while listening);
+- a top bar: back (**Back to the book**), the bookmark and Aa (the reading settings, so text size and "Keep playing while I read" are reachable while listening);
 - a large cover;
 - the chapter and title;
 - the sentence being read now, in italics (tap it to open the reader there);

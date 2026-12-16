@@ -227,6 +227,73 @@ export const AudiobookOnly: Story = {
   },
 };
 
+const at = (i: number) => mockBook.content[i]?.id ?? "";
+const start = (i: number) => mockBook.map?.blocks[i]?.startMs ?? 0;
+const withBookmarks = (b: MockBook): MockBook => ({
+  ...b,
+  bookmarks: [
+    { id: "1", blockId: at(12), ms: null, note: "Toad's car", createdAt: 2 },
+    { id: "2", blockId: at(3), ms: start(3) + 900, note: null, createdAt: 1 },
+  ],
+});
+
+/**
+ * Bookmarks in book order, each with its chapter, paragraph and note; a tap opens the book
+ * there in the mode it was last in (Read here), and a note can be added from the list.
+ */
+export const Bookmarks: Story = {
+  args: { client: mockClient(undefined, withBookmarks(as({}))) },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const list = await canvas.findByRole("region", { name: /Bookmarks/ });
+    const rows = within(list).getAllByRole("listitem");
+    await expect(rows[0]).toHaveTextContent(/^I\. The River Bank/);
+    await expect(rows[1]).toHaveTextContent(/^II\. The Open Road.*Toad's car/);
+    await userEvent.click(
+      within(rows[0] as HTMLElement).getAllByRole("button")[0] as HTMLElement,
+    );
+    await expect(args.onOpen).toHaveBeenCalledWith("read", { block: at(3) });
+    await userEvent.click(
+      within(rows[0] as HTMLElement).getByRole("button", {
+        name: "Add a note",
+      }),
+    );
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Note" }),
+      "Mole's boat{Enter}",
+    );
+    await expect(await within(list).findByText("Mole's boat")).toBeVisible();
+    await userEvent.click(
+      within(rows[1] as HTMLElement).getByRole("button", {
+        name: "Remove the bookmark",
+      }),
+    );
+    await expect(await within(list).findAllByRole("listitem")).toHaveLength(1);
+  },
+};
+
+/** Last listened: a bookmark opens the player at the time it was set. */
+export const BookmarksListen: Story = {
+  args: {
+    client: mockClient(undefined, {
+      ...withBookmarks(as({})),
+      position: { blockId: at(2), ms: start(2), mode: "listen", updatedAt: 1 },
+    }),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const list = await canvas.findByRole("region", { name: /Bookmarks/ });
+    const first = within(list).getAllByRole("listitem")[0] as HTMLElement;
+    await userEvent.click(
+      within(first).getAllByRole("button")[0] as HTMLElement,
+    );
+    await expect(args.onOpen).toHaveBeenCalledWith("listen", {
+      block: at(3),
+      ms: start(3) + 900,
+    });
+  },
+};
+
 export const AudiobookOnlyDark: Story = {
   ...AudiobookOnly,
   globals: { theme: "dark" },
