@@ -56,7 +56,7 @@ This is the heart of the product. The mode switch is always in the same spot: **
 Mostly nothing, on purpose. A reader cares about two things: "will it land in the right place?" and "is this book ready?".
 
 - **In the reader and player:** only the width of the landing highlight and the landing bar after a switch (above). No badges on paragraphs.
-- **On book detail:** a **sync map**, one thin strip for the whole book with a segment per chapter. Moss means synced, amber means close, hatched grey means not yet. Underneath is one sentence: "Synced through chapter 9 of 24 · refining". It answers "can I switch here?" at a glance.
+- **On book detail:** a **sync map**, one thin strip for the narrated book with a segment per chapter, as long as its text (notes and sources aren't narrated, so they're left out, and a line says so). Moss means synced, amber means close, hatched grey means not yet. Underneath is one sentence with the same share: "About 45% synced (5 h 10 min of 11 h 30 min) · refining", the percentage alone without an audio length, "Fully synced" when it all is, "Not synced yet" before anything is. It answers "can I switch here?" at a glance; the chapter list's dots show where the gaps are.
 - **In the library:** at the List size, one status line per book ("Ready", "Readable · sync 41%", "Readable · not synced" for both formats with no sync yet, "Needs review" for an unsure match, "Needs attention"). "Imported" never shows.
 
 ## Core flows

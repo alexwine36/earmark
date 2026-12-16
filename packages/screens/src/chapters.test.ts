@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
+import type { State } from "@repo/bindings";
 import { chapterTitle, toc } from "./book-state";
-import { chapters, placeOf, placeWords, syncWords } from "./chapters";
+import { chapters, placeOf, placeWords, syncOf } from "./chapters";
 import type { BlockMap, ContentBlock } from "./client";
 import { mockBook } from "./mock-client";
+import { minutes } from "./player";
 
 const { content, map } = mockBook;
 
@@ -143,11 +145,90 @@ test("a few headings among untitled chapters don't swallow or drop them", () => 
   );
 });
 
-test("front matter that isn't synced doesn't stop the synced count", () => {
+const HOUR = 3_600_000;
+
+test("front matter that isn't synced doesn't count against the share", () => {
   // The cover, title page and Contents aren't in the audio.
   const list = chapters(headed, mapOf(headed, [0, 1, 2, 3]));
   expect(list.map((c) => c.state)).toEqual(["anchored", "anchored"]);
-  expect(syncWords(list).line).toBe("Synced through chapter 2 of 2");
+  expect(syncOf(list, 3 * HOUR).line).toBe("Fully synced (3 h)");
+});
+
+test("sync is a share of the narrated text, the bar's", () => {
+  const three = book("One", "Two", "Three");
+  // An unsynced first chapter: its real share, not "chapter 0".
+  const first = syncOf(chapters(three, mapOf(three, [0, 1])), 3 * HOUR);
+  expect(first.line).toBe("About 67% synced (2 h of 3 h)");
+  // The bar draws the same share: each chapter as long as its text.
+  expect(first.bar).toEqual([
+    { state: "unresolved", size: 2 },
+    { state: "anchored", size: 2 },
+    { state: "anchored", size: 2 },
+  ]);
+  expect(syncOf(chapters(three, mapOf(three, [0, 1])), 2.5 * HOUR).line).toBe(
+    "About 67% synced (1 h 40 min of 2 h 30 min)",
+  );
+  // Without an audio length, the share alone.
+  expect(syncOf(chapters(three, mapOf(three, [0, 1])), 0).line).toBe(
+    "About 67% synced",
+  );
+  // Ten one-page sections unsynced beside a long chapter barely move it.
+  const long = book("Long", ...Array(10).fill("Permissions"));
+  long.splice(
+    1,
+    0,
+    ...Array.from({ length: 200 }, (_, n) => ({
+      id: `0:p${n}`,
+      spine: 0,
+      kind: "paragraph" as const,
+      text: "Text.",
+    })),
+  );
+  const tiny = Array.from({ length: 20 }, (_, n) => 202 + n);
+  expect(syncOf(chapters(long, mapOf(long, tiny)), 0).line).toBe(
+    "About 91% synced",
+  );
+});
+
+test("a chapter mostly synced, closely or surely, is synced", () => {
+  const one = book("One");
+  one.push(
+    ...Array.from({ length: 98 }, (_, n) => ({
+      id: `0:p${n}`,
+      spine: 0,
+      kind: "paragraph" as const,
+      text: "Text.",
+    })),
+  );
+  const state = (n: number): State =>
+    n < 35 ? "anchored" : n < 65 ? "guessed" : "unresolved";
+  const map: BlockMap = {
+    blocks: one.map((b, n) => ({ id: b.id, state: state(n), startMs: null })),
+    anchors: [],
+  };
+  // 35 anchored and 30 guessed outweigh 35 unresolved; of those, anchored wins.
+  expect(chapters(one, map)[0]?.state).toBe("anchored");
+});
+
+test("the share rounds without claiming all or nothing", () => {
+  const of = (done: number, all: number, totalMs: number) =>
+    syncOf(
+      [
+        { title: "A", first: 0, last: done - 1, state: "anchored" },
+        { title: "B", first: done, last: all - 1, state: "unresolved" },
+      ],
+      totalMs,
+    ).line;
+  expect(of(1, 1000, 0)).toBe("About 1% synced");
+  expect(of(999, 1000, 0)).toBe("About 99% synced");
+  // No "(8 min of 8 min)": the time is left out when it rounds to the whole.
+  expect(of(97, 100, 8 * 60_000)).toBe("About 97% synced");
+});
+
+test("times of an hour or more read in hours", () => {
+  expect(minutes(2 * HOUR)).toBe("2 h");
+  expect(minutes(59.6 * 60_000)).toBe("1 h");
+  expect(minutes(75 * 60_000)).toBe("1 h 15 min");
 });
 
 test("a contents page under another name is front matter", () => {
@@ -166,7 +247,7 @@ test("a contents page under another name is front matter", () => {
   );
   const list = chapters(b, mapOf(b, [0, 1, 2, 3]));
   expect(list.map((c) => c.title)).toEqual(["Disclaimer", "Global Windstorm"]);
-  expect(syncWords(list).line).toBe("Synced through chapter 2 of 2");
+  expect(syncOf(list, 0).line).toBe("Fully synced");
   // Unlinked, it stays a chapter.
   expect(toc(book("Questions", "Disclaimer"))[0]?.title).toBe("Questions");
   // So does a part's opener listing its chapters.
@@ -179,41 +260,35 @@ test("a contents page under another name is front matter", () => {
   ]);
 });
 
-test("the synced count is of the narrated chapters, known by name", () => {
+test("the share is of the narrated chapters, known by name", () => {
   // The cast, two chapters, the notes and a section of them: none but the chapters is
-  // in the audio.
+  // in the audio, and only they are in the bar.
   const b = book("Main Characters", "One", "Two", "Notes", "Chapter 1");
-  const sync = syncWords(chapters(b, mapOf(b, [0, 1, 6, 7, 8, 9])));
+  const sync = syncOf(chapters(b, mapOf(b, [0, 1, 6, 7, 8, 9])), HOUR);
   expect(sync).toEqual({
-    line: "Synced through chapter 2 of 2",
+    bar: [
+      { state: "anchored", size: 2 },
+      { state: "anchored", size: 2 },
+    ],
+    line: "Fully synced (1 h)",
     note: "Notes and sources aren't narrated, so they aren't counted.",
   });
-  // A failed chapter counts, first, between or last (a missing disc): it's a gap.
-  const three = book("One", "Two", "Three");
-  for (const [failed, through] of [
-    [[0, 1], 0],
-    [[2, 3], 1],
-    [[4, 5], 2],
-  ] as const)
-    expect(syncWords(chapters(three, mapOf(three, [...failed]))).line).toBe(
-      `Synced through chapter ${through} of 3`,
-    );
   // One stray time in the cast doesn't make it narrated: it's not counted by its name.
-  const stray = mapOf(b, [1, 6, 7, 8, 9]);
-  expect(syncWords(chapters(b, stray)).line).toBe(
-    "Synced through chapter 2 of 2",
+  expect(syncOf(chapters(b, mapOf(b, [1, 6, 7, 8, 9])), HOUR).line).toBe(
+    "Fully synced (1 h)",
   );
   // No notes: nothing to explain.
-  expect(syncWords(chapters(three, mapOf(three))).note).toBeUndefined();
+  const three = book("One", "Two", "Three");
+  expect(syncOf(chapters(three, mapOf(three, [0])), 0).note).toBeUndefined();
 });
 
-test("a book with nothing synced isn't synced yet, not at chapter 0 of 0", () => {
+test("a book with nothing synced isn't synced yet", () => {
   const b = book("One", "Two", "Notes");
   // No match: the map has every block unsynced.
-  expect(syncWords(chapters(b, mapOf(b, [0, 1, 2, 3, 4, 5])))).toEqual({
-    line: "Not synced yet",
-  });
-  expect(syncWords(chapters(b, null))).toEqual({ line: "Not synced yet" });
+  expect(syncOf(chapters(b, mapOf(b, [0, 1, 2, 3, 4, 5])), HOUR).line).toBe(
+    "Not synced yet",
+  );
+  expect(syncOf(chapters(b, null), HOUR).line).toBe("Not synced yet");
 });
 
 test("the notes' sections are nested in Notes, up to the next back matter", () => {

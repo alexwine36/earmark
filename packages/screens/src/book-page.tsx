@@ -19,7 +19,7 @@ import {
   chapters,
   placeOf,
   placeWords,
-  syncWords,
+  syncOf,
 } from "./chapters";
 import type { DataClient, LibraryBook, LoadedBook } from "./client";
 import { cover, loadBook } from "./client";
@@ -148,7 +148,7 @@ export function BookPage({
   const f = formats(book);
   const totalMs = book.audioMs.reduce((a, b) => a + b, 0);
   const list = chapters(blocks, map);
-  const sync = syncWords(list);
+  const sync = syncOf(list, totalMs);
   const at = startIndex(blocks, position?.blockId);
   const audio = book.audioChapters;
   // The chapters to list: the text's, or an audiobook alone's own.
@@ -232,7 +232,7 @@ export function BookPage({
             <h2 id="sync-map" className="mb-2 text-sm font-semibold">
               Sync
             </h2>
-            <SyncMap states={list.map((c) => c.state)} />
+            <SyncMap bar={sync.bar} />
             <p className="mt-2 text-sm text-muted-foreground">
               {sync.line}
               {book.status === "processing" && " · refining"}
@@ -417,13 +417,20 @@ const STATE_FILL: Record<State, string> = {
     "bg-sync-unresolved bg-[repeating-linear-gradient(135deg,transparent_0_2px,rgb(0_0_0/0.18)_2px_4px)]",
 };
 
-/** One thin strip for the whole book, a segment per chapter: synced, close, or not yet. */
-function SyncMap({ states }: { states: (State | undefined)[] }) {
+/**
+ * One thin strip for the narrated book, a segment per chapter as long as its text: synced,
+ * close, or not yet.
+ */
+function SyncMap({ bar }: { bar: ReturnType<typeof syncOf>["bar"] }) {
   return (
     <div aria-hidden className="flex h-2 gap-px overflow-hidden rounded-full">
-      {states.map((s, n) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: one per chapter, in order
-        <span key={n} className={cn("flex-1", STATE_FILL[s ?? "unresolved"])} />
+      {bar.map((c, n) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: one per chapter, in order
+          key={n}
+          className={STATE_FILL[c.state ?? "unresolved"]}
+          style={{ flexGrow: c.size }}
+        />
       ))}
     </div>
   );
