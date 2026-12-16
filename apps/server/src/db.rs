@@ -570,13 +570,14 @@ fn restart(
         tx.prepare_cached("UPDATE positions SET place = NULL WHERE book_id = ?1")?
             .execute([id])?;
     }
-    // Kept already when a run before this one never got to ready: that's the sync to keep.
+    // Only a ready book's sync is kept: a partial or failed one is replaced round by round as
+    // before. Kept already when a run before this one never got to ready: that's the one.
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
            map = NULL, stalled = 0,
-           kept_map = iif(?3, coalesce(kept_map, map), NULL),
+           kept_map = iif(?3, coalesce(kept_map, iif(process = 'ready', map, NULL)), NULL),
            kept_sync = CASE WHEN NOT ?3 THEN NULL WHEN kept_map IS NOT NULL THEN kept_sync
-             WHEN map IS NOT NULL THEN sync END,
+             WHEN process = 'ready' AND map IS NOT NULL THEN sync END,
            audio = iif(?3, audio, NULL), audio_chapters = iif(?3, audio_chapters, NULL)
          WHERE id = ?1",
     )?
@@ -2950,6 +2951,30 @@ mod tests {
         // Sync again after the failure still keeps that sync, not the failed run's.
         requeue(&mut conn, id).unwrap();
         assert_eq!(served(&conn), old(LibraryStatus::Queued));
+        // The files change: what was kept no longer fits them, and goes.
+        let mut changed = test_book("a", &["/a.epub"], &["/a.mp3"]);
+        changed.audiobook[0].size = 2;
+        replace_library(&mut conn, &[changed]).unwrap();
+        assert_eq!(map(&conn, id).unwrap(), Some(None));
+        assert_eq!(library(&conn, FIRST_ADMIN).unwrap()[0].sync, 0);
+    }
+
+    /// A sync that never got to ready isn't kept: the new run's maps show round by round.
+    #[test]
+    fn sync_again_after_a_failed_first_run_shows_the_new_run() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
+        let id = plan(&mut conn, 0);
+        round(&mut conn, &Outcome::NoMatch);
+        assert_eq!(summary(&conn)[0].1, LibraryStatus::NeedsAttention);
+        requeue(&mut conn, id).unwrap();
+        assert_eq!(map(&conn, id).unwrap(), Some(None));
+        plan(&mut conn, 0);
+        round(&mut conn, &Outcome::More(vec![2000]));
+        assert_eq!(
+            map(&conn, id).unwrap(),
+            Some(Some(to_json(&empty_map()).unwrap()))
+        );
     }
 
     fn temp_db(name: &str) -> std::path::PathBuf {
