@@ -139,10 +139,16 @@ paths = ["**/*.md", "docs/**", "LICENSE", ".agents/**"] # .agents: vendored skil
 
 [ci.jobs.js]
 packages = ["web", "@repo/screens", "@repo/ui", "@repo/bindings", "types"]
-paths = ["apps/storybook/**", "packages/typescript-config/**"]
+paths = ["apps/site/**", "apps/storybook/**", "packages/typescript-config/**"]
 
 [ci.jobs.rust]
 packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
 
 [ci.jobs.bindings-drift]
 packages = ["types", "@repo/bindings"]
+
+# The site renders @repo/ui, screenshots the Storybook, and generates its configuration page
+# from .env.example.
+[ci.jobs.site]
+packages = ["@repo/ui", "@repo/screens"]
+paths = ["apps/site/**", "apps/storybook/**", ".env.example", "monochange.toml"]
