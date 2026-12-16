@@ -10,7 +10,7 @@ import {
   SignInScreen,
 } from "@repo/screens/sign-in";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 const meta = {
   title: "Screens/Sign in",
@@ -225,6 +225,12 @@ export const Connect: StoryObj<typeof ConnectScreen> = {
     );
     await expect(args.onBrowser).toHaveBeenCalledWith(
       "http://192.168.1.20:8080",
+    );
+    // Back from the browser without signing in: it can be tried again.
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "Sign in with the browser" }),
+      ).toBeEnabled(),
     );
   },
 };

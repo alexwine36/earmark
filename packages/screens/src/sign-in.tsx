@@ -362,7 +362,9 @@ function AccountForm<T>({
     setError(undefined);
     try {
       const answer = await onSubmit(field);
-      onDone?.(answer);
+      // Without `onDone` the screen stays (the browser opened): it can be sent again.
+      if (onDone) onDone(answer);
+      else setBusy(false);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
