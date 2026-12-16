@@ -107,8 +107,9 @@ ignored_paths = ["docs/**", "**/*.md", "LICENSE", ".github/**", "apps/storybook/
 
 # CI runs only the jobs a change can affect (the `gate` job in .github/workflows/ci.yml). A job
 # runs when a change reaches one of its packages, through the dependency graph, or its paths.
-# `earmark` (path ".") owns every file, so no file counts as unowned: a new root config file
-# runs nothing until a job lists it in `paths`.
+# `earmark` (path ".") owns every file, so monochange counts none as unowned. What no other
+# package owns runs everything instead: list a new top-level file or folder there, since `*`
+# also matches across folders. run_everything wins over [ci.ignore].
 # To add a job: a [ci.jobs.<id>] table here, then in ci.yml `needs: gate` and the `if:` the
 # other jobs use, ending in `['<id>']`. `monochange ci check` (in the gate) catches a mismatch.
 [ci]
@@ -117,19 +118,22 @@ model = "off"
 
 [ci.run_everything]
 events = ["push", "schedule", "workflow_dispatch"] # CI's only push is to main
-paths = ["Cargo.lock", "rust-toolchain.toml", ".github/workflows/**", "monochange.toml", "package.json"]
+paths = [
+  ".dockerignore", ".env.example", ".gitignore", "Cargo.lock", "Cargo.toml", "Dockerfile", "biome.json",
+  "bun.lock", "compose.yaml", "lefthook.yml", "monochange.toml", "package.json", "rust-toolchain.toml",
+  "skills-lock.json", "turbo.json",
+  ".agents/**", ".cargo/**", ".claude/**", ".github/**", ".monochange/**", "scripts/**",
+]
 
 [ci.ignore]
 paths = ["**/*.md", "docs/**", "LICENSE"]
 
 [ci.jobs.js]
 packages = ["web", "@repo/screens", "@repo/ui", "@repo/bindings", "types"]
-paths = ["apps/storybook/**", "packages/typescript-config/**", "bun.lock", "biome.json", "turbo.json"]
+paths = ["apps/storybook/**", "packages/typescript-config/**"]
 
 [ci.jobs.rust]
 packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
-paths = ["Cargo.toml", ".cargo/**"]
 
 [ci.jobs.bindings-drift]
 packages = ["types", "@repo/bindings"]
-paths = ["scripts/check-bindings-drift.sh", "Cargo.toml", ".cargo/**"]
