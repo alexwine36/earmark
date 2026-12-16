@@ -391,7 +391,17 @@ fn matches_every_case() {
             ],
         ),
         (
-            "Superforecasting: subtitle on one side only, two authors in one tag vs two",
+            "Superforecasting as its files say: a subtitle, a middle initial and a second author on one side only",
+            SUPER,
+            &[
+                (SUPER_EBOOK, "Superforecasting", "Philip E. Tetlock"),
+                (SUPER_AUDIO, "Superforecasting: The Art and Science of Prediction", "Philip Tetlock, Dan Gardner"),
+            ],
+            vec![],
+            vec![format!("Superforecasting | Philip E. Tetlock | e:{SUPER_EBOOK} | a:{SUPER_AUDIO} | ")],
+        ),
+        (
+            "Superforecasting: (Unabridged), \"Last, First\", two authors as two names vs one tag",
             SUPER,
             &[
                 (SUPER_EBOOK, "Superforecasting", "Tetlock, Philip E.;Gardner, Dan"),
@@ -665,6 +675,9 @@ fn authors_agree_across_order_and_initials() {
     assert!(!agree("J. Smith", "K. Smith"));
     assert!(agree("Tetlock, Philip E.", "Philip Tetlock"));
     assert!(agree("Philip E. Tetlock", "Philip E. Tetlock, Dan Gardner"));
+    // Superforecasting's EPUB and M4B: a middle initial on one side, two names in one tag.
+    assert!(agree("Philip E. Tetlock", "Philip Tetlock, Dan Gardner"));
+    assert!(!agree("Philip E. Tetlock", "Philip Roth, Dan Gardner"));
 }
 
 #[test]
@@ -689,20 +702,7 @@ fn reads_tags() {
     assert_eq!((m.title.as_deref(), m.authors.len()), (Some("Unruly"), 0));
     // A book in parts: the title tag names a chapter, so the folder's name stands in.
     assert_eq!(Meta::from_tags(&unruly, true).title, None);
-    // The album artist may be the narrator: the artist's names count too.
-    let m = Meta::from_tags(
-        &tags(&[
-            ("album_artist", "Joel Richards"),
-            ("artist", "Philip E. Tetlock, Dan Gardner"),
-            ("asin", "B00RKO6MS8"),
-            ("isbn", ""),
-        ]),
-        false,
-    );
-    assert_eq!(
-        m.authors,
-        ["Joel Richards", "Philip E. Tetlock, Dan Gardner"]
-    );
+    let m = Meta::from_tags(&tags(&[("asin", "B00RKO6MS8"), ("isbn", "")]), false);
     assert_eq!(m.identifiers, ["B00RKO6MS8"]);
 }
 

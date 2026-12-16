@@ -67,25 +67,21 @@ pub struct Meta {
 
 impl Meta {
     /// From audio tags: the album, else (for a single file, not a book in `parts`, whose
-    /// titles are chapters) the title; the album artist's and the artist's names (either
-    /// may hold the narrator or publisher instead), each tag split by `;`, `&` or `/`.
+    /// titles are chapters) the title; the album artist, else the artist, which may list
+    /// several names split by `;`, `&` or `/`; the ISBN and ASIN.
     #[must_use]
     pub fn from_tags(tags: &HashMap<String, String>, parts: bool) -> Self {
         let tag = |keys: &[&str]| {
             keys.iter()
                 .find_map(|k| tags.get(*k).filter(|v| !v.is_empty()))
         };
-        let mut authors: Vec<String> = Vec::new();
-        for a in ["album_artist", "artist"]
-            .iter()
-            .filter_map(|k| tags.get(*k))
-            .flat_map(|v| v.split([';', '&', '/']))
-            .map(str::trim)
-        {
-            if !a.is_empty() && !authors.iter().any(|x| x == a) {
-                authors.push(a.into());
-            }
-        }
+        let authors = tag(&["album_artist", "artist"]).map_or_else(Vec::new, |a| {
+            a.split([';', '&', '/'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        });
         Self {
             title: tag(if parts {
                 &["album"]
@@ -506,13 +502,17 @@ fn clean(mut w: Vec<String>, authors: &[Vec<String>]) -> String {
 }
 
 /// Order and initials don't matter: "Isaacson, Walter" is "Walter Isaacson", and
-/// "J.R.R. Tolkien" is "John Ronald Reuel Tolkien". One full word must be shared.
+/// "J.R.R. Tolkien" is "John Ronald Reuel Tolkien". One full word must be shared. `b` may
+/// be several names in one tag ("Philip Tetlock, Dan Gardner").
 fn same_author(a: &[String], b: &[String]) -> bool {
-    // Every word of `x` is in `y`, or is the initial of one there.
+    // Every word of `x` is in `y`, or is the initial of one there, or is a middle initial
+    // missing there when two full names are found ("Philip E. Tetlock", "Philip Tetlock").
     let covers = |x: &[String], y: &[String]| {
+        let mut full = x.iter().filter(|t| t.len() > 1);
+        let loose = full.clone().count() > 1 && full.all(|t| y.contains(t));
         x.iter().all(|t| {
-            y.iter()
-                .any(|l| l == t || (t.len() == 1 && l.starts_with(t.as_str())))
+            y.contains(t)
+                || (t.len() == 1 && (loose || y.iter().any(|l| l.starts_with(t.as_str()))))
         })
     };
     a.iter().any(|t| t.len() > 1 && b.contains(t)) && (covers(a, b) || covers(b, a))
