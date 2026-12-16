@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use axum::{
     extract::{Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use openidconnect::{
@@ -346,15 +346,26 @@ fn safe_next(next: Option<&str>) -> String {
         .unwrap_or_else(|| "/".into())
 }
 
+/// Where a refused sign-in goes back to, to say why.
+const SIGN_IN: &str = "/sign-in";
+/// Where a connection's answer goes back to: the sign-in page would send a signed-in user
+/// on to the library, dropping why.
+const SETTINGS: &str = "/settings";
+
 /// Back to the sign-in page with why (`code`), logging `why` for whoever reads the log.
 /// `detail`: the provider's own words, for the screen.
 fn refuse(code: &'static str, detail: Option<&str>, why: &str) -> Response {
+    refuse_to(SIGN_IN, code, detail, why)
+}
+
+/// `refuse`, back to the page `back`.
+fn refuse_to(back: &str, code: &'static str, detail: Option<&str>, why: &str) -> Response {
     eprintln!("OIDC sign-in refused ({code}): {why}");
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("error", code)
         .extend_pairs(detail.map(|d| ("detail", d)))
         .finish();
-    let mut res = Redirect::to(&format!("/sign-in?{query}")).into_response();
+    let mut res = Redirect::to(&format!("{back}?{query}")).into_response();
     res.extensions_mut().insert(auth::Outcome::Refused(code));
     res
 }
@@ -364,19 +375,16 @@ pub struct Start {
     next: Option<String>,
 }
 
-/// The provider is down, or discovery found it unusable.
-fn unreachable(e: impl std::fmt::Display) -> Response {
+/// The provider is down, or discovery found it unusable; back to `back`.
+fn unreachable(back: &str, e: impl std::fmt::Display) -> Response {
     let why = format!("the provider can't be reached: {e:#}");
-    refuse("oidc_provider", None, &why)
+    refuse_to(back, "oidc_provider", None, &why)
 }
 
 /// Sends the browser to the provider to sign in.
 pub async fn start(State(s): State<Shared>, ip: ClientIp, Query(q): Query<Start>) -> Response {
     begin(&s, ip, safe_next(q.next.as_deref()), None).await
 }
-
-/// Where Settings is: a connection's answer comes back there.
-const SETTINGS: &str = "/settings";
 
 /// Sends the signed-in user to the provider to connect their identity to their account
 /// (Settings), rather than to sign in: the account is the session's, never the URL's.
@@ -401,7 +409,7 @@ async fn begin(s: &Shared, ip: ClientIp, next: String, link: Option<i64>) -> Res
     }
     let provider = match oidc.provider(false).await {
         Ok(p) => p,
-        Err(e) => return unreachable(e),
+        Err(e) => return unreachable(SIGN_IN, e),
     };
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (url, state, nonce) = provider
@@ -460,15 +468,15 @@ pub async fn callback(
     let Some(oidc) = &s.auth.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let link = q
-        .state
-        .as_deref()
-        .and_then(|state| oidc.pending().get(state).and_then(|p| p.link));
-    let mut res = finish(&s, oidc, &headers, q).await.unwrap_or_else(|e| e);
-    if let Some(user) = link {
-        connected(&s, ip, user, &mut res);
-    } else {
-        auth::audit_sign_in(&s, ip, "oidc", None, &res);
+    let pending = q.state.as_deref().and_then(|state| oidc.take(state));
+    let link = pending.as_ref().and_then(|p| p.link);
+    let back = if link.is_some() { SETTINGS } else { SIGN_IN };
+    let mut res = finish(&s, oidc, &headers, q, pending, back)
+        .await
+        .unwrap_or_else(|e| e);
+    match link {
+        Some(user) => connected(&s, ip, user, &res),
+        None => auth::audit_sign_in(&s, ip, "oidc", None, &res),
     }
     match auth::set_cookie(&s, STATE_COOKIE, STATE_PATH, "", 0) {
         Ok(clear) => _ = res.headers_mut().append(header::SET_COOKIE, clear),
@@ -477,13 +485,17 @@ pub async fn callback(
     res
 }
 
+/// The rest of the callback, for the sign-in `pending` (taken for the callback's `state`);
+/// a refusal goes back to `back`.
 async fn finish(
     s: &Shared,
     oidc: &Oidc,
     headers: &HeaderMap,
     q: Callback,
+    pending: Option<Pending>,
+    back: &str,
 ) -> Result<Response, Response> {
-    let pending = q.state.as_deref().and_then(|state| oidc.take(state));
+    let refuse = |code, detail, why: &str| refuse_to(back, code, detail, why);
     // The provider's words only for a sign-in this server started: anyone can write them
     // into a link.
     if let (Some(error), Some(_)) = (&q.error, &pending) {
@@ -504,7 +516,10 @@ async fn finish(
     let Some(code) = q.code else {
         return Err(refuse("oidc_exchange", None, "the provider sent no code"));
     };
-    let provider = oidc.provider(false).await.map_err(unreachable)?;
+    let provider = oidc
+        .provider(false)
+        .await
+        .map_err(|e| unreachable(back, e))?;
     let tokens = provider
         .client
         .exchange_code(AuthorizationCode::new(code))
@@ -518,7 +533,7 @@ async fn finish(
         .set_pkce_verifier(pending.verifier)
         .request_async(&oidc.http)
         .await
-        .map_err(|e| exchange_failed(e, &oidc.config.redirect_uri()))?;
+        .map_err(|e| exchange_failed(e, &oidc.config.redirect_uri(), back))?;
     let Some(id_token) = tokens.extra_fields().id_token() else {
         return Err(refuse(
             "oidc_token",
@@ -532,7 +547,10 @@ async fn finish(
         Err(ClaimsVerificationError::SignatureVerification(
             SignatureVerificationError::NoMatchingKey,
         )) => {
-            let provider = oidc.provider(true).await.map_err(unreachable)?;
+            let provider = oidc
+                .provider(true)
+                .await
+                .map_err(|e| unreachable(back, e))?;
             identity(&provider.client, id_token, &pending.nonce, config)
         }
         found => found,
@@ -562,36 +580,27 @@ fn link(s: &Shared, user: i64, who: &Identity) -> Result<Response, Response> {
                 who.describe(),
                 other.user.id
             );
-            Err(refuse("oidc_already_linked", None, &why))
+            Err(refuse_to(SETTINGS, "oidc_already_linked", None, &why))
         }
         _ => {
             db::link_oidc(&conn, user, who.ids()).map_err(server_error)?;
             eprintln!("connected OIDC {} to account {user}", who.describe());
-            let mut res = Redirect::to(SETTINGS).into_response();
-            res.extensions_mut().insert(auth::Outcome::SignedIn(user));
-            Ok(res)
+            Ok(Redirect::to(SETTINGS).into_response())
         }
     }
 }
 
-/// A connection's answer: in the audit log, and a refusal goes back to Settings (the
-/// sign-in page would send a signed-in user on to the library, dropping why).
-fn connected(s: &Shared, ip: ClientIp, user: i64, res: &mut Response) {
+/// A connection's answer, in the audit log: connected (back to Settings), or why not.
+fn connected(s: &Shared, ip: ClientIp, user: i64, res: &Response) {
     match res.extensions().get::<auth::Outcome>() {
-        Some(auth::Outcome::SignedIn(_)) => {
-            auth::audit(s, ip, db::Who::Id(user), "oidc_linked", None);
-        }
         Some(auth::Outcome::Refused(code)) => {
             auth::audit(s, ip, db::Who::Id(user), "oidc_link_failed", Some(code));
-            let to = res.headers().get(header::LOCATION).and_then(|l| {
-                let query = l.to_str().ok()?.strip_prefix("/sign-in?")?;
-                HeaderValue::from_str(&format!("{SETTINGS}?{query}")).ok()
-            });
-            if let Some(to) = to {
-                res.headers_mut().insert(header::LOCATION, to);
-            }
         }
-        None => {}
+        _ if res.status().is_redirection() => {
+            auth::audit(s, ip, db::Who::Id(user), "oidc_linked", None);
+        }
+        // A server error: logged where it happened.
+        _ => {}
     }
 }
 
@@ -608,7 +617,9 @@ fn signed_in(s: &Shared, user: i64, id_token: &str, next: &str) -> Result<Respon
 fn exchange_failed<E: std::error::Error + Send + Sync + 'static>(
     e: RequestTokenError<E, StandardErrorResponse<CoreErrorResponseType>>,
     redirect_uri: &str,
+    back: &str,
 ) -> Response {
+    let refuse = |code, detail, why: &str| refuse_to(back, code, detail, why);
     match e {
         RequestTokenError::ServerResponse(r) => {
             let description = r.error_description().map(String::as_str);

@@ -7,7 +7,7 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
-use types::{AdminUser, AuditEntry, NewPassword, NewUser, RedirectUris, Role, UserChange, Users};
+use types::{AdminUser, AuditEntry, NewPassword, NewUser, RedirectUris, UserChange, Users};
 
 use crate::{
     ApiError, Shared,
@@ -62,7 +62,7 @@ pub async fn create_user(
         })?;
     let user = db::user(&conn, id).map_err(server_error)?;
     drop(conn);
-    auth::audit(&s, ip, Who::Id(admin.id), "user_created", Some(&name));
+    log(&s, ip, admin, "user_created", &name);
     user.map(Json)
         .ok_or_else(|| server_error("the new user is gone"))
 }
@@ -82,9 +82,9 @@ fn last_admin() -> Response {
     )
 }
 
-/// Whether turning off or deleting `user` would leave no admin who can sign in.
-fn is_last_admin(s: &Shared, user: &AdminUser, id: i64) -> Result<bool, Response> {
-    Ok(user.role == Role::Admin && db::last_admin(&s.db(), id).map_err(server_error)?)
+/// Records an admin's action in the audit log.
+fn log(s: &Shared, ip: ClientIp, admin: db::User, event: &str, detail: &str) {
+    auth::audit(s, ip, Who::Id(admin.id), event, Some(detail));
 }
 
 /// Changes a user's role or turns them off or on; never the last admin's.
@@ -96,24 +96,23 @@ pub async fn change_user(
     Json(b): Json<UserChange>,
 ) -> Result<Json<AdminUser>, Response> {
     let user = target(&s, id)?;
-    if b.disabled == Some(true) && is_last_admin(&s, &user, id)? {
-        return Err(last_admin());
+    if let Some(disabled) = b.disabled {
+        if !db::set_disabled(&mut s.db(), id, disabled).map_err(server_error)? {
+            return Err(last_admin());
+        }
+        let event = if disabled {
+            "user_disabled"
+        } else {
+            "user_enabled"
+        };
+        log(&s, ip, admin, event, &user.username);
     }
     if let Some(role) = b.role {
         if !db::set_role(&s.db(), id, role).map_err(server_error)? {
             return Err(last_admin());
         }
         let detail = format!("{}: {}", user.username, db::role_str(role));
-        auth::audit(&s, ip, Who::Id(admin.id), "role_changed", Some(&detail));
-    }
-    if let Some(disabled) = b.disabled {
-        db::set_disabled(&mut s.db(), id, disabled).map_err(server_error)?;
-        let event = if disabled {
-            "user_disabled"
-        } else {
-            "user_enabled"
-        };
-        auth::audit(&s, ip, Who::Id(admin.id), event, Some(&user.username));
+        log(&s, ip, admin, "role_changed", &detail);
     }
     target(&s, id).map(Json)
 }
@@ -134,17 +133,10 @@ pub async fn delete_user(
             "The first admin can't be deleted. Turn the account off instead.",
         ));
     }
-    if is_last_admin(&s, &user, id)? {
+    if !db::delete_user(&s.db(), id).map_err(server_error)? {
         return Err(last_admin());
     }
-    db::delete_user(&s.db(), id).map_err(server_error)?;
-    auth::audit(
-        &s,
-        ip,
-        Who::Id(admin.id),
-        "user_deleted",
-        Some(&user.username),
-    );
+    log(&s, ip, admin, "user_deleted", &user.username);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -160,13 +152,7 @@ pub async fn set_password(
     auth::valid_password(&b.password)?;
     let hashed = hashing(move || hash(&b.password)).await?;
     db::set_password(&mut s.db(), id, &hashed).map_err(server_error)?;
-    auth::audit(
-        &s,
-        ip,
-        Who::Id(admin.id),
-        "password_reset",
-        Some(&user.username),
-    );
+    log(&s, ip, admin, "password_reset", &user.username);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -179,19 +165,14 @@ pub async fn unlink_oidc(
 ) -> Result<StatusCode, Response> {
     let user = target(&s, id)?;
     db::unlink_oidc(&s.db(), id).map_err(server_error)?;
-    auth::audit(
-        &s,
-        ip,
-        Who::Id(admin.id),
-        "oidc_unlinked",
-        Some(&user.username),
-    );
+    log(&s, ip, admin, "oidc_unlinked", &user.username);
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
+    use types::Role;
 
     use super::*;
     use crate::auth::tests::{call, on, server, set_up};

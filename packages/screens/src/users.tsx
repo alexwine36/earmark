@@ -4,7 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { type FormEvent, useCallback, useState } from "react";
 import { dateTime, useAct, useLoaded } from "./account";
 import type { DataClient } from "./client";
-import { Field } from "./sign-in";
+import { Field, MIN_PASSWORD } from "./sign-in";
 
 type Act = ReturnType<typeof useAct>[0];
 
@@ -134,7 +134,7 @@ function UserRow({
               label={`New password for ${u.username}`}
               type="password"
               autoComplete="new-password"
-              minLength={8}
+              minLength={MIN_PASSWORD}
             />
           </div>
           <Button type="submit" variant="outline">
@@ -176,7 +176,7 @@ function NewUserForm({ onAdd }: { onAdd: (user: NewUser) => Promise<void> }) {
         label="Password"
         type="password"
         autoComplete="new-password"
-        minLength={8}
+        minLength={MIN_PASSWORD}
         required={false}
         hint="Optional: without one, they sign in only through the provider."
       />

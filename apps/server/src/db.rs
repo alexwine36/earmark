@@ -1529,12 +1529,24 @@ pub fn reset_password(
          WHERE username = ?1",
         params![username, hash, admin],
     )?;
-    tx.execute(
-        "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?1)",
-        [username],
-    )?;
+    let id = tx
+        .query_row(
+            "SELECT id FROM users WHERE username = ?1",
+            [username],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = id {
+        end_sessions(&tx, id)?;
+    }
     tx.commit()?;
     Ok(n == 1)
+}
+
+/// Signs `user` out everywhere: after a password change, or when they are turned off.
+fn end_sessions(conn: &Connection, user: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
+    Ok(())
 }
 
 /// Every username, in order.
@@ -1708,17 +1720,32 @@ pub fn create_user(
     Ok((n == 1).then(|| conn.last_insert_rowid()))
 }
 
-/// Turns an account off (its sessions end) or on.
-pub fn set_disabled(conn: &mut Connection, user: i64, disabled: bool) -> rusqlite::Result<()> {
+/// Whether `user` is an admin, and the last who can sign in.
+fn is_last_admin(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
+    let admin: bool = conn.query_row(
+        "SELECT role = 'admin' FROM users WHERE id = ?1",
+        [user],
+        |r| r.get(0),
+    )?;
+    Ok(admin && last_admin(conn, user)?)
+}
+
+/// Turns an account off (its sessions end) or on, unless that would turn off the last
+/// admin who can sign in; whether it was done.
+pub fn set_disabled(conn: &mut Connection, user: i64, disabled: bool) -> rusqlite::Result<bool> {
     let tx = conn.transaction()?;
+    if disabled && is_last_admin(&tx, user)? {
+        return Ok(false);
+    }
     tx.execute(
         "UPDATE users SET disabled = ?2 WHERE id = ?1",
         params![user, disabled],
     )?;
     if disabled {
-        tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
+        end_sessions(&tx, user)?;
     }
-    tx.commit()
+    tx.commit()?;
+    Ok(true)
 }
 
 /// Sets an account's local password, and ends its sessions.
@@ -1728,14 +1755,18 @@ pub fn set_password(conn: &mut Connection, user: i64, hash: &str) -> rusqlite::R
         "UPDATE users SET password_hash = ?2 WHERE id = ?1",
         params![user, hash],
     )?;
-    tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
+    end_sessions(&tx, user)?;
     tx.commit()
 }
 
-/// Deletes an account with its sessions, keys and positions.
-pub fn delete_user(conn: &Connection, user: i64) -> rusqlite::Result<()> {
+/// Deletes an account with its sessions, keys and positions, unless it is the last admin
+/// who can sign in; whether it was deleted.
+pub fn delete_user(conn: &Connection, user: i64) -> rusqlite::Result<bool> {
+    if is_last_admin(conn, user)? {
+        return Ok(false);
+    }
     conn.execute("DELETE FROM users WHERE id = ?1", [user])?;
-    Ok(())
+    Ok(true)
 }
 
 /// Forgets the account's OIDC identity: the provider no longer signs in to it.
@@ -1794,7 +1825,7 @@ pub fn delete_api_key(conn: &Connection, user: i64, id: i64) -> rusqlite::Result
 }
 
 /// The user of an API key (its hash) that hasn't expired, unless they are turned off; its
-/// use is recorded.
+/// use is recorded, at most hourly (as sessions' are), not on every request.
 pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Option<User>> {
     let user = conn
         .query_row(
@@ -1811,7 +1842,8 @@ pub fn key_user(conn: &Connection, hash: &str, now: u64) -> rusqlite::Result<Opt
         .optional()?;
     if user.is_some() {
         conn.execute(
-            "UPDATE api_keys SET last_used_at = ?2 WHERE key_hash = ?1",
+            "UPDATE api_keys SET last_used_at = ?2
+             WHERE key_hash = ?1 AND coalesce(last_used_at <= ?2 - 3600, 1)",
             params![hash, now],
         )?;
     }

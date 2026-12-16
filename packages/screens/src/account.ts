@@ -58,6 +58,10 @@ export function useAuth(client: DataClient): AuthStatus | undefined {
   return useLoaded(useCallback(() => client.auth(), [client]))[0];
 }
 
+/** A refusal's words for the screen: the server's message, when it gave one. */
+export const errorMessage = (e: unknown) =>
+  e instanceof Error ? e.message : String(e);
+
 /**
  * Runs a change (`act`) and then `reload`s; `error`: the server's message when it was
  * refused, shown until the next change.
@@ -71,7 +75,7 @@ export function useAct(reload: () => void) {
         await change();
         reload();
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorMessage(e));
       }
     },
     [reload],

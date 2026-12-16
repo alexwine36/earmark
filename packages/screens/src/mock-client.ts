@@ -333,10 +333,11 @@ export function mockClient(
     if (!u) throw new Error("There's no such user.");
     return u;
   };
-  const lastAdmin = (id: string) =>
-    !users.some((u) => u.id !== id && u.role === "admin" && !u.disabled);
   const refuseLastAdmin = (u: AdminUser) => {
-    if (u.role === "admin" && lastAdmin(u.id))
+    const others = users.some(
+      (o) => o.id !== u.id && o.role === "admin" && !o.disabled,
+    );
+    if (u.role === "admin" && !others)
       throw new Error(
         "This is the last admin: make someone else an admin first.",
       );

@@ -8,8 +8,11 @@ import {
   useId,
   useState,
 } from "react";
-import { useAuth } from "./account";
+import { errorMessage, useAuth } from "./account";
 import type { DataClient, OidcSignIn } from "./client";
+
+/** The server's shortest password. */
+export const MIN_PASSWORD = 8;
 
 /** The provider's own words are cut here: anyone can put them in a link to this page. */
 const MAX_DETAIL = 200;
@@ -150,7 +153,7 @@ export function SetupScreen({
         label="Password"
         type="password"
         autoComplete="new-password"
-        minLength={8}
+        minLength={MIN_PASSWORD}
         hint="At least 8 characters."
       />
     </AccountForm>
@@ -197,7 +200,7 @@ function AccountForm({
       });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
       setBusy(false);
     }
   };
