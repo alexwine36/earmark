@@ -1403,6 +1403,30 @@ export const ResumeAfterAPause: Story = {
   },
 };
 
+/** Paused and played again hours later in the same visit: the same rewind. */
+export const ResumeAfterAPauseHere: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 3, ms: start(3) + 8000, mode: "listen" })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Pause" }));
+    await expect(playhead()).toBeGreaterThan(start(3) + 7000);
+    const now = Date.now;
+    Date.now = () => now() + 2 * 3_600_000;
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Play" }));
+      await waitFor(() => {
+        expect(playhead()).toBeLessThan(start(3));
+        expect(playhead()).toBeGreaterThan(start(3) - 3000);
+      });
+    } finally {
+      Date.now = now;
+    }
+  },
+};
+
 /** Reading a book with no map (reprocessing) keeps the listening time it had. */
 export const ReadingKeepsListeningTime: Story = {
   args: (() => {

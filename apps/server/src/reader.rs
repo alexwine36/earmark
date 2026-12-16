@@ -326,6 +326,11 @@ pub async fn save_position(
     UrlPath(id): UrlPath<db::BookId>,
     Json(p): Json<Position>,
 ) -> Result<StatusCode, ApiError> {
+    // A speed the players offer, give or take: the browser refuses far ones, and the book
+    // wouldn't open at it.
+    if p.rate.is_some_and(|r| !(0.5..=4.0).contains(&r)) {
+        return Err((StatusCode::BAD_REQUEST, "rate is from 0.5 to 4".to_owned()));
+    }
     let pct = text_pct(&s, id, &p.block_id);
     if db::save_position(&s.db(), user.id, id, &p, pct).map_err(internal)? {
         Ok(StatusCode::NO_CONTENT)
