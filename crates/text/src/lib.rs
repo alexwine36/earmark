@@ -122,8 +122,8 @@ pub fn read_language(path: &Path) -> Result<String> {
 }
 
 /// What the OPF says about the book, for the library: the first `dc:title`, every
-/// `dc:creator` and every `dc:identifier`, trimmed, empty ones left out, and the first
-/// `dc:description` as written (often HTML: see [`plain_text`]).
+/// `dc:creator` but narrators and every `dc:identifier`, trimmed, empty ones left out, and
+/// the first `dc:description` as written (often HTML: see [`plain_text`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub title: Option<String>,
@@ -133,6 +133,14 @@ pub struct Metadata {
     /// (EPUB 2) or `file-as` refinement (EPUB 3).
     pub author_sort: Option<String>,
     pub description: Option<String>,
+    /// The series: an EPUB 3 `belongs-to-collection` of `collection-type` `series`, else
+    /// Calibre's `calibre:series`.
+    pub series: Option<String>,
+    /// Its number in the series as written ("2", "1.0"): the collection's
+    /// `group-position`, else `calibre:series_index`.
+    pub series_number: Option<String>,
+    /// The `dc:creator`s with role `nrt`, joined by ", ".
+    pub narrator: Option<String>,
 }
 
 /// The book's [`Metadata`] without reading its text.
@@ -159,36 +167,67 @@ fn metadata_of(doc: &roxmltree::Document) -> Metadata {
             .map(String::from)
             .collect::<Vec<_>>()
     };
-    let author_sort = named("creator").find(|n| text(*n).is_some()).and_then(|c| {
+    // An EPUB 2 attribute (`opf:file-as`), else the EPUB 3 `<meta refines>` of that property.
+    let property = |n: roxmltree::Node<'_, '_>, property: &str| {
         let refined = || {
-            let id = format!("#{}", c.attribute("id")?);
+            let id = format!("#{}", n.attribute("id")?);
             named("meta")
                 .find(|m| {
-                    m.attribute("refines") == Some(&id)
-                        && m.attribute("property") == Some("file-as")
+                    m.attribute("refines") == Some(&id) && m.attribute("property") == Some(property)
                 })
                 .and_then(text)
         };
-        c.attributes()
-            .find(|a| a.name() == "file-as")
+        n.attributes()
+            .find(|a| a.name() == property)
             .map(|a| a.value().trim())
             .filter(|v| !v.is_empty())
             .or_else(refined)
-            // Calibre's placeholder for an author it doesn't know.
-            .filter(|s| !s.eq_ignore_ascii_case("unknown"))
             .map(String::from)
+    };
+    let narrates = |c: &roxmltree::Node<'_, '_>| property(*c, "role").as_deref() == Some("nrt");
+    let (narrators, creators): (Vec<_>, Vec<_>) = named("creator")
+        .filter(|c| text(*c).is_some())
+        .partition(narrates);
+    let author_sort = creators
+        .first()
+        .and_then(|c| property(*c, "file-as"))
+        // Calibre's placeholder for an author it doesn't know.
+        .filter(|s| !s.eq_ignore_ascii_case("unknown"));
+    let calibre = |name: &str| {
+        named("meta")
+            .find(|m| m.attribute("name") == Some(name))
+            .and_then(|m| m.attribute("content"))
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(String::from)
+    };
+    let collection = named("meta").find(|m| {
+        m.attribute("property") == Some("belongs-to-collection")
+            && text(*m).is_some()
+            && property(*m, "collection-type").as_deref() == Some("series")
     });
-    Metadata {
-        title: all("title").into_iter().next(),
-        // A trailing separator, as in "Randall Munroe;", isn't part of the name.
-        authors: all("creator")
+    let (series, series_number) = match collection {
+        Some(c) => (text(c).map(String::from), property(c, "group-position")),
+        None => (calibre("calibre:series"), calibre("calibre:series_index")),
+    };
+    let names = |nodes: Vec<roxmltree::Node<'_, '_>>| -> Vec<String> {
+        nodes
             .into_iter()
+            .filter_map(text)
+            // A trailing separator, as in "Randall Munroe;", isn't part of the name.
             .map(|a| a.trim_end_matches([',', ';', ' ']).to_owned())
             .filter(|a| !a.is_empty())
-            .collect(),
+            .collect()
+    };
+    Metadata {
+        title: all("title").into_iter().next(),
+        authors: names(creators),
         identifiers: all("identifier"),
         author_sort,
         description: all("description").into_iter().next(),
+        series,
+        series_number,
+        narrator: Some(names(narrators).join(", ")).filter(|n| !n.is_empty()),
     }
 }
 
@@ -1049,6 +1088,43 @@ mod tests {
     }
 
     #[test]
+    fn reads_series_and_narrator() {
+        let meta = |m: &str| {
+            let opf = format!(
+                r#"<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{m}</metadata></package>"#
+            );
+            let m = metadata_of(&roxmltree::Document::parse(&opf).unwrap());
+            (m.series, m.series_number, m.narrator, m.authors)
+        };
+        let s = |x: &str| Some(x.to_string());
+        // EPUB 3 collection wins over Calibre's; a `set` collection isn't a series.
+        let epub3 = r##"<dc:creator id="a">Frank Herbert</dc:creator><dc:creator id="n">Scott Brick</dc:creator><meta refines="#n" property="role">nrt</meta><meta property="belongs-to-collection" id="s">Box</meta><meta refines="#s" property="collection-type">set</meta><meta property="belongs-to-collection" id="c">Dune</meta><meta refines="#c" property="collection-type">series</meta><meta refines="#c" property="group-position">2</meta><meta name="calibre:series" content="Other"/>"##;
+        assert_eq!(
+            meta(epub3),
+            (
+                s("Dune"),
+                s("2"),
+                s("Scott Brick"),
+                vec!["Frank Herbert".into()]
+            )
+        );
+        let epub2 = r#"<dc:creator opf:role="aut">Howard Zinn</dc:creator><dc:creator opf:role="nrt">Jeff Zinn</dc:creator><dc:creator opf:role="nrt">Matt Damon</dc:creator><meta name="calibre:series" content="People's History"/><meta name="calibre:series_index" content="1.0"/>"#;
+        assert_eq!(
+            meta(epub2),
+            (
+                s("People's History"),
+                s("1.0"),
+                s("Jeff Zinn, Matt Damon"),
+                vec!["Howard Zinn".into()]
+            )
+        );
+        assert_eq!(
+            meta("<dc:creator>Plato</dc:creator>"),
+            (None, None, None, vec!["Plato".into()])
+        );
+    }
+
+    #[test]
     fn creators_keep_their_names_without_a_trailing_separator() {
         let opf = r#"<package><metadata><dc:creator>Randall Munroe;</dc:creator><dc:creator>Penn &amp; Teller</dc:creator><dc:creator>Pratchett, Terry &amp; Gaiman, Neil,</dc:creator></metadata></package>"#;
         let opf = opf.replace(
@@ -1311,6 +1387,7 @@ mod tests {
                 identifiers: vec!["9781405953207".into()],
                 author_sort: None,
                 description: Some("<p>Hi.</p>".into()),
+                ..Metadata::default()
             }
         );
         assert_eq!(
