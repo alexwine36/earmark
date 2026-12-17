@@ -37,7 +37,8 @@ enum Cmd {
         #[arg(long, default_value_t = 20)]
         validate: usize,
         /// Continuous 10-minute stretches to transcribe in full after syncing, checking the
-        /// map's time for every Whisper segment in them (`--dense` alone: 3).
+        /// map's time for every Whisper segment in them (`--dense` alone: 3), plus the
+        /// opening 10 minutes, reported on their own.
         #[arg(long, default_value_t = 0, num_args = 0..=1, default_missing_value = "3")]
         dense: usize,
         #[arg(long, default_value = "block-map.json")]
@@ -518,10 +519,20 @@ fn dense(
     const STRETCH_MS: u64 = 600_000;
     const PIECE_MS: u64 = 28_000; // with pick_chunk's slack, inside Whisper's 30 s window
     let total = ctx.tl.total_ms();
-    let (mut points, mut heard_segments) = (Vec::new(), 0);
-    // Centred in n even slots: the first is past chapter 1's front matter in any real book.
-    for centre in resolver::spread(0, total, n) {
-        let mut t = centre.saturating_sub(STRETCH_MS / 2);
+    let (mut points, mut opening, mut heard_segments) = (Vec::new(), Vec::new(), 0);
+    // Centred in n even slots, the first past chapter 1's front matter in any real book;
+    // then the opening, where the front matter comes before the first anchor.
+    let starts = resolver::spread(0, total, n)
+        .into_iter()
+        .map(|centre| centre.saturating_sub(STRETCH_MS / 2))
+        .chain([0]);
+    for (k, mut t) in starts.enumerate() {
+        let is_opening = k == n;
+        let points = if is_opening {
+            &mut opening
+        } else {
+            &mut points
+        };
         let end = (t + STRETCH_MS).min(total);
         println!("\ndense stretch {}..{}:", fmt_ms(t), fmt_ms(end));
         while t < end {
@@ -532,7 +543,7 @@ fn dense(
                 continue;
             };
             let segs = clock.time("transcribe", || eng.transcribe(&chunk.samples))?;
-            heard_segments += segs.len();
+            heard_segments += if is_opening { 0 } else { segs.len() };
             for (i, s) in segs.iter().enumerate() {
                 // A short line ("Who are you?") is found all over the book: look it up with
                 // the text after it; the match still starts where it does.
@@ -577,13 +588,19 @@ fn dense(
             b.segments, b.p50_s, b.p90_s, b.signed_mean_s
         );
     }
+    // Its max means little: an opening's publisher blurb is often found elsewhere in the book.
+    let opening = Stats::of(&opening);
+    println!(
+        "  opening 10 min: {} segments, p50 {:.1} s, p90 {:.1} s, max {:.1} s, mean {:+.1} s",
+        opening.segments, opening.p50_s, opening.p90_s, opening.max_s, opening.signed_mean_s
+    );
     let buckets: Vec<_> = buckets
         .iter()
         .map(|(label, stats)| serde_json::json!({ "within": label, "stats": stats }))
         .collect();
-    Ok(
-        serde_json::json!({ "heard_segments": heard_segments, "all": all, "by_anchor_distance": buckets }),
-    )
+    Ok(serde_json::json!({
+        "heard_segments": heard_segments, "all": all, "by_anchor_distance": buckets, "opening": opening,
+    }))
 }
 
 /// The next of a fixed pseudo-random sequence, so runs pick the same spots.
@@ -667,7 +684,7 @@ mod tests {
                 score: 1.0,
             })
             .collect();
-        let res = narration.resolve(&samples, &Params::default());
+        let res = narration.resolve(&samples, &[], &Params::default());
         let book: String = blocks.join(" ");
         // Chars 250..320 are on the map at 25 s; heard at 28 s, the map is 3 s early, and
         // the nearest anchor (20 s) is 8 s away.

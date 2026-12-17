@@ -2,7 +2,8 @@
 //!
 //! Audio and text move forward together, so the anchors are the longest chain of matches
 //! that increase in both time and book offset at a plausible reading speed. Blocks between
-//! two close anchors get times by linear interpolation; anything else is unresolved.
+//! two close anchors get times by interpolation, allowing for the narrator's pause before
+//! each block; anything else is unresolved.
 
 pub use types::{BlockMap, MappedBlock, State};
 
@@ -48,6 +49,8 @@ pub struct Resolution {
     pub states: Vec<State>,
     /// Start time of each block; `None` when unresolved.
     pub times: Vec<Option<u64>>,
+    /// (char offset, pause before it plus every pause before that, ms), increasing.
+    pauses: Vec<(u32, u64)>,
     max_gap_ms: u64,
     max_speech_chars_per_sec: f64,
 }
@@ -147,13 +150,30 @@ pub fn spread(from_ms: u64, to_ms: u64, n: usize) -> Vec<u64> {
 }
 
 /// `block_starts`: global char offset of each block plus the total length at the end.
-pub fn resolve(samples: &[Sample], block_starts: &[u32], p: &Params) -> Resolution {
+/// `pauses_ms`: the narrator's pause before each block (none past its end, or before an
+/// empty block).
+pub fn resolve(
+    samples: &[Sample],
+    block_starts: &[u32],
+    pauses_ms: &[u32],
+    p: &Params,
+) -> Resolution {
     let anchors = chain(samples, p);
     let n_blocks = block_starts.len() - 1;
+    let pauses = block_starts
+        .windows(2)
+        .zip(pauses_ms)
+        .filter(|(w, _)| w[1] > w[0])
+        .scan(0, |total, (w, &ms)| {
+            *total += u64::from(ms);
+            Some((w[0], *total))
+        })
+        .collect();
     let mut r = Resolution {
         anchors,
         states: vec![State::Unresolved; n_blocks],
         times: vec![None; n_blocks],
+        pauses,
         max_gap_ms: p.max_gap_ms,
         max_speech_chars_per_sec: p.max_speech_chars_per_sec,
     };
@@ -237,20 +257,46 @@ impl Resolution {
         (b.0 - a.0 <= self.max_gap_ms).then_some((a, b))
     }
 
+    /// The pauses before chars up to `off`, in ms.
+    fn paused_by(&self, off: u32) -> u64 {
+        let k = self.pauses.partition_point(|p| p.0 <= off);
+        k.checked_sub(1).map_or(0, |k| self.pauses[k].1)
+    }
+
     pub fn char_to_time(&self, off: u32) -> Option<u64> {
         let (a, b) = self.bracket(|a| a.1 as u64, off as u64)?;
-        if b.1 == a.1 {
-            return Some(a.0);
-        }
-        Some(a.0 + ((off - a.1) as f64 / (b.1 - a.1) as f64 * (b.0 - a.0) as f64) as u64)
+        Some(self.between(a, b, off))
     }
 
     pub fn time_to_char(&self, t: u64) -> Option<u32> {
         let (a, b) = self.bracket(|a| a.0, t)?;
-        if b.0 == a.0 {
-            return Some(a.1);
+        // The last char `between` puts at or before `t`: it increases from `a` to `b`.
+        let (mut lo, mut hi) = (a.1, b.1);
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            if self.between(a, b, mid) <= t {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
         }
-        Some(a.1 + ((t - a.0) as f64 / (b.0 - a.0) as f64 * (b.1 - a.1) as f64) as u32)
+        Some(lo)
+    }
+
+    /// When char `off` is read, from anchors `a` and `b` around it: the narrator reads at an
+    /// even pace and pauses before each block, the pauses taking at most half the time between
+    /// the anchors, so close anchors still spread.
+    fn between(&self, a: (u64, u32), b: (u64, u32), off: u32) -> u64 {
+        if b.1 == a.1 {
+            return a.0;
+        }
+        let span = (b.0 - a.0) as f64;
+        let paused = (self.paused_by(b.1) - self.paused_by(a.1)) as f64;
+        // With no pause this is NaN or infinite, and `min` makes it 1.
+        let scale = (span / 2.0 / paused).min(1.0);
+        let before = (self.paused_by(off) - self.paused_by(a.1)) as f64 * scale;
+        let reading = span - paused * scale;
+        a.0 + ((off - a.1) as f64 / (b.1 - a.1) as f64 * reading + before) as u64
     }
 
     /// The map for blocks with these ids, in book order. `block_at` maps a char offset to
@@ -378,7 +424,7 @@ mod tests {
             max_gap_ms: 30_000,
             ..Params::default()
         };
-        let r = resolve(&[s(1_000, 10), s(20_000, 295 + 10)], &starts, &p);
+        let r = resolve(&[s(1_000, 10), s(20_000, 295 + 10)], &starts, &[], &p);
         assert_eq!(
             r.states,
             [
@@ -412,13 +458,40 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_before_a_block_moves_the_times_around_it() {
+        // Three blocks of 100 chars read in 20 s, with a 4 s pause before the third (a
+        // heading): 16 s of reading, so the second block starts at 5.3 s, not 6.7 s, and the
+        // third at 14.7 s, not 13.3 s.
+        let starts = [0, 100, 200, 300];
+        let r = resolve(
+            &[s(0, 0), s(20_000, 300)],
+            &starts,
+            &[0, 0, 4_000],
+            &Params::default(),
+        );
+        assert_eq!(r.times, [Some(0), Some(5_333), Some(14_666)]);
+        // Time back to text: the pause belongs to the end of the second block.
+        assert_eq!(r.time_to_char(14_666), Some(200));
+        assert_eq!(r.time_to_char(12_000), Some(199));
+        assert_eq!(r.time_to_char(5_333), Some(100));
+        // Anchors 2 s apart: the pause takes at most half the time, 1 s.
+        let close = resolve(
+            &[s(0, 0), s(2_000, 300)],
+            &starts,
+            &[0, 0, 4_000],
+            &Params::default(),
+        );
+        assert_eq!(close.block_to_time(2), Some(1_666));
+    }
+
+    #[test]
     fn far_apart_anchors_leave_blocks_unresolved_and_ask_for_samples() {
         let starts = [0, 100, 200, 300];
         let p = Params {
             max_gap_ms: 10_000,
             ..Params::default()
         };
-        let r = resolve(&[s(5_000, 10), s(65_000, 210)], &starts, &p);
+        let r = resolve(&[s(5_000, 10), s(65_000, 210)], &starts, &[], &p);
         assert_eq!(
             r.states,
             [State::Anchored, State::Unresolved, State::Anchored]
@@ -439,6 +512,7 @@ mod tests {
         let r = resolve(
             &[s(0, 0), s(120_000, 5100), s(240_000, 6600)],
             &starts,
+            &[],
             &Params::default(),
         );
         assert_eq!(r.anchors.len(), 3);
@@ -493,7 +567,7 @@ mod tests {
                     score: 0.9,
                 });
             }
-            let res = resolve(&samples, &starts, &Params::default());
+            let res = resolve(&samples, &starts, &[], &Params::default());
             progress = progress.after(res.anchors.len());
             next = policy.refine(&res, &sampled, total_ms, progress);
             resolved = res

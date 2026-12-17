@@ -191,6 +191,8 @@ pub struct CachedBook {
     pub book: Book,
     pub index: Index,
     pub narration: Narration,
+    /// The narrator's pause before each block, ms.
+    pub pauses: Vec<u32>,
 }
 
 /// The book's text in the order it's narrated: a note (`text::Block::read_at`) is read at
@@ -203,6 +205,11 @@ pub struct Narration {
     /// (index offset, narrated offset) where each stretch read in book order starts, sorted.
     runs: Vec<(u32, u32)>,
 }
+
+/// The narrator's pause before a paragraph and before a heading, fitted to the dense check
+/// on the sample books (docs/design.md, "Measured accuracy").
+const PARAGRAPH_PAUSE_MS: u32 = 250;
+const HEADING_PAUSE_MS: u32 = 4_000;
 
 impl Narration {
     /// `s`: the index's block starts; `read_at`: each block's `text::Block::read_at`.
@@ -255,9 +262,10 @@ impl Narration {
             .map_or(offset, |&(from, at)| at + offset.saturating_sub(from))
     }
 
-    /// Resolves `samples`, whose offsets are the index's, in narrated order.
+    /// Resolves `samples`, whose offsets are the index's, in narrated order. `pauses`: the
+    /// narrator's pause before each block (`resolver::resolve`).
     #[must_use]
-    pub fn resolve(&self, samples: &[Sample], params: &Params) -> Resolution {
+    pub fn resolve(&self, samples: &[Sample], pauses: &[u32], params: &Params) -> Resolution {
         let samples: Vec<Sample> = samples
             .iter()
             .map(|s| Sample {
@@ -265,7 +273,7 @@ impl Narration {
                 ..*s
             })
             .collect();
-        resolver::resolve(&samples, &self.starts, params)
+        resolver::resolve(&samples, &self.starts, pauses, params)
     }
 
     /// The block narrated at `offset`: for a note's text, the block that refers to it.
@@ -283,12 +291,21 @@ impl CachedBook {
         let book = text::read_epub(epub.as_ref()).with_context(|| format!("reading {epub}"))?;
         let index = Index::from_book(&book);
         let read_at: Vec<_> = book.blocks.iter().map(|b| b.read_at).collect();
+        let pauses = book
+            .blocks
+            .iter()
+            .map(|b| match b.kind {
+                text::Kind::Heading => HEADING_PAUSE_MS,
+                _ => PARAGRAPH_PAUSE_MS,
+            })
+            .collect();
         let narration = Narration::new(index.block_starts(), &read_at);
         Ok(Self {
             epub: epub.into(),
             book,
             index,
             narration,
+            pauses,
         })
     }
 }
@@ -400,7 +417,7 @@ pub fn round(
     total_ms: u64,
     progress: Progress,
 ) -> Round {
-    let resolution = book.narration.resolve(samples, params);
+    let resolution = book.narration.resolve(samples, &book.pauses, params);
     let map = resolution.block_map(book.book.blocks.iter().map(|b| b.id.to_string()), |o| {
         book.narration.block_at(o)
     });
@@ -440,7 +457,7 @@ mod tests {
                 score: 0.9,
             })
             .collect();
-        let res = n.resolve(&samples, &Params::default());
+        let res = n.resolve(&samples, &[], &Params::default());
         assert_eq!(res.anchors.len(), samples.len(), "no sample lost");
         // Halfway through the note, 20 s in: the reader is in the block that refers to it.
         assert_eq!(res.char_to_time(n.offset(350)), Some(20_000));
