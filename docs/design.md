@@ -37,12 +37,12 @@ Sampling first, then refining, keeps the cost low. The error of a guessed block 
 
 | Book | Segments placed | p50 | p90 | Max | Signed mean | p50 / p90, 0–30 s from an anchor | p50 / p90, 30–60 s |
 |---|---|---|---|---|---|---|---|
-| Mythos (15.4 h) | 278/330 | 1.5 s | 5.2 s | 29.1 s | −0.6 s | 1.1 / 4.2 s | 2.4 / 5.5 s |
-| Franklin (24.7 h) | 266/303 | 1.3 s | 3.5 s | 8.1 s | +0.0 s | 0.9 / 3.0 s | 1.6 / 3.7 s |
+| Mythos (15.4 h) | 277/330 | 1.5 s | 5.1 s | 29.1 s | −0.6 s | 1.0 / 4.1 s | 2.4 / 5.5 s |
+| Franklin (24.7 h) | 265/303 | 1.3 s | 3.5 s | 8.1 s | +0.0 s | 0.9 / 3.0 s | 1.6 / 3.7 s |
 | Unruly (11.7 h) | 362/398 | 0.8 s | 2.5 s | 8.6 s | −0.2 s | 0.7 / 2.0 s | 1.0 / 3.4 s |
-| Leonardo (9.2 h, 36 MP3s) | 318/360 | 2.9 s | 14.7 s | 636.7 s | −1.5 s | 2.1 / 8.6 s | 11.8 / 23.1 s |
+| Leonardo (9.2 h, 36 MP3s) | 308/360 | 2.9 s | 14.7 s | 33.0 s | +0.5 s | 2.0 / 8.6 s | 11.8 / 23.1 s |
 
-There is no overall bias. The error grows with the distance from the nearest anchor, which is never more than about 60 s at this spacing. On Leonardo the map runs 20–30 s early for a minute at a time. Its 636.7 s maximum is one ambiguous match: a figure caption that the narrator reads and that also appears elsewhere in the book. Segments too short to place (under 60 chars, even with the text after them) are skipped.
+There is no overall bias. The error grows with the distance from the nearest anchor, which is never more than about 60 s at this spacing. On Leonardo the map runs 20–33 s early for a minute at a time, 25–57 s from an anchor. Some segments can't be placed, and the check skips them: those under 60 chars even with the text after them, and those whose text appears almost as well somewhere else in the book (such as a figure caption printed twice).
 
 ## Crates
 
