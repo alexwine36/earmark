@@ -137,4 +137,27 @@ xcrun devicectl device install app --device <udid> src-tauri/gen/apple/build/arm
 
 The team ID comes only from `APPLE_DEVELOPMENT_TEAM`. A device build writes it into `gen/apple/…/project.pbxproj`; drop those `DEVELOPMENT_TEAM` lines before committing. The server listens on every interface, so the phone reaches it at the Mac's LAN address. The phone asks once for local-network access.
 
+## TestFlight
+
+Each release (`vX.Y.Z`) builds the app on a macOS runner and uploads it to TestFlight (`.github/workflows/testflight.yml`, called from `release.yml` next to the image). The App Store Connect record is "Earmark Read" (the name "Earmark" was taken); the bundle ID is `app.earmark.mobile` and the home-screen name stays "Earmark".
+
+**One-time setup (Apple).**
+- App ID `app.earmark.mobile` registered for the team, and the "Earmark Read" app record using it.
+- An App Store Connect API key with the **Admin** role (App Store Connect › Users and Access › Integrations › Team Keys). Admin is what lets `xcodebuild -allowProvisioningUpdates` create the cloud-managed distribution certificate and the App Store profile, so no `.p12` or profile is kept anywhere. The `.p8` downloads once.
+
+**Secrets and variable** (repo settings, or `gh`):
+
+```sh
+gh secret set APP_STORE_CONNECT_API_KEY_P8 < AuthKey_<KEYID>.p8    # the .p8 file
+gh secret set APP_STORE_CONNECT_KEY_ID --body <KEYID>
+gh secret set APP_STORE_CONNECT_ISSUER_ID --body <issuer id>       # top of the Team Keys page
+gh variable set APPLE_DEVELOPMENT_TEAM --body <team id>
+```
+
+**What a run does.** Writes the key to `~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8`, then `tauri ios build --export-method app-store-connect` with `APPLE_API_KEY`/`APPLE_API_ISSUER`/`APPLE_API_KEY_PATH` (Tauri passes them to `xcodebuild` with `-allowProvisioningUpdates`) and `APPLE_DEVELOPMENT_TEAM`, then `xcrun altool --upload-app` with the same key. The version is set at build time with `--config`: `CFBundleShortVersionString` is the release's version, `CFBundleVersion` the UTC date and time (`YYYYMMDD.HHMM`), which only grows. `tauri.conf.json` and `package.json` stay at `0.0.0`; the app isn't a monochange package. `Info.ios.plist` sets `ITSAppUsesNonExemptEncryption` to false (only the system's HTTPS), so a build doesn't wait on the export-compliance question.
+
+**By hand.** Actions › TestFlight › Run workflow, pick a branch and type a version (`gh workflow run testflight.yml --ref <branch> -f version=X.Y.Z`). Also the way to retry a release whose upload failed: rerunning the release workflow doesn't build the app again once the image is published.
+
+**Testers.** After upload, App Store Connect processes the build (minutes to an hour). Internal testers (people on the team in App Store Connect, up to 100) get it at once: TestFlight › Internal Testing › add a group and its testers, with automatic distribution on. External testers need a group under External Testing, and the first build of each version goes through Beta App Review. Testers install the TestFlight app and accept the email invite.
+
 CI: the gated `mobile` job (changes under `apps/mobile`) runs biome, `tsc` and `bun run fmt:rust`, which now also checks the app's Rust, locally too. It also runs `bun run clippy:mobile` and `bun run test:mobile` (both in `bun run check` too) on Linux, against the desktop web view (webkit2gtk). The Keychain is Apple-only, behind `cfg(target_vendor = "apple")`, and off Apple nothing is kept between launches. A change to a package the app uses runs the `js` job, whose biome and typecheck cover the app. No iOS build runs in CI.
