@@ -1,0 +1,41 @@
+{
+  "title": "[0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "A book whose first part opens with a page listing its chapters (\"Volume I\", \"Act One\", or a name like \"The Shire\") now keeps that part in its chapter list. Only a page listing the whole book counts as its contents and is left out.",
+          "change_type": "fix",
+          "bump": "patch",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797700000-part-openers.md",
+            "changeset_path": ".changeset/1797700000-part-openers.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #129",
+              "url": "https://github.com/alexwine36/earmark/pull/129"
+            },
+            "introduced_commit": {
+              "label": "57a6e37",
+              "url": "https://github.com/alexwine36/earmark/commit/57a6e37887c7c4134a830bc2add39c4765245428"
+            },
+            "closed_issues": [
+              {
+                "label": "#82",
+                "url": "https://github.com/alexwine36/earmark/issues/82"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

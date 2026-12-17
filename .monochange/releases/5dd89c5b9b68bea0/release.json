@@ -1,0 +1,286 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-17T16:47:24Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/screens": "0.10.1",
+    "earmark": "0.10.1",
+    "web": "0.8.2"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.10.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.10.1",
+      "rendered_title": "@repo/screens v0.10.1 (2026-12-17)",
+      "rendered_changelog_title": "@repo/screens [0.10.1](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.10.1) (2026-12-17)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.10.1",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.10.1",
+      "rendered_title": "v0.10.1 (2026-12-17)",
+      "rendered_changelog_title": "[0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.8.2",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.8.2",
+      "rendered_title": "web v0.8.2 (2026-12-17)",
+      "rendered_changelog_title": "web [0.8.2](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.2) (2026-12-17)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/screens",
+    "earmark",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "apps/site/src/content/releases/0.10.1.json",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/site/src/content/releases/0.10.1.json",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797700000-part-openers.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797700000-part-openers.md",
+      "summary": "A book whose first part opens with a page listing its chapters (\"Volume I\", \"Act One\", or a name like \"The Shire\") now keeps that part in its chapter list. Only a page listing the whole book counts as its contents and is left out.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "library",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "57a6e37887c7c4134a830bc2add39c4765245428",
+            "short_sha": "57a6e37",
+            "url": "https://github.com/alexwine36/earmark/commit/57a6e37887c7c4134a830bc2add39c4765245428",
+            "authored_at": "2026-12-17T09:18:34-07:00",
+            "committed_at": "2026-12-17T09:18:34-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#129",
+            "title": "fix(library): sequel numbers after a dash, years and spelled-out numbers, closes #82",
+            "url": "https://github.com/alexwine36/earmark/pull/129",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "57a6e37887c7c4134a830bc2add39c4765245428",
+            "short_sha": "57a6e37",
+            "url": "https://github.com/alexwine36/earmark/commit/57a6e37887c7c4134a830bc2add39c4765245428",
+            "authored_at": "2026-12-17T09:18:34-07:00",
+            "committed_at": "2026-12-17T09:18:34-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#129",
+            "title": "fix(library): sequel numbers after a dash, years and spelled-out numbers, closes #82",
+            "url": "https://github.com/alexwine36/earmark/pull/129",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#82",
+            "title": "Matching follow-ups: dash subtitles, years, spelled-out numbers, part openers",
+            "url": "https://github.com/alexwine36/earmark/issues/82",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **A book whose first part opens with a page listing its chapters (\"Volume I\", \"Act One\", or a name like \"The Shire\") now keeps that part in its chapter list.** Only a page listing the whole book counts as its contents and is left out.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #129](https://github.com/alexwine36/earmark/pull/129) · _Closed issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)\n\n### Fixes\n\n- **A book whose first part opens with a page listing its chapters (\"Volume I\", \"Act One\", or a name like \"The Shire\") now keeps that part in its chapter list.** Only a page listing the whole book counts as its contents and is left out.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #129](https://github.com/alexwine36/earmark/pull/129) · _Closed issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.10.1.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **A book whose first part opens with a page listing its chapters (\"Volume I\", \"Act One\", or a name like \"The Shire\") now keeps that part in its chapter list.** Only a page listing the whole book counts as its contents and is left out.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #129](https://github.com/alexwine36/earmark/pull/129) · _Closed issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Fixes\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"A book whose first part opens with a page listing its chapters (\\\"Volume I\\\", \\\"Act One\\\", or a name like \\\"The Shire\\\") now keeps that part in its chapter list. Only a page listing the whole book counts as its contents and is left out.\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797700000-part-openers.md\",\n            \"changeset_path\": \".changeset/1797700000-part-openers.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #129\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/129\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"57a6e37\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/57a6e37887c7c4134a830bc2add39c4765245428\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#82\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/82\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.8.2](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.2) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Changed",
+            "collapsed": false,
+            "entries": [
+              "- **No package-specific changes were recorded; `web` was updated to 0.8.2.**"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.8.2](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.2) (2026-12-17)\n\n### Changed\n\n- **No package-specific changes were recorded; `web` was updated to 0.8.2.**"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}

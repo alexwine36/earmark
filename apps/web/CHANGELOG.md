@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.8.2](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.2) (2026-12-17)
+
+### Changed
+
+- **No package-specific changes were recorded; `web` was updated to 0.8.2.**
+
 ## web [0.8.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.1) (2026-12-17)
 
 ### Changed
