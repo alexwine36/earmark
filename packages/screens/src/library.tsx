@@ -6,7 +6,7 @@ import { Input } from "@repo/ui/components/input";
 import { StatusLine } from "@repo/ui/components/status-line";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { cn } from "@repo/ui/lib/utils";
-import { BookOpen, Headphones, Settings } from "lucide-react";
+import { BookOpen, ChevronDown, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { errorMessage, isAdmin, useAuth } from "./account";
 import { tintStyle, useAppearance, useTint } from "./appearance";
@@ -94,7 +94,11 @@ export function LibraryScreen({
   useEffect(() => {
     if (!failed || failure(failed.error) === "signedOut") return;
     const again = () => setTries(failed.tries + 1);
-    const timer = setTimeout(again, Math.min(2000 * 2 ** failed.tries, 60_000));
+    // Hidden, it waits: coming back to the front tries at once.
+    const timer = setTimeout(
+      () => !document.hidden && again(),
+      Math.min(2000 * 2 ** failed.tries, 60_000),
+    );
     const shown = () => document.visibilityState === "visible" && again();
     window.addEventListener("online", again);
     document.addEventListener("visibilitychange", shown);
@@ -493,18 +497,10 @@ export function BookStatus({
 function ScanNotice({ scan }: { scan?: ScanStatus }) {
   if (scan?.lastError)
     return (
-      <div role="alert" className="rounded-lg border bg-muted p-3.5">
-        <StatusLine
-          dot="bg-destructive"
-          className="font-medium text-foreground"
-        >
-          The server couldn't read the library folders
-        </StatusLine>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {scan.lastSuccessAt ? "Showing the library from the last scan. " : ""}
-          It tries again on its own. Details: {scan.lastError}
-        </p>
-      </div>
+      <Alert
+        title="The server couldn't read the library folders"
+        hint={`${scan.lastSuccessAt ? "Showing the library from the last scan. " : ""}It tries again on its own. Details: ${scan.lastError}`}
+      />
     );
   return (
     <p role="status" className="text-muted-foreground">
@@ -513,21 +509,39 @@ function ScanNotice({ scan }: { scan?: ScanStatus }) {
   );
 }
 
+/** Something went wrong: what, in a line, what to do (`hint`), and what can be done here. */
+function Alert({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div role="alert" className="rounded-lg border bg-muted p-3.5">
+      <StatusLine dot="bg-destructive" className="font-medium text-foreground">
+        {title}
+      </StatusLine>
+      <p className="mt-1 text-sm text-muted-foreground">{hint}</p>
+      {children}
+    </div>
+  );
+}
+
 /** What each failure says, and what the reader can do about it. */
-const FAILED: Record<
-  Failure,
-  { title: (server: string) => string; hint: string }
-> = {
+const FAILED: Record<Failure, { title: string; hint: string }> = {
   unreachable: {
-    title: (server) => `Can't reach ${server}`,
+    title: "Can't reach the server",
     hint: "Check that you're on the same network or VPN as the server, and that it's running. Earmark keeps trying. In Settings you can check the server's address.",
   },
   signedOut: {
-    title: () => "You're signed out",
+    title: "You're signed out",
     hint: "Sign in again to see your library.",
   },
   server: {
-    title: () => "The server ran into a problem",
+    title: "The server ran into a problem",
     hint: "Earmark keeps trying. If it doesn't pass, an admin can check the server's log.",
   },
 };
@@ -550,11 +564,10 @@ function LoadFailed({
   const kind = failure(error);
   const { title, hint } = FAILED[kind];
   return (
-    <div role="alert" className="rounded-lg border bg-muted p-3.5">
-      <StatusLine dot="bg-destructive" className="font-medium text-foreground">
-        {title(server ?? "the server")}
-      </StatusLine>
-      <p className="mt-1 text-sm text-muted-foreground">{hint}</p>
+    <Alert
+      title={kind === "unreachable" && server ? `Can't reach ${server}` : title}
+      hint={hint}
+    >
       <div className="mt-3 flex gap-2">
         {kind !== "signedOut" && (
           <Button onClick={onRetry} disabled={trying}>
@@ -565,12 +578,19 @@ function LoadFailed({
           Open Settings
         </Button>
       </div>
-      <details className="mt-3 text-sm text-muted-foreground">
-        <summary className="cursor-pointer">Details</summary>
-        <p className="mt-1 font-mono text-xs break-words">
+      {/* The book page's Chapters fold, smaller. */}
+      <details className="group mt-3">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+          Details
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 transition-transform duration-150 group-open:rotate-180"
+          />
+        </summary>
+        <p className="mt-1 font-mono text-xs break-words text-muted-foreground">
           {errorMessage(error)}
         </p>
       </details>
-    </div>
+    </Alert>
   );
 }
