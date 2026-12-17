@@ -27,6 +27,7 @@ import {
   narratedEnd,
   savedMs,
   sentenceAt,
+  sentences,
   spineRanges,
   startIndex,
   through,
@@ -42,6 +43,7 @@ import {
 } from "./bookmarks";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import {
+  type ContentBlock,
   cover,
   coverSizes,
   type DataClient,
@@ -68,6 +70,10 @@ import {
   timeOf,
 } from "./sync";
 import { type Player, usePlayerState } from "./use-player";
+
+/** A block's text for the player's column; none for a picture (its alt text isn't prose). */
+const prose = (b: ContentBlock | undefined) =>
+  b?.kind === "image" ? "" : (b?.text ?? "");
 
 export { DEFAULT_SETTINGS, SETTINGS_KEY } from "./book-hooks";
 
@@ -446,11 +452,22 @@ function Book({
   );
   // Past the last synced block, where the narrator is isn't known: no sentence then.
   const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
-  // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
-  const now = usePlayerState(player, (p) =>
-    mode === "listen" && !lost
-      ? sentenceAt(blocks[nowIndex]?.text ?? "", through(map, nowIndex, p.ms))
-      : "",
+  // Before the player's early return (hooks); none while reading, so reading doesn't segment.
+  const listening = mode === "listen" && !lost;
+  // The narrator's paragraph, between the ones around it: the player's read-along column.
+  const column = useMemo(
+    () =>
+      listening
+        ? {
+            before: prose(blocks[nowIndex - 1]),
+            sentences: sentences(blocks[nowIndex]?.text ?? ""),
+            after: prose(blocks[nowIndex + 1]),
+          }
+        : { before: "", sentences: [], after: "" },
+    [blocks, nowIndex, listening],
+  );
+  const sentence = usePlayerState(player, (p) =>
+    listening ? sentenceAt(column.sentences, through(map, nowIndex, p.ms)) : -1,
   );
 
   const barEl = bar && (
@@ -504,7 +521,7 @@ function Book({
           player={player}
           {...coverArt}
           cover={cover(client, book, "player")}
-          now={now}
+          now={{ ...column, at: sentence }}
           span={span}
           progress={listened}
           fontSize={settings.fontSize}

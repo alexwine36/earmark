@@ -15,7 +15,15 @@ import {
   RotateCcw,
   RotateCw,
 } from "lucide-react";
-import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { tintStyle, useTint } from "./appearance";
 import type { BlockMap, Position } from "./client";
 import { SettingsButton } from "./reader";
@@ -50,6 +58,12 @@ export function leftMs(end: number, ms: number, rate: number) {
   return Math.max(0, (end - ms) / (rate || 1));
 }
 
+/** How far `el` is from the top of `box`'s scrolled content, in px. */
+const topIn = (box: Element, el: Element) =>
+  box.scrollTop +
+  el.getBoundingClientRect().top -
+  box.getBoundingClientRect().top;
+
 /** The strong button on the tint (docs/ux.md, "Cover tint"). */
 const TINT_BUTTON =
   "bg-tint-button text-tint-button-foreground hover:bg-tint-button/90";
@@ -78,8 +92,8 @@ type PlayerViewProps = {
   cover?: string;
   tint: Tint | null | undefined;
   chapter?: string;
-  /** The sentence being read now. */
-  now: string;
+  /** The narrator's paragraph in sentences, `at` the one being read now (-1: none), between the paragraphs around it. */
+  now: { before: string; sentences: string[]; at: number; after: string };
   /** The chapter's [start, end) in ms. */
   span: [number, number];
   /** How far through the book, 0–100: the bar along the bottom edge (the cover's, mini). */
@@ -100,16 +114,52 @@ type PlayerViewProps = {
 export function PlayerView(p: PlayerViewProps) {
   const { player, span } = p;
   const error = usePlayerState(player, (pl) => pl.error);
-  // Each sentence starts at its top; kept mounted so focus on it isn't lost.
+  const { before, sentences, at, after } = p.now;
+  // Kept mounted so focus on it isn't lost. Scrolled by hand: scrollIntoView would scroll the page too.
   const nowBox = useRef<HTMLDivElement>(null);
+  const paragraph = useRef<HTMLSpanElement>(null);
+  // The paragraph read last, and where it was in the box.
+  const last = useRef({ text: "", top: 0 });
+  const text = sentences.join("");
+  // When the narrator moves on, the paragraph read last becomes the one before (or after):
+  // follow it at once, before paint, so the text doesn't jump; then glide to the sentence.
+  // The column's room above and below lets it always scroll that far; the browser's own scroll
+  // anchoring is off, as it holds on to text nodes React rewrites in place.
+  useLayoutEffect(() => {
+    const box = nowBox.current;
+    if (!box || !paragraph.current) return;
+    const was = last.current;
+    const moved =
+      was.text !== text &&
+      [...(paragraph.current.parentElement?.children ?? [])].find(
+        (el) =>
+          was.text &&
+          el.textContent === was.text &&
+          el.getClientRects().length > 0,
+      );
+    if (moved)
+      box.scrollTo({
+        top: box.scrollTop + topIn(box, moved) - was.top,
+        behavior: "instant",
+      });
+    last.current = { text, top: topIn(box, paragraph.current) };
+  });
+  // Each sentence is scrolled to its scroll margin.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the sentence changes
   useEffect(() => {
-    nowBox.current?.scrollTo(0, 0);
-  }, [p.now]);
+    const box = nowBox.current;
+    const mark = box?.querySelector("mark");
+    if (!box || !mark) return;
+    box.scrollTo({
+      top:
+        topIn(box, mark) -
+        Number.parseFloat(getComputedStyle(mark).scrollMarginTop),
+    });
+  }, [at, sentences]);
 
   return (
     <div
-      className="tint fullscreen-safe flex flex-col bg-tint text-tint-foreground"
+      className="tint @container fullscreen-safe flex flex-col bg-tint text-tint-foreground"
       style={useTint(p.tint)}
     >
       <header className="flex h-14 shrink-0 items-center justify-between px-2">
@@ -126,14 +176,14 @@ export function PlayerView(p: PlayerViewProps) {
           <SettingsButton onClick={p.onSettings} />
         </div>
       </header>
-      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-7 pb-7">
+      <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-7 pb-7 @3xl:max-w-3xl">
         <div className="flex min-h-0 flex-1 justify-center py-2">
           <BookCover
             title={p.title}
             author={p.author}
             src={p.cover}
             style={tintStyle(p.tint, true)}
-            className="max-h-96 shadow-xl"
+            className="max-h-96 shadow-xl @3xl:max-h-72"
           />
         </div>
         <div className="mt-5 text-center">
@@ -142,20 +192,38 @@ export function PlayerView(p: PlayerViewProps) {
           </div>
           <h1 className="truncate font-reading text-xl">{p.title}</h1>
         </div>
-        {/* The sentence in a box of four lines (at most 35% of the screen), so nothing
-            moves when it changes; a longer one scrolls between fades, from its top. */}
+        {/* A box of fixed height, so nothing moves when the sentence changes. On a phone, the
+            sentence alone in four lines (at most 35% of the screen), from its top; with room,
+            a column of up to ten lines in larger type, the paragraphs around it muted, the
+            sentence two lines down, gliding there. A longer one scrolls between fades. */}
         <div
           ref={nowBox}
-          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)]"
-          style={{ fontSize: p.fontSize * 1.25 }}
+          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading text-(length:--now) leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] @3xl:h-[min(calc(10lh+1.5rem),40dvh)] @3xl:motion-safe:scroll-smooth [overflow-anchor:none] @3xl:text-[length:calc(var(--now)*1.2)]"
+          style={{ "--now": `${p.fontSize * 1.25}px` } as CSSProperties}
         >
           <button
             type="button"
             title="Read from here"
             onClick={p.onRead}
-            className="w-full text-pretty italic"
+            className="w-full text-pretty italic text-tint-muted-foreground @3xl:pt-[2lh] @3xl:pb-[10lh] @3xl:text-left"
           >
-            {p.now}
+            <span aria-hidden className="mb-[0.5lh] hidden @3xl:block">
+              {before}
+            </span>
+            <span ref={paragraph} className="@3xl:block">
+              <span aria-hidden className="hidden @3xl:inline">
+                {sentences.slice(0, at).join("")}
+              </span>
+              <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
+                {sentences[at]}
+              </mark>
+              <span aria-hidden className="hidden @3xl:inline">
+                {sentences.slice(at + 1).join("")}
+              </span>
+            </span>
+            <span aria-hidden className="mt-[0.5lh] hidden @3xl:block">
+              {after}
+            </span>
           </button>
         </div>
         {error && (

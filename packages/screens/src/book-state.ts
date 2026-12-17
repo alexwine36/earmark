@@ -43,16 +43,20 @@ export function through(map: BlockMap | null, i: number, ms: number) {
   return Math.min(1, Math.max(0, (ms - start) / Math.max(1, next - start)));
 }
 
-const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
 
-/** The sentence `through` (0–1) of the way into `text`, at an even pace: the narrator's. */
-export function sentenceAt(text: string, through: number) {
-  let found = "";
-  for (const s of sentences.segment(text)) {
-    found = s.segment;
-    if (s.index + s.segment.length > through * text.length) break;
+/** `text` cut into sentences, their spaces kept, so they join back into `text`. */
+export const sentences = (text: string) =>
+  Array.from(segmenter.segment(text), (s) => s.segment);
+
+/** Which of a paragraph's `sentences` is `through` (0–1) of the way in, at an even pace: the narrator's; -1 with none. */
+export function sentenceAt(sentences: string[], through: number) {
+  let left = through * sentences.reduce((n, s) => n + s.length, 0);
+  for (const [i, s] of sentences.entries()) {
+    left -= s.length;
+    if (left < 0) return i;
   }
-  return found.trim();
+  return sentences.length - 1;
 }
 
 /** A front-matter heading, the whole of it: "Contents", "Title Page", not "Cover Story". */

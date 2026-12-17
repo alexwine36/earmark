@@ -990,18 +990,31 @@ const longNow = (b: MockBook): MockBook => ({
   ),
 });
 
+/** A window of `width` × `height` around the player: its `fullscreen-safe` box fills it. */
+const sized =
+  (width: number, height: number): Story["decorators"] =>
+  (Story) => (
+    <div style={{ transform: "translateZ(0)", width, height }}>
+      <Story />
+    </div>
+  );
+const phone = sized(390, 844);
+const bigWindow = sized(1440, 900);
+
 /** A long "now" sentence on a phone: all of it shows, and the transport stays on screen. */
 export const ListenLongSentence: Story = {
   args: { mode: "listen", client: client(longNow(book({ index: 2 }))) },
+  decorators: phone,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const now = await canvas.findByTitle("Read from here");
-    await expect(now.textContent).toMatch(/hedge$/);
+    await expect(now.querySelector("mark")?.textContent).toMatch(/hedge$/);
     // Not cut: the button shows its whole text (its box may scroll).
-    await expect(now.scrollHeight).toBeLessThanOrEqual(now.clientHeight);
+    // (1 px: the italic face's descent can poke out of the last line.)
+    await expect(now.scrollHeight).toBeLessThanOrEqual(now.clientHeight + 1);
     const play = canvas.getByRole("button", { name: /^(Play|Pause)$/ });
     await expect(play.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      window.innerHeight,
+      canvasElement.firstElementChild?.getBoundingClientRect().bottom ?? 0,
     );
   },
 };
@@ -1009,9 +1022,12 @@ export const ListenLongSentence: Story = {
 /** The sentence changes from a long one to a short one: its box and the controls stay put. */
 export const ListenSteady: Story = {
   args: { mode: "listen", client: client(longNow(book({ index: 2 }))) },
+  decorators: phone,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const long = (await canvas.findByTitle("Read from here")).textContent;
+    const sentence = () => canvasElement.querySelector("mark")?.textContent;
+    await canvas.findByTitle("Read from here");
+    const long = sentence();
     // Where the sentence's box and the controls are: none of it may move.
     const layout = () => {
       const box = canvas.getByTitle("Read from here").parentElement;
@@ -1024,10 +1040,78 @@ export const ListenSteady: Story = {
     await userEvent.click(
       canvas.getByRole("button", { name: "Forward 30 seconds" }),
     );
-    await waitFor(() =>
-      expect(canvas.getByTitle("Read from here").textContent).not.toBe(long),
-    );
+    await waitFor(() => expect(sentence()).not.toBe(long));
     await expect(layout()).toEqual(before);
+    // The new sentence is scrolled to: it starts inside the box.
+    const box = canvas.getByTitle("Read from here").parentElement;
+    await waitFor(() => {
+      const mark = canvasElement.querySelector("mark")?.getBoundingClientRect();
+      const { top = 0, bottom = 0 } = box?.getBoundingClientRect() ?? {};
+      expect(mark?.top).toBeGreaterThanOrEqual(top);
+      expect(mark?.top).toBeLessThan(bottom - 40);
+    });
+  },
+};
+
+/** A big window: a smaller cover, and a column of ten lines in larger type, the sentence in the muted paragraphs around it. */
+export const ListenWide: Story = {
+  args: { mode: "listen" },
+  decorators: bigWindow,
+  play: async ({ canvasElement }) => {
+    const now = await within(canvasElement).findByTitle("Read from here");
+    const mark = now.querySelector("mark");
+    await expect(mark).toBeVisible();
+    // More than the sentence shows, at a readable measure; the button's name is the sentence.
+    await expect(now.firstElementChild).toBeVisible();
+    await expect(now).toHaveAccessibleName(mark?.textContent?.trim() ?? "");
+    await expect(now.getBoundingClientRect().width).toBeLessThan(900);
+  },
+};
+
+export const ListenWideDark: Story = {
+  ...ListenWide,
+  globals: { theme: "dark" },
+};
+
+/** On a big window too, the box and the controls stay put as the sentence moves. */
+export const ListenWideSteady: Story = {
+  ...ListenSteady,
+  decorators: bigWindow,
+};
+
+/** Into the next paragraph on a big window: it scrolls up into place, it never jumps. */
+export const ListenWideNextParagraph: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 2, ms: start(3) - 3000, mode: "listen" })),
+  },
+  decorators: bigWindow,
+  play: async ({ canvasElement }) => {
+    const now = await within(canvasElement).findByTitle("Read from here");
+    const next = mockBook.content[3]?.text ?? "";
+    const reading = () => now.querySelector("mark")?.textContent ?? "";
+    // The next paragraph's place on screen: the column's last part, then the middle one.
+    const top = () =>
+      [...now.children]
+        .find((c) => c.textContent === next)
+        ?.getBoundingClientRect().top ?? 0;
+    await waitFor(() => expect(reading()).not.toBe(""));
+    await expect(next.startsWith(reading())).toBe(false);
+    // Where it was on the last frame, and where it is the moment the narrator gets to it.
+    let last = top();
+    let frame = requestAnimationFrame(function sample() {
+      last = top();
+      frame = requestAnimationFrame(sample);
+    });
+    const moved = await new Promise<number>((resolve) =>
+      new MutationObserver((_, o) => {
+        if (!next.startsWith(reading())) return;
+        o.disconnect();
+        resolve(top() - last);
+      }).observe(now, { subtree: true, childList: true, characterData: true }),
+    );
+    cancelAnimationFrame(frame);
+    await expect(Math.abs(moved)).toBeLessThan(2);
   },
 };
 

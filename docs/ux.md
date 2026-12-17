@@ -334,7 +334,7 @@ They're kept on the device (localStorage on the web), in `useAppearance()` from 
 - a top bar: back (**Back to the book**), the bookmark and Aa (the reading settings, so text size and "Keep playing while I read" are reachable while listening);
 - a large cover;
 - the chapter and title;
-- the sentence being read now, in italics (tap it to open the reader there);
+- the sentence being read now, in italics (tap it to open the reader there), in a box of fixed height so nothing moves while you listen. On a phone, the sentence alone in four lines. With room (a container 48rem wide), the cover is smaller and the box is a column of up to ten lines in larger type (1.2×): the narrator's paragraph between the end of the one before and the start of the one after, all muted but the sentence, which scrolls to two lines from the top (at once with reduced motion). No setting;
 - the chapter scrubber;
 - speed, −15 s, play/pause, +30 s and the sleep timer (Off → 15 → 30 → 60 min → end of chapter);
 - **Read** at the bottom right.
