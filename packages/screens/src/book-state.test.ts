@@ -11,6 +11,7 @@ import {
   pageAt,
   savedMs,
   sentenceAt,
+  sentences,
   spineRanges,
   startIndex,
   through,
@@ -116,10 +117,15 @@ test("book pages are estimated from the open chapter", () => {
 
 test("the sentence being read now", () => {
   const text = "Mole had been working. Spring was moving! Up we go.";
-  expect(sentenceAt(text, 0)).toBe("Mole had been working.");
-  expect(sentenceAt(text, 0.5)).toBe("Spring was moving!");
-  expect(sentenceAt(text, 1)).toBe("Up we go.");
-  expect(sentenceAt("", 0.5)).toBe("");
+  expect(sentences(text)).toEqual([
+    "Mole had been working. ",
+    "Spring was moving! ",
+    "Up we go.",
+  ]);
+  expect(sentenceAt(text, 0)).toBe(0);
+  expect(sentenceAt(text, 0.5)).toBe(1);
+  expect(sentenceAt(text, 1)).toBe(2);
+  expect(sentenceAt("", 0.5)).toBe(-1);
 });
 
 test("Listen says in a line why it can't start", () => {

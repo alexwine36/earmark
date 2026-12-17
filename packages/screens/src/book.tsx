@@ -27,6 +27,7 @@ import {
   narratedEnd,
   savedMs,
   sentenceAt,
+  sentences,
   spineRanges,
   startIndex,
   through,
@@ -446,11 +447,20 @@ function Book({
   );
   // Past the last synced block, where the narrator is isn't known: no sentence then.
   const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
-  // Before the player's early return (hooks); "" while reading, so reading doesn't segment.
-  const now = usePlayerState(player, (p) =>
-    mode === "listen" && !lost
-      ? sentenceAt(blocks[nowIndex]?.text ?? "", through(map, nowIndex, p.ms))
-      : "",
+  // Before the player's early return (hooks); none while reading, so reading doesn't segment.
+  const listening = mode === "listen" && !lost;
+  const nowText = listening ? (blocks[nowIndex]?.text ?? "") : "";
+  const sentence = usePlayerState(player, (p) =>
+    sentenceAt(nowText, through(map, nowIndex, p.ms)),
+  );
+  // The narrator's paragraph, between the ones around it: the player's read-along column.
+  const column = useMemo(
+    () => ({
+      before: (listening && blocks[nowIndex - 1]?.text) || "",
+      sentences: sentences(nowText),
+      after: (listening && blocks[nowIndex + 1]?.text) || "",
+    }),
+    [blocks, nowIndex, nowText, listening],
   );
 
   const barEl = bar && (
@@ -504,7 +514,7 @@ function Book({
           player={player}
           {...coverArt}
           cover={cover(client, book, "player")}
-          now={now}
+          now={{ ...column, at: sentence }}
           span={span}
           progress={listened}
           fontSize={settings.fontSize}
