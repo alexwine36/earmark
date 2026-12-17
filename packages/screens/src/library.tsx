@@ -141,15 +141,18 @@ export function LibraryScreen({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {filter === "needsReview" && admin && onReview && (
-        <button
-          type="button"
-          onClick={onReview}
-          className="mt-3 text-sm underline underline-offset-2"
-        >
-          Fix matches in Settings › Server › Library
-        </button>
-      )}
+      {filter === "needsReview" &&
+        admin &&
+        onReview &&
+        books.some(FILTERS.needsReview.keep) && (
+          <button
+            type="button"
+            onClick={onReview}
+            className="mt-3 text-sm underline underline-offset-2"
+          >
+            Fix matches in Settings › Server › Library
+          </button>
+        )}
       <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
         <span aria-live="polite">
           {shown.length} {shown.length === 1 ? "book" : "books"}

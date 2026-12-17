@@ -57,6 +57,25 @@ export const Compact: Story = {
   },
 };
 
+/** With nothing to review, the Needs review chip offers no Fix matches link. */
+export const NothingToReview: Story = {
+  args: {
+    client: mockClient(
+      mockBooks.filter((b) => b.match.state !== "needsReview"),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("radio", { name: "Needs review" }),
+    );
+    await expect(canvas.getByText("No books need review.")).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: /^Fix matches/ }),
+    ).toBeNull();
+  },
+};
+
 /** Two per row, with the 5 px progress bar. */
 export const Large: Story = { beforeEach: sized("large") };
 

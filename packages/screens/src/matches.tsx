@@ -1,15 +1,21 @@
 // How books are put together from their files, and the user's say in it: the book page's
 // review panel and Settings › Server › Library (docs/ux.md).
 import type { Action, Decision, PairedBy } from "@repo/bindings";
+import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { BookOpen, Headphones } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "./account";
-import type { DataClient, LibraryBook, ReviewAction } from "./client";
+import {
+  cover,
+  type DataClient,
+  type LibraryBook,
+  type ReviewAction,
+} from "./client";
 import { ReviewDot } from "./library";
-import { formats, shelf, shortPaths } from "./library-state";
+import { FILTERS, formats, shelf, shortPaths } from "./library-state";
 import { Section } from "./section";
 
 /** Why the ebook and audiobook are one book, after "Paired by". */
@@ -230,8 +236,17 @@ export function LibraryMatches({
   const keys = decisions.flatMap((a) => a.decisions.flatMap(keysOf));
   const short = new Map(shortPaths(keys).map((p, n) => [keys[n], p]));
 
+  // The book each copy is part of now, to show a decision by its books.
+  const bookOf = new Map(
+    books.flatMap((b) => b.match.sources.map((s) => [s.key, b] as const)),
+  );
+
   return (
     <>
+      <p className="text-sm text-muted-foreground">
+        How the server put each book together from its files. Fix a wrong match
+        here; what you decide stays through every library scan.
+      </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -251,6 +266,7 @@ export function LibraryMatches({
           aria-label="Filter"
           value={onlyReview ? "needsReview" : ""}
           onValueChange={(v) => setOnlyReview(v === "needsReview")}
+          className="flex"
         >
           <ToggleGroupItem value="needsReview" className="h-8 rounded-full">
             <ReviewDot />
@@ -260,9 +276,11 @@ export function LibraryMatches({
         <p aria-live="polite" className="text-sm text-muted-foreground">
           {shown.length > 0
             ? `${shown.length} ${shown.length === 1 ? "book" : "books"}`
-            : books.length > 0
-              ? "No books match."
-              : "No books yet. They show here once the server finds them in the library folders."}
+            : books.length === 0
+              ? "No books yet. They show here once the server finds them in the library folders."
+              : onlyReview && !search.trim()
+                ? `${FILTERS.needsReview.empty} Every book is matched.`
+                : "No books match."}
         </p>
         <ul className="divide-y rounded-lg border empty:hidden">
           {shown.map((b) => (
@@ -374,30 +392,59 @@ export function LibraryMatches({
             {decisions.map((action) => {
               // One row per action: what it did, and every copy it was about.
               const what = DECIDED[action.kind];
-              const paths = [...new Set(action.decisions.flatMap(keysOf))].map(
-                (k) => short.get(k) ?? k,
-              );
+              const keys = [...new Set(action.decisions.flatMap(keysOf))];
+              const paths = keys.map((k) => short.get(k) ?? k);
+              const about = [
+                ...new Set(keys.flatMap((k) => bookOf.get(k) ?? [])),
+              ];
+              const files = paths.map((p) => (
+                <div
+                  key={p}
+                  className="break-all text-xs text-muted-foreground"
+                >
+                  {p}
+                </div>
+              ));
               return (
                 <li
                   key={JSON.stringify(action)}
                   className="flex items-start gap-3 px-4 py-3"
                 >
-                  <div className="min-w-0 flex-1 text-sm">
+                  <div className="min-w-0 flex-1 space-y-2 text-sm">
                     <div className="font-medium">{what}</div>
-                    {paths.map((p) => (
-                      <div
-                        key={p}
-                        className="break-all text-xs text-muted-foreground"
-                      >
-                        {p}
-                      </div>
-                    ))}
+                    {/* Copies no book holds any more (their files are gone) show as paths. */}
+                    {about.length === 0
+                      ? files
+                      : about.map((b) => (
+                          <div key={b.id} className="flex items-center gap-3">
+                            <BookCover
+                              title={b.title}
+                              author={b.author}
+                              src={cover(client, b, "grid")}
+                              className="w-8 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate">{b.title}</div>
+                              <div className="truncate text-xs text-muted-foreground">
+                                {b.author}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                    {about.length > 0 && (
+                      <details>
+                        <summary className="cursor-pointer text-xs text-muted-foreground">
+                          Files
+                        </summary>
+                        {files}
+                      </details>
+                    )}
                   </div>
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    aria-label={`Undo: ${what} ${paths.join(", ")}`}
+                    aria-label={`Undo: ${what} ${(about.length ? about.map((b) => b.title) : paths).join(", ")}`}
                     onClick={() => run(() => client.undo(action))}
                   >
                     Undo

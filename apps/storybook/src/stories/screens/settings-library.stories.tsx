@@ -1,6 +1,8 @@
 import {
+  mockBooks,
   mockClient,
   mockDecisions,
+  mockDuplicates,
   mockReader,
   mockSignedIn,
 } from "@repo/screens/mock-client";
@@ -122,6 +124,49 @@ export const NeedsReview: Story = {
       ],
       key: "/books/audiobooks/Bram Stoker/Dracula's Guest.m4b",
     });
+  },
+};
+
+/** A decision shows its book; its files wait under Files. */
+export const Decisions: Story = {
+  args: { client: mockClient([...mockBooks, mockDuplicates]) },
+  play: async ({ canvasElement }) => {
+    const decisions = within(
+      await within(canvasElement).findByRole("region", {
+        name: "Your decisions",
+      }),
+    );
+    const join = decisions.getByText("Joined").parentElement as HTMLElement;
+    const file = () =>
+      within(join).getByText("ebooks/Jane Austen/Emma (1).epub");
+    // The title, beside its cover (which, generated, says it too).
+    await expect(within(join).getAllByText("Emma").at(-1)).toBeVisible();
+    await expect(file()).not.toBeVisible();
+    await userEvent.click(within(join).getByText("Files"));
+    await expect(file()).toBeVisible();
+    // A copy no book holds any more shows as its path.
+    await expect(
+      decisions.getByText("ebooks/Mary Shelley/Frankenstein.epub"),
+    ).toBeVisible();
+  },
+};
+
+/** Nothing to review: the page says so, rather than "No books match". */
+export const NothingToReview: Story = {
+  args: {
+    review: true,
+    client: mockClient(
+      mockBooks.filter((b) => b.match.state !== "needsReview"),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("No books need review. Every book is matched."),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByText(/^How the server put each book together/),
+    ).toBeInTheDocument();
   },
 };
 
