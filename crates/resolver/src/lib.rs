@@ -23,6 +23,10 @@ pub struct Params {
     /// for short unnarrated bits (captions, epigraphs).
     pub max_chars_per_sec: f64,
     pub slack_chars: u32,
+    /// Faster than any narrator, chars per second: two anchors further apart in the text
+    /// than this allows skip text between them (an abridged reading), so they don't vouch
+    /// for the blocks between them either.
+    pub max_speech_chars_per_sec: f64,
 }
 
 impl Default for Params {
@@ -32,6 +36,7 @@ impl Default for Params {
             max_gap_ms: 240_000,
             max_chars_per_sec: 40.0,
             slack_chars: 4000,
+            max_speech_chars_per_sec: 25.0,
         }
     }
 }
@@ -43,6 +48,7 @@ pub struct Resolution {
     /// Start time of each block; `None` when unresolved.
     pub times: Vec<Option<u64>>,
     max_gap_ms: u64,
+    max_speech_chars_per_sec: f64,
 }
 
 /// How a book gets sampled: an even first pass, then refinement rounds at the midpoints
@@ -148,6 +154,7 @@ pub fn resolve(samples: &[Sample], block_starts: &[u32], p: &Params) -> Resoluti
         states: vec![State::Unresolved; n_blocks],
         times: vec![None; n_blocks],
         max_gap_ms: p.max_gap_ms,
+        max_speech_chars_per_sec: p.max_speech_chars_per_sec,
     };
     let rate = r.mean_rate();
     for b in 0..n_blocks {
@@ -282,7 +289,7 @@ impl Resolution {
 
     /// Time ranges worth sampling next, largest first: the biggest not-yet-sampled stretch
     /// inside each untrusted region (before the first anchor, after the last, and between
-    /// anchors further apart than `max_gap_ms`). Stretches shorter than `min_spacing_ms`
+    /// anchors further apart than `max_gap_ms` or than speech covers in the time between). Stretches shorter than `min_spacing_ms`
     /// count as done, which stops the loop on audio that isn't in the book.
     pub fn needs_samples(
         &self,
@@ -291,13 +298,16 @@ impl Resolution {
         min_spacing_ms: u64,
     ) -> Vec<(u64, u64)> {
         let mut regions = Vec::new();
-        let mut last = 0;
-        for (i, &(t, _)) in self.anchors.iter().enumerate() {
-            if i == 0 || t - last > self.max_gap_ms {
-                regions.push((last, t));
+        let mut last = (0, 0);
+        for (i, &(t, off)) in self.anchors.iter().enumerate() {
+            let skips = f64::from(off - last.1)
+                > self.max_speech_chars_per_sec * (t - last.0) as f64 / 1000.0;
+            if i == 0 || t - last.0 > self.max_gap_ms || skips {
+                regions.push((last.0, t));
             }
-            last = t;
+            last = (t, off);
         }
+        let last = last.0;
         regions.push((last, total_ms));
         let mut out = Vec::new();
         for (a, b) in regions {
@@ -416,6 +426,25 @@ mod tests {
     }
 
     #[test]
+    fn anchors_whose_text_runs_faster_than_speech_ask_for_samples() {
+        // Abridged audio: two minutes between anchors cover 4800 chars (40 chars/s), within
+        // the chain's speed limit and `max_gap_ms`, but no narrator reads that fast.
+        let starts = [0, 1000, 5000, 6000];
+        let r = resolve(
+            &[s(0, 0), s(120_000, 4800), s(240_000, 6600)],
+            &starts,
+            &Params::default(),
+        );
+        assert_eq!(r.anchors.len(), 3);
+        let sampled = [0, 120_000, 240_000];
+        // The skipping stretch asks for a sample; the one read at speech pace (15/s) doesn't.
+        assert_eq!(
+            r.needs_samples(&sampled, 240_000, 30_000),
+            vec![(0, 120_000)]
+        );
+    }
+
+    #[test]
     fn spread_is_even() {
         assert_eq!(spread(0, 100, 4), vec![12, 37, 62, 87]);
         assert_eq!(spread(50, 60, 1), vec![55]);
@@ -469,8 +498,8 @@ mod tests {
             ..p.clone()
         };
         assert!(run(&tight, 10 * hour, |_| None).1 <= 40);
-        // A book that matches everywhere (25 chars/s) only refines its two ends.
-        let (rounds, ..) = run(&p, hour, |t| Some((t / 40) as u32));
+        // A book that matches everywhere (15 chars/s) only refines its two ends.
+        let (rounds, ..) = run(&p, hour, |t| Some((t / 66) as u32));
         assert!(rounds <= 4, "{rounds}");
         // Ten silent minutes mid-book: refinement stops a few rounds after they stop adding
         // anchors, not after dozens bisecting the silence.
