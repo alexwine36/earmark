@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)
+
+### Features
+
+#### Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code.
+
+The app (or the iPhone's camera) scans it, asks "Connect to <server> as <you>?", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #104](https://github.com/alexwine36/earmark/pull/104) · _Closed issues:_ [#99](https://github.com/alexwine36/earmark/issues/99)
+
 ## [0.7.0](https://github.com/alexwine36/earmark/releases/tag/v0.7.0) (2026-12-16)
 
 ### Features

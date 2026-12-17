@@ -1,0 +1,531 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-17T00:39:43Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.8.0",
+    "@repo/screens": "0.8.0",
+    "cli": "0.1.9",
+    "earmark": "0.8.0",
+    "library": "0.3.2",
+    "pipeline": "0.3.2",
+    "resolver": "0.1.9",
+    "server": "0.9.0",
+    "types": "0.9.0",
+    "web": "0.7.1"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.8.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.8.0",
+      "rendered_title": "@repo/bindings v0.8.0 (2026-12-17)",
+      "rendered_changelog_title": "@repo/bindings [0.8.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.8.0) (2026-12-17)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.8.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.8.0",
+      "rendered_title": "@repo/screens v0.8.0 (2026-12-17)",
+      "rendered_changelog_title": "@repo/screens [0.8.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.8.0) (2026-12-17)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.9",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.9",
+      "rendered_title": "cli v0.1.9 (2026-12-17)",
+      "rendered_changelog_title": "cli [0.1.9](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.9) (2026-12-17)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.8.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.8.0",
+      "rendered_title": "v0.8.0 (2026-12-17)",
+      "rendered_changelog_title": "[0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.3.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.3.2",
+      "rendered_title": "library v0.3.2 (2026-12-17)",
+      "rendered_changelog_title": "library [0.3.2](https://github.com/alexwine36/earmark/releases/tag/library/v0.3.2) (2026-12-17)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.3.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.3.2",
+      "rendered_title": "pipeline v0.3.2 (2026-12-17)",
+      "rendered_changelog_title": "pipeline [0.3.2](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.3.2) (2026-12-17)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.9",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.9",
+      "rendered_title": "resolver v0.1.9 (2026-12-17)",
+      "rendered_changelog_title": "resolver [0.1.9](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.9) (2026-12-17)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.9.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.9.0",
+      "rendered_title": "server v0.9.0 (2026-12-17)",
+      "rendered_changelog_title": "server [0.9.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.9.0) (2026-12-17)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.9.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.9.0",
+      "rendered_title": "types v0.9.0 (2026-12-17)",
+      "rendered_changelog_title": "types [0.9.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.9.0) (2026-12-17)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.7.1",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.7.1",
+      "rendered_title": "web v0.7.1 (2026-12-17)",
+      "rendered_changelog_title": "web [0.7.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.1) (2026-12-17)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/site/src/content/releases/0.8.0.json",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.9",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.9",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.9.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.9.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/site/src/content/releases/0.8.0.json",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797560000-qr-pairing.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797560000-qr-pairing.md",
+      "summary": "Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code. The app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4aaa0c4159e3a40a74e14c6562c1e9f2a9d68195",
+            "short_sha": "4aaa0c4",
+            "url": "https://github.com/alexwine36/earmark/commit/4aaa0c4159e3a40a74e14c6562c1e9f2a9d68195",
+            "authored_at": "2026-12-16T17:39:11-07:00",
+            "committed_at": "2026-12-16T17:39:11-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#104",
+            "title": "feat: connect the app by scanning a QR code, closes #99",
+            "url": "https://github.com/alexwine36/earmark/pull/104",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4aaa0c4159e3a40a74e14c6562c1e9f2a9d68195",
+            "short_sha": "4aaa0c4",
+            "url": "https://github.com/alexwine36/earmark/commit/4aaa0c4159e3a40a74e14c6562c1e9f2a9d68195",
+            "authored_at": "2026-12-16T17:39:11-07:00",
+            "committed_at": "2026-12-16T17:39:11-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#104",
+            "title": "feat: connect the app by scanning a QR code, closes #99",
+            "url": "https://github.com/alexwine36/earmark/pull/104",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#99",
+            "title": "Connect the app by scanning a QR code from the web settings",
+            "url": "https://github.com/alexwine36/earmark/issues/99",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code.\n\nThe app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #104](https://github.com/alexwine36/earmark/pull/104) · _Closed issues:_ [#99](https://github.com/alexwine36/earmark/issues/99)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)\n\n### Features\n\n#### Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code.\n\nThe app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #104](https://github.com/alexwine36/earmark/pull/104) · _Closed issues:_ [#99](https://github.com/alexwine36/earmark/issues/99)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.9.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.9.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code.\n\nThe app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #104](https://github.com/alexwine36/earmark/pull/104) · _Closed issues:_ [#99](https://github.com/alexwine36/earmark/issues/99)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.9.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.9.0) (2026-12-17)\n\n### Features\n\n#### Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code.\n\nThe app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #104](https://github.com/alexwine36/earmark/pull/104) · _Closed issues:_ [#99](https://github.com/alexwine36/earmark/issues/99)"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.8.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code.\n\nThe app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #104](https://github.com/alexwine36/earmark/pull/104) · _Closed issues:_ [#99](https://github.com/alexwine36/earmark/issues/99)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Features\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code. The app (or the iPhone's camera) scans it, asks \\\"Connect to <server> as <you>?\\\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797560000-qr-pairing.md\",\n            \"changeset_path\": \".changeset/1797560000-qr-pairing.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #104\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/104\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"4aaa0c4\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/4aaa0c4159e3a40a74e14c6562c1e9f2a9d68195\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#99\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/99\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.7.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.1) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Changed",
+            "collapsed": false,
+            "entries": [
+              "- **No package-specific changes were recorded; `web` was updated to 0.7.1.**"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.7.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.1) (2026-12-17)\n\n### Changed\n\n- **No package-specific changes were recorded; `web` was updated to 0.7.1.**"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}

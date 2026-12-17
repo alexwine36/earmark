@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.7.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.1) (2026-12-17)
+
+### Changed
+
+- **No package-specific changes were recorded; `web` was updated to 0.7.1.**
+
 ## web [0.7.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.0) (2026-12-16)
 
 ### Features
