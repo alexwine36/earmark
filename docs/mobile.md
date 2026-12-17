@@ -116,6 +116,14 @@ The first-run screen offers **Scan QR code** and **Sign in with the browser** (t
 - **Refresh, in the proxy.** It refreshes an access token within a minute of expiry (or half its life, when that is shorter: a 1-minute `MOBILE_ACCESS_MINUTES` token refreshes every 30 s), or one the server answers `401`, then sends the request again. One refresh runs at a time (an async mutex). A request that waited for it uses the new tokens without refreshing again. The new tokens are written only if the app is still connected as before (`swap`): a refresh that ends after a new sign-in doesn't write the old server back. If the refresh's answer is lost (no connection), it tries once more with the same refresh token, which the server allows for 30 seconds. A refused refresh forgets the server, and the page gets `401 signed_out`, which takes it back to the first run. `503 oidc_busy` at sign-in shows the server's "try again in a minute".
 - **Device name.** "iPhone" for every phone: iOS gives apps the real name only with an entitlement.
 
+## Settings (#106)
+
+The app shows the shared settings screens (`packages/screens/src/settings.tsx`), given `app` (`{server, onWeb}`): Appearance; Account; and Server for admins (Users, and Library with the review queue and Sync again). Downloads and storage come with offline.
+
+- **Sign out** is the only way to disconnect: `POST /api/auth/sign-out` with the device's token deletes the device on the server, then `disconnect` clears the Keychain and the app is back at the first run. Revoking "This device" in Devices does the same: the next request is `401 signed_out`.
+- **This device:** `GET /api/me/devices` marks the caller's own device `current` when it asks with its access token.
+- **On the web:** what a device token may not do (`403 session_required`: Connect a phone, API keys, connecting the sign-in provider) and the audit log show "Open on the web" instead (`OnTheWeb`, `packages/screens/src/section.tsx`). The `web` command opens that path on the connected server in the browser.
+
 ## Running it
 
 ```sh
