@@ -1,6 +1,7 @@
 import { BookPage, opening } from "@repo/screens/book-page";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { httpClient } from "../api";
+import { lastLibrary } from "../library-filter";
 
 export const Route = createFileRoute("/books/$id/")({
   // Links from before the book page (/books/:id was the reader) keep opening the player.
@@ -31,7 +32,7 @@ function Book() {
       onBook={(to) =>
         navigate({ to: "/books/$id", params: { id: to }, replace: true })
       }
-      onBack={() => navigate({ to: "/" })}
+      onBack={() => navigate({ to: "/", search: { ...lastLibrary } })}
     />
   );
 }

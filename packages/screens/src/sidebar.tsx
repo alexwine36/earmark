@@ -7,7 +7,7 @@ import { FILTERS, type Filter } from "./library-state";
 import { PAGES, useSettingsPages, useVersion } from "./settings";
 
 /** Where a sidebar entry goes, as a web path: the library at a filter, or a settings page. */
-const libraryHref = (filter: Filter | "") =>
+export const libraryHref = (filter: Filter | "") =>
   filter ? `/?filter=${filter}` : "/";
 
 /**

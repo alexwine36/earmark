@@ -158,6 +158,35 @@ export const Decisions: Story = {
   },
 };
 
+/** A copy whose file is gone shows outside the fold, even when the other copy's book remains. */
+export const DecisionWithLostCopy: Story = {
+  args: {
+    client: mockClient([
+      ...mockBooks,
+      {
+        ...mockDuplicates,
+        match: {
+          ...mockDuplicates.match,
+          sources: mockDuplicates.match.sources.slice(0, 1),
+        },
+      },
+    ]),
+  },
+  play: async ({ canvasElement }) => {
+    const join = within(
+      await within(canvasElement).findByRole("region", {
+        name: "Your decisions",
+      }),
+    ).getByText("Joined").parentElement as HTMLElement;
+    await expect(
+      within(join).getByText("ebooks/Jane Austen/Emma (1).epub"),
+    ).toBeVisible();
+    await expect(
+      within(join).getByText("ebooks/Jane Austen/Emma.epub"),
+    ).not.toBeVisible();
+  },
+};
+
 /** Nothing to review: the page says so, rather than "No books match". */
 export const NothingToReview: Story = {
   args: {

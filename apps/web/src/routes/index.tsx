@@ -2,13 +2,20 @@ import { LibraryScreen } from "@repo/screens/library";
 import { FILTERS, type Filter } from "@repo/screens/library-state";
 import { createFileRoute } from "@tanstack/react-router";
 import { httpClient } from "../api";
+import { lastLibrary } from "../library-filter";
 
 export const Route = createFileRoute("/")({
   // `?filter=reading`: the chip that's on, which the wide screens' sidebar links to.
-  validateSearch: (s: Record<string, unknown>): { filter?: Filter } =>
-    typeof s.filter === "string" && Object.hasOwn(FILTERS, s.filter)
-      ? { filter: s.filter as Filter }
-      : {},
+  // A bogus filter is set to none: the router keeps unvalidated keys.
+  validateSearch: (s: Record<string, unknown>): { filter?: Filter } => ({
+    filter:
+      typeof s.filter === "string" && Object.hasOwn(FILTERS, s.filter)
+        ? (s.filter as Filter)
+        : undefined,
+  }),
+  beforeLoad: ({ search, preload }) => {
+    if (!preload) lastLibrary.filter = search.filter;
+  },
   component: Library,
 });
 
@@ -17,9 +24,7 @@ function Library() {
   return (
     <LibraryScreen
       filter={Route.useSearch().filter ?? ""}
-      onFilter={(filter) =>
-        navigate({ search: filter ? { filter } : {}, replace: true })
-      }
+      onFilter={(filter) => navigate({ search: filter ? { filter } : {} })}
       client={httpClient}
       onOpen={(id, mode) =>
         navigate({

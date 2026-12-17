@@ -393,19 +393,22 @@ export function LibraryMatches({
               // One row per action: what it did, and every copy it was about.
               const what = DECIDED[action.kind];
               const keys = [...new Set(action.decisions.flatMap(keysOf))];
-              const paths = keys.map((k) => short.get(k) ?? k);
               const about = [
                 ...new Set(keys.flatMap((k) => bookOf.get(k) ?? [])),
               ];
-              const names = about.length ? about.map((b) => b.title) : paths;
-              const files = paths.map((p) => (
-                <div
-                  key={p}
-                  className="break-all text-xs text-muted-foreground"
-                >
-                  {p}
-                </div>
-              ));
+              // Copies no book holds any more (their files are gone) show as paths, never folded.
+              const lost = keys.filter((k) => !bookOf.has(k));
+              const path = (k: string) => short.get(k) ?? k;
+              const files = (ks: string[]) =>
+                ks.map((k) => (
+                  <div
+                    key={k}
+                    className="break-all text-xs text-muted-foreground"
+                  >
+                    {path(k)}
+                  </div>
+                ));
+              const names = [...about.map((b) => b.title), ...lost.map(path)];
               return (
                 <li
                   key={JSON.stringify(action)}
@@ -413,39 +416,35 @@ export function LibraryMatches({
                 >
                   <div className="min-w-0 flex-1 space-y-2 text-sm">
                     <div className="font-medium">{what}</div>
-                    {/* Copies no book holds any more (their files are gone) show as paths. */}
-                    {about.length === 0 ? (
-                      files
-                    ) : (
-                      <>
-                        {about.map((b) => (
-                          <div key={b.id} className="flex items-center gap-3">
-                            <BookCover
-                              title={b.title}
-                              author={b.author}
-                              src={cover(client, b, "grid")}
-                              className="w-8 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate">{b.title}</div>
-                              <div className="truncate text-xs text-muted-foreground">
-                                {b.author}
-                              </div>
-                            </div>
+                    {about.map((b) => (
+                      <div key={b.id} className="flex items-center gap-3">
+                        <BookCover
+                          title={b.title}
+                          author={b.author}
+                          src={cover(client, b, "grid")}
+                          className="w-8 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate">{b.title}</div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            {b.author}
                           </div>
-                        ))}
-                        {/* The book page's Chapters fold, smaller. */}
-                        <details className="group">
-                          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
-                            Files
-                            <ChevronDown
-                              aria-hidden
-                              className="size-3.5 transition-transform duration-150 group-open:rotate-180"
-                            />
-                          </summary>
-                          {files}
-                        </details>
-                      </>
+                        </div>
+                      </div>
+                    ))}
+                    {files(lost)}
+                    {/* The book page's Chapters fold, smaller. */}
+                    {about.length > 0 && (
+                      <details className="group">
+                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                          Files
+                          <ChevronDown
+                            aria-hidden
+                            className="size-3.5 transition-transform duration-150 group-open:rotate-180"
+                          />
+                        </summary>
+                        {files(keys.filter((k) => bookOf.has(k)))}
+                      </details>
                     )}
                   </div>
                   <Button

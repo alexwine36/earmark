@@ -1,7 +1,7 @@
 import { redirect, syncPreferences } from "@repo/screens/account";
 import { themeScript } from "@repo/screens/appearance";
 import type { AuthStatus } from "@repo/screens/client";
-import { Sidebar } from "@repo/screens/sidebar";
+import { libraryHref, Sidebar } from "@repo/screens/sidebar";
 import {
   createRootRoute,
   HeadContent,
@@ -9,6 +9,7 @@ import {
   ScriptOnce,
   Scripts,
   useLocation,
+  useMatch,
   useNavigate,
 } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -41,7 +42,9 @@ export const Route = createRootRoute({
  */
 function Gate() {
   const [auth, setAuth] = useState<AuthStatus | "unreachable">();
-  const { pathname, href, searchStr } = useLocation();
+  const { pathname, href } = useLocation();
+  // The library's filter as its route validated it: a bogus one is no filter.
+  const filter = useMatch({ from: "/", shouldThrow: false })?.search.filter;
   const navigate = useNavigate();
   useEffect(() => {
     httpClient.auth().then(
@@ -63,7 +66,7 @@ function Gate() {
   return pathname === "/" || pathname.startsWith("/settings") ? (
     <Sidebar
       client={httpClient}
-      current={pathname + (pathname === "/" ? searchStr : "")}
+      current={pathname === "/" ? libraryHref(filter ?? "") : pathname}
       onGo={(href) => navigate({ href })}
     >
       <Outlet />
