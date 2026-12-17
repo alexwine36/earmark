@@ -112,7 +112,7 @@ fn main() -> Result<()> {
             let mut eng = clock.time("engine load", || {
                 engine::load(&engine, &common.model, ctx.book.book.language())
             })?;
-            sync(&ctx, eng.as_mut(), (validate, dense), &out, &mut clock)?;
+            sync(&ctx, eng.as_mut(), validate, dense, &out, &mut clock)?;
             println!("\nwall time per stage:");
             for (s, d) in &clock.0 {
                 println!("  {s:<16} {:>8.1} s", d.as_secs_f64());
@@ -191,7 +191,8 @@ fn sample(
 fn sync(
     ctx: &Ctx,
     eng: &mut dyn Engine,
-    (n_validate, n_dense): (usize, usize),
+    n_validate: usize,
+    n_dense: usize,
     out: &PathBuf,
     clock: &mut Clock,
 ) -> Result<()> {
@@ -330,10 +331,7 @@ fn validate(
         if picks.len() == n {
             break;
         }
-        rng ^= rng << 13;
-        rng ^= rng >> 7;
-        rng ^= rng << 17;
-        let t = rng % total.saturating_sub(len_ms).max(1);
+        let t = xorshift(&mut rng) % total.saturating_sub(len_ms).max(1);
         if sampled_at
             .iter()
             .all(|&s| s.abs_diff(t) > ctx.policy.chunk_ms + 10_000)
@@ -577,6 +575,14 @@ fn dense(
     Ok(summary)
 }
 
+/// The next of a fixed pseudo-random sequence, so runs pick the same spots.
+fn xorshift(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
 fn write_map(map: &BlockMap, out: &PathBuf, summary: serde_json::Value) -> Result<()> {
     let doc = serde_json::json!({ "summary": summary, "map": map });
     std::fs::write(out, serde_json::to_string_pretty(&doc)?)?;
@@ -636,12 +642,7 @@ mod tests {
         let blocks: Vec<String> = (0..10)
             .map(|_| {
                 (0..99)
-                    .map(|_| {
-                        rng ^= rng << 13;
-                        rng ^= rng >> 7;
-                        rng ^= rng << 17;
-                        char::from(b'a' + (rng % 26) as u8)
-                    })
+                    .map(|_| char::from(b'a' + (xorshift(&mut rng) % 26) as u8))
                     .collect()
             })
             .collect();
