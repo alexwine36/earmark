@@ -202,12 +202,20 @@ pub struct Narration {
     starts: Vec<u32>,
     /// (index offset, narrated offset) where each stretch read in book order starts, sorted.
     runs: Vec<(u32, u32)>,
+    /// The narrator's pause before each block, ms.
+    pauses: Vec<u32>,
 }
 
+/// The narrator's pause before a paragraph and before a heading, fitted to the dense check
+/// on the sample books (docs/design.md, "Measured accuracy").
+const PARAGRAPH_PAUSE_MS: u32 = 250;
+const HEADING_PAUSE_MS: u32 = 4_000;
+
 impl Narration {
-    /// `s`: the index's block starts; `read_at`: each block's `text::Block::read_at`.
+    /// `s`: the index's block starts; `read_at`: each block's `text::Block::read_at`;
+    /// `pauses`: the narrator's pause before each block (`resolver::resolve`).
     #[must_use]
-    pub fn new(s: &[u32], read_at: &[Option<(usize, u32)>]) -> Self {
+    pub fn new(s: &[u32], read_at: &[Option<(usize, u32)>], pauses: Vec<u32>) -> Self {
         // A note referred to from another note stays where it's printed.
         let note_of = |b: usize| read_at[b].filter(|&(r, _)| read_at[r].is_none());
         let mut notes: Vec<Vec<(u32, usize)>> = vec![Vec::new(); read_at.len()];
@@ -240,7 +248,11 @@ impl Narration {
         }
         starts.push(pos);
         runs.sort_unstable();
-        Self { starts, runs }
+        Self {
+            starts,
+            runs,
+            pauses,
+        }
     }
 
     /// The narrated offset of the index's char `offset`.
@@ -265,7 +277,7 @@ impl Narration {
                 ..*s
             })
             .collect();
-        resolver::resolve(&samples, &self.starts, params)
+        resolver::resolve(&samples, &self.starts, &self.pauses, params)
     }
 
     /// The block narrated at `offset`: for a note's text, the block that refers to it.
@@ -283,7 +295,15 @@ impl CachedBook {
         let book = text::read_epub(epub.as_ref()).with_context(|| format!("reading {epub}"))?;
         let index = Index::from_book(&book);
         let read_at: Vec<_> = book.blocks.iter().map(|b| b.read_at).collect();
-        let narration = Narration::new(index.block_starts(), &read_at);
+        let pauses = book
+            .blocks
+            .iter()
+            .map(|b| match b.kind {
+                text::Kind::Heading => HEADING_PAUSE_MS,
+                _ => PARAGRAPH_PAUSE_MS,
+            })
+            .collect();
+        let narration = Narration::new(index.block_starts(), &read_at, pauses);
         Ok(Self {
             epub: epub.into(),
             book,
@@ -430,7 +450,11 @@ mod tests {
         // Blocks of 100 chars; block 3, printed last, is a note referred to halfway through
         // block 1. The narrator reads block 0, half of block 1, the note, the rest of block 1
         // and block 2, at 10 chars/s; a sample every 5 s holds the index's offset.
-        let n = Narration::new(&[0, 100, 200, 300, 400], &[None, None, None, Some((1, 50))]);
+        let n = Narration::new(
+            &[0, 100, 200, 300, 400],
+            &[None, None, None, Some((1, 50))],
+            vec![],
+        );
         let read: Vec<u32> = (0..150).chain(300..400).chain(150..300).collect();
         let samples: Vec<Sample> = (0u64..)
             .zip(read.iter().step_by(50))
@@ -447,7 +471,11 @@ mod tests {
         assert_eq!(n.block_at(n.offset(350)), 1);
         assert_eq!(res.block_to_time(2), Some(30_000));
         // A note referred to from a note stays where it's printed; no text is lost.
-        let nested = Narration::new(&[0, 100, 200, 300], &[None, Some((0, 10)), Some((1, 5))]);
+        let nested = Narration::new(
+            &[0, 100, 200, 300],
+            &[None, Some((0, 10)), Some((1, 5))],
+            vec![],
+        );
         assert_eq!(
             (nested.offset(250), nested.starts),
             (250, vec![0, 200, 200, 300])

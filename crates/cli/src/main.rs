@@ -670,7 +670,7 @@ mod tests {
             })
             .collect();
         let index = Index::new(blocks.iter().map(String::as_str));
-        let narration = Narration::new(index.block_starts(), &[None; 10]);
+        let narration = Narration::new(index.block_starts(), &[None; 10], vec![]);
         let samples: Vec<Sample> = (0..1000)
             .step_by(200)
             .map(|o| Sample {
@@ -689,7 +689,7 @@ mod tests {
         assert_eq!(check(28_000, &text[..40]), None, "too short to place");
         // Block 2 printed again at the end: its text could be heard at either.
         let twice = Index::new(blocks.iter().chain([&blocks[2]]).map(String::as_str));
-        let n = Narration::new(twice.block_starts(), &[None; 11]);
+        let n = Narration::new(twice.block_starts(), &[None; 11], vec![]);
         let line = &blocks[2][..70];
         assert!(segment_drift(&index, &narration, &res, 0.4, 28_000, line).is_some());
         assert_eq!(
