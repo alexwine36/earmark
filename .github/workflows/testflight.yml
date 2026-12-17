@@ -30,8 +30,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     env:
-      KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-      ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      # Tauri's names for the key, which it passes to xcodebuild (-allowProvisioningUpdates).
+      APPLE_API_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -46,24 +47,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/mobile/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Where altool looks for AuthKey_<id>.p8; Tauri gets the same file as APPLE_API_KEY_PATH.
       - name: API key
         env:
           P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
-          printf '%s\n' "$P8" > ~/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8
+          printf '%s\n' "$P8" > ~/.appstoreconnect/private_keys/AuthKey_$APPLE_API_KEY.p8
       # CFBundleVersion only ever grows across runs (release or by hand): the UTC date and time.
       - name: Build
         working-directory: apps/mobile
         env:
           VERSION: ${{ inputs.version }}
           APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
-          APPLE_API_KEY: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
-          export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8
-          config=$(jq -nc --arg v "$VERSION" --arg b "$(date -u +%Y%m%d.%H%M)" '{version: $v, bundle: {iOS: {bundleVersion: $b}}}')
+          export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$APPLE_API_KEY.p8
+          config=$(jq -nc --arg v "$VERSION" --arg b "$(date -u +%Y%m%d.%H%M%S)" '{version: $v, bundle: {iOS: {bundleVersion: $b}}}')
           bun tauri ios build --ci --export-method app-store-connect --config "$config"
       - name: Upload
-        run: xcrun altool --upload-app --type ios --file apps/mobile/src-tauri/gen/apple/build/arm64/Earmark.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+        run: xcrun altool --upload-app --type ios --file apps/mobile/src-tauri/gen/apple/build/arm64/*.ipa --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
