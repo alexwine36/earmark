@@ -104,6 +104,18 @@ test("chapter span runs from its first timed block to the next chapter's", () =>
   ]);
 });
 
+test("a note printed at the end, timed at its reference, doesn't break time lookups", () => {
+  const withNote = structuredClone(map);
+  withNote.blocks.push(block("anchored", 40_000, 7));
+  expect(blockAt(withNote, 500_000)).toBe(4);
+  expect(blockAt(withNote, 69_000)).toBe(3);
+  expect(chapterSpan([0, 1, 1, 1, 2, 2, 2, 3], withNote, 5, 900_000)).toEqual([
+    100_000, 900_000,
+  ]);
+  // Its own start still lands on it.
+  expect(listenStart(withNote, 7)?.ms).toBe(38_500);
+});
+
 test("block times step over untimed blocks", () => {
   expect(timeOf(map, 0)).toBe(0);
   expect(timeOf(map, 3)).toBe(70_000);

@@ -502,12 +502,22 @@ pub struct MappedBlock {
 }
 
 impl BlockMap {
-    /// Share of blocks that have a time (anchored or guessed), 0–100.
-    // Whole-book progress, shown while processing; the book page counts narrated chapters.
+    /// Share of the narrated blocks that have a time (anchored or guessed), 0–100. Narrated:
+    /// from the first anchor's block to the last's, plus any with a time outside them (notes
+    /// read at their reference), so front and back matter the narrator skips don't count.
+    // Shown while processing; the book page counts narrated chapters.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
-        let synced = self.blocks.iter().filter(|b| b.start_ms.is_some()).count();
-        u8::try_from(100 * synced / self.blocks.len().max(1)).expect("a share is at most 100")
+        // Anchors rise in narrated order, and so do their blocks.
+        let span = (self.anchors.first().zip(self.anchors.last()))
+            .map(|(f, l)| f.1 as usize..=l.1 as usize);
+        let (mut synced, mut counted) = (0, 0);
+        for (i, b) in self.blocks.iter().enumerate() {
+            let timed = b.start_ms.is_some();
+            synced += usize::from(timed);
+            counted += usize::from(timed || span.as_ref().is_some_and(|s| s.contains(&i)));
+        }
+        u8::try_from(100 * synced / counted.max(1)).expect("a share is at most 100")
     }
 }
 
@@ -1094,5 +1104,36 @@ mod tests {
             serde_json::to_string(&b).unwrap(),
             r#"{"id":"a","title":"T","author":"A","authorSort":"A, B","series":"S","seriesNumber":"2","narrator":"N","progress":6,"status":"ebookOnly","sync":0,"chapters":["guessed"],"match":{"state":"needsReview","reasons":["r"],"sources":[{"key":"/b/a.epub","format":"ebook","title":"T","author":"A","inUse":true}],"by":null},"cover":"v1","tint":{"hue":29.5,"chroma":0.25},"mode":"listen","openedAt":7,"place":null,"addedAt":9,"finishedAt":11,"timesFinished":2}"#
         );
+    }
+
+    #[test]
+    fn synced_share_counts_only_narrated_blocks() {
+        let block = |start_ms: Option<u32>| MappedBlock {
+            id: String::new(),
+            state: State::Unresolved,
+            start_ms,
+            early_ms: None,
+            between: None,
+            skipped: false,
+        };
+        // Front matter, the narrated text (one block of it unsynced), back matter, and a
+        // note printed at the end that has its reference's time.
+        let map = BlockMap {
+            blocks: vec![
+                block(None),
+                block(Some(0)),
+                block(None),
+                block(Some(2_000)),
+                block(None),
+                block(Some(1_000)),
+            ],
+            anchors: vec![(0, 1), (2_000, 3)],
+        };
+        assert_eq!(map.synced_pct(), 75);
+        let unmatched = BlockMap {
+            blocks: vec![block(None)],
+            anchors: vec![],
+        };
+        assert_eq!(unmatched.synced_pct(), 0);
     }
 }
