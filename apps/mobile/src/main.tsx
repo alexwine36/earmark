@@ -9,6 +9,7 @@ import {
 } from "@repo/screens/book-page";
 import { httpClient } from "@repo/screens/http-client";
 import { LibraryScreen } from "@repo/screens/library";
+import type { Filter } from "@repo/screens/library-state";
 import { handled, isNewLink, readConnectLink } from "@repo/screens/pairing";
 import {
   AccountSettings,
@@ -86,6 +87,8 @@ function App() {
   const [asked, setAsked] = useState<Asked>();
   const [error, setError] = useState<string>();
   const [screen, go] = useState<Screen>({ to: "library" });
+  // Kept here, so the library's chip is still on after a book.
+  const [filter, setFilter] = useState<Filter | "">("");
   const open = useCallback(async (link: () => Promise<string>) => {
     setError(undefined);
     try {
@@ -173,6 +176,8 @@ function App() {
             onBook={(id) => go({ to: "book", id })}
             onSettings={() => go({ to: "settings" })}
             onReview={() => go({ to: "library-settings", review: true })}
+            filter={filter}
+            onFilter={setFilter}
           />
         );
       case "settings":

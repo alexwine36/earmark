@@ -15,6 +15,11 @@ export const Route = createFileRoute("/settings/")({
   beforeLoad: ({ location }) => {
     const page = ANCHORS.get(location.hash);
     if (page) throw redirect({ to: `/settings/${page}`, replace: true });
+    // Beside the sidebar (64rem, as in sidebar.tsx), which lists the pages, the list is
+    // the first page. Asked on each visit, so a narrowed window gets the list again. The
+    // page's width without a scrollbar, as the sidebar's container query measures it.
+    if (document.documentElement.clientWidth >= 1024)
+      throw redirect({ to: "/settings/appearance", replace: true });
   },
   component: Settings,
 });

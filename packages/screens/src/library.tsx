@@ -35,6 +35,9 @@ type Props = {
   /** Opens Settings › Server › Library at the books that need review (admins); none in the
    * mobile app, which has no Settings › Server. */
   onReview?: () => void;
+  /** The filter chip that's on ("" for none), kept by the app: the web's is in the URL. */
+  filter: Filter | "";
+  onFilter: (filter: Filter | "") => void;
 };
 
 export function LibraryScreen({
@@ -43,11 +46,12 @@ export function LibraryScreen({
   onBook,
   onSettings,
   onReview,
+  filter,
+  onFilter,
 }: Props) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
   const [error, setError] = useState<string>();
-  const [filter, setFilter] = useState<Filter | "">("");
   const [sort, setSort] = useState<Sort>("recent");
   const [search, setSearch] = useState("");
   const [{ librarySize: size }] = useAppearance();
@@ -127,8 +131,9 @@ export function LibraryScreen({
         type="single"
         aria-label="Filter"
         value={filter}
-        onValueChange={(v) => setFilter(v as Filter | "")}
-        className="-mx-5 flex gap-2 overflow-x-auto px-5"
+        onValueChange={(v) => onFilter(v as Filter | "")}
+        // Beside the sidebar, its filters are these.
+        className="-mx-5 flex gap-2 overflow-x-auto px-5 @5xl/shell:hidden"
       >
         {Object.entries(FILTERS).map(([k, f]) => (
           <ToggleGroupItem
@@ -141,15 +146,18 @@ export function LibraryScreen({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {filter === "needsReview" && admin && onReview && (
-        <button
-          type="button"
-          onClick={onReview}
-          className="mt-3 text-sm underline underline-offset-2"
-        >
-          Fix matches in Settings › Server › Library
-        </button>
-      )}
+      {filter === "needsReview" &&
+        admin &&
+        onReview &&
+        books.some(FILTERS.needsReview.keep) && (
+          <button
+            type="button"
+            onClick={onReview}
+            className="mt-3 text-sm underline underline-offset-2"
+          >
+            Fix matches in Settings › Server › Library
+          </button>
+        )}
       <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
         <span aria-live="polite">
           {shown.length} {shown.length === 1 ? "book" : "books"}
@@ -282,6 +290,7 @@ function Frame({
             size="icon-lg"
             aria-label="Settings"
             onClick={onSettings}
+            className="@5xl/shell:hidden"
           >
             <Settings />
           </Button>
