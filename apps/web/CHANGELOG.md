@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.8.3](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.3) (2026-12-17)
+
+### Fixes
+
+- **When the library can't load, it now says why in plain words ("Can't reach earmark.example.com", "You're signed out" or "The server ran into a problem") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as "No route to host".
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)
+
 ## web [0.8.2](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.2) (2026-12-17)
 
 ### Changed

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## server [0.10.2](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.2) (2026-12-17)
+
+### Changed
+
+- **No package-specific changes were recorded; `server` was updated to 0.10.2.**
+
 ## server [0.10.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.1) (2026-12-17)
 
 ### Changed

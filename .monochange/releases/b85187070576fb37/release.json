@@ -1,0 +1,796 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-17T23:18:37Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/screens": "0.10.2",
+    "cli": "0.1.12",
+    "earmark": "0.10.2",
+    "library": "0.3.4",
+    "pipeline": "0.3.5",
+    "resolver": "0.1.11",
+    "server": "0.10.2",
+    "types": "0.10.1",
+    "web": "0.8.3"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.10.2",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.10.2",
+      "rendered_title": "@repo/screens v0.10.2 (2026-12-17)",
+      "rendered_changelog_title": "@repo/screens [0.10.2](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.10.2) (2026-12-17)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.12",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.12",
+      "rendered_title": "cli v0.1.12 (2026-12-17)",
+      "rendered_changelog_title": "cli [0.1.12](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.12) (2026-12-17)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.10.2",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.10.2",
+      "rendered_title": "v0.10.2 (2026-12-17)",
+      "rendered_changelog_title": "[0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.3.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.3.4",
+      "rendered_title": "library v0.3.4 (2026-12-17)",
+      "rendered_changelog_title": "library [0.3.4](https://github.com/alexwine36/earmark/releases/tag/library/v0.3.4) (2026-12-17)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.3.5",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.3.5",
+      "rendered_title": "pipeline v0.3.5 (2026-12-17)",
+      "rendered_changelog_title": "pipeline [0.3.5](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.3.5) (2026-12-17)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.11",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.11",
+      "rendered_title": "resolver v0.1.11 (2026-12-17)",
+      "rendered_changelog_title": "resolver [0.1.11](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.11) (2026-12-17)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.10.2",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.10.2",
+      "rendered_title": "server v0.10.2 (2026-12-17)",
+      "rendered_changelog_title": "server [0.10.2](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.2) (2026-12-17)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.10.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.10.1",
+      "rendered_title": "types v0.10.1 (2026-12-17)",
+      "rendered_changelog_title": "types [0.10.1](https://github.com/alexwine36/earmark/releases/tag/types/v0.10.1) (2026-12-17)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.8.3",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.8.3",
+      "rendered_title": "web v0.8.3 (2026-12-17)",
+      "rendered_changelog_title": "web [0.8.3](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.3) (2026-12-17)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/screens",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/site/src/content/releases/0.10.2.json",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.12",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.5",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.11",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.10.2",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.10.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/site/src/content/releases/0.10.2.json",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797800000-library-load-error.md",
+    ".changeset/1797900000-pause-aware-sync.md",
+    ".changeset/1798000000-notes-and-narrated-share.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797800000-library-load-error.md",
+      "summary": "When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button. The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "01ff06646ac171e8e070acf0d1e77459560fa2e0",
+            "short_sha": "01ff066",
+            "url": "https://github.com/alexwine36/earmark/commit/01ff06646ac171e8e070acf0d1e77459560fa2e0",
+            "authored_at": "2026-12-17T10:27:52-07:00",
+            "committed_at": "2026-12-17T10:27:52-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#134",
+            "title": "fix(screens): explain why the library can't load and how to recover, closes #133",
+            "url": "https://github.com/alexwine36/earmark/pull/134",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "01ff06646ac171e8e070acf0d1e77459560fa2e0",
+            "short_sha": "01ff066",
+            "url": "https://github.com/alexwine36/earmark/commit/01ff06646ac171e8e070acf0d1e77459560fa2e0",
+            "authored_at": "2026-12-17T10:27:52-07:00",
+            "committed_at": "2026-12-17T10:27:52-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#134",
+            "title": "fix(screens): explain why the library can't load and how to recover, closes #133",
+            "url": "https://github.com/alexwine36/earmark/pull/134",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#133",
+            "title": "App: a clear error and recovery steps when the library can't load (and the first-launch failure on iOS)",
+            "url": "https://github.com/alexwine36/earmark/issues/133",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797900000-pause-aware-sync.md",
+      "summary": "The highlight now stays closer to the narrator between the points where processing matched the audio to the text. Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "resolver",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "cli",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7128d20e74789601c495216aaee81b9f8a1e9fad",
+            "short_sha": "7128d20",
+            "url": "https://github.com/alexwine36/earmark/commit/7128d20e74789601c495216aaee81b9f8a1e9fad",
+            "authored_at": "2026-12-17T15:48:14-07:00",
+            "committed_at": "2026-12-17T15:48:14-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#139",
+            "title": "fix(sync): a pause-aware spread between anchors",
+            "url": "https://github.com/alexwine36/earmark/pull/139",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7128d20e74789601c495216aaee81b9f8a1e9fad",
+            "short_sha": "7128d20",
+            "url": "https://github.com/alexwine36/earmark/commit/7128d20e74789601c495216aaee81b9f8a1e9fad",
+            "authored_at": "2026-12-17T15:48:14-07:00",
+            "committed_at": "2026-12-17T15:48:14-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#139",
+            "title": "fix(sync): a pause-aware spread between anchors",
+            "url": "https://github.com/alexwine36/earmark/pull/139",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#138",
+            "title": "Sync share: give footnotes their reference's time and count only narrated text",
+            "url": "https://github.com/alexwine36/earmark/issues/138",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1798000000-notes-and-narrated-share.md",
+      "summary": "A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read. The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "resolver",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "cli",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "626c84e523efcfbb40e8c83354dd6a76d24f3a53",
+            "short_sha": "626c84e",
+            "url": "https://github.com/alexwine36/earmark/commit/626c84e523efcfbb40e8c83354dd6a76d24f3a53",
+            "authored_at": "2026-12-17T16:18:18-07:00",
+            "committed_at": "2026-12-17T16:18:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#140",
+            "title": "fix(sync): footnotes take their reference's time and the synced share counts narrated text, closes #138",
+            "url": "https://github.com/alexwine36/earmark/pull/140",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "626c84e523efcfbb40e8c83354dd6a76d24f3a53",
+            "short_sha": "626c84e",
+            "url": "https://github.com/alexwine36/earmark/commit/626c84e523efcfbb40e8c83354dd6a76d24f3a53",
+            "authored_at": "2026-12-17T16:18:18-07:00",
+            "committed_at": "2026-12-17T16:18:18-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#140",
+            "title": "fix(sync): footnotes take their reference's time and the synced share counts narrated text, closes #138",
+            "url": "https://github.com/alexwine36/earmark/pull/140",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#138",
+            "title": "Sync share: give footnotes their reference's time and count only narrated text",
+            "url": "https://github.com/alexwine36/earmark/issues/138",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)",
+              "- **The highlight now stays closer to the narrator between the points where processing matched the audio to the text.** Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #139](https://github.com/alexwine36/earmark/pull/139) · _Related issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)",
+              "- **A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read.** The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #140](https://github.com/alexwine36/earmark/pull/140) · _Closed issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)\n\n### Fixes\n\n- **When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)\n- **The highlight now stays closer to the narrator between the points where processing matched the audio to the text.** Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #139](https://github.com/alexwine36/earmark/pull/139) · _Related issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)\n- **A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read.** The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #140](https://github.com/alexwine36/earmark/pull/140) · _Closed issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.10.2](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.2) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Changed",
+            "collapsed": false,
+            "entries": [
+              "- **No package-specific changes were recorded; `server` was updated to 0.10.2.**"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.10.2](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.2) (2026-12-17)\n\n### Changed\n\n- **No package-specific changes were recorded; `server` was updated to 0.10.2.**"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.10.2.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)",
+              "- **The highlight now stays closer to the narrator between the points where processing matched the audio to the text.** Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #139](https://github.com/alexwine36/earmark/pull/139) · _Related issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)",
+              "- **A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read.** The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #140](https://github.com/alexwine36/earmark/pull/140) · _Closed issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Fixes\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"When the library can't load, it now says why in plain words (\\\"Can't reach earmark.example.com\\\", \\\"You're signed out\\\" or \\\"The server ran into a problem\\\") and what to do, with a Try again button. The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \\\"No route to host\\\".\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797800000-library-load-error.md\",\n            \"changeset_path\": \".changeset/1797800000-library-load-error.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #134\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/134\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"01ff066\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/01ff06646ac171e8e070acf0d1e77459560fa2e0\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#133\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/133\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"The highlight now stays closer to the narrator between the points where processing matched the audio to the text. Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797900000-pause-aware-sync.md\",\n            \"changeset_path\": \".changeset/1797900000-pause-aware-sync.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #139\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/139\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"7128d20\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/7128d20e74789601c495216aaee81b9f8a1e9fad\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#138\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/138\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read. The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1798000000-notes-and-narrated-share.md\",\n            \"changeset_path\": \".changeset/1798000000-notes-and-narrated-share.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #140\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/140\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"626c84e\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/626c84e523efcfbb40e8c83354dd6a76d24f3a53\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#138\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/138\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.8.3](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.3) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.8.3](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.3) (2026-12-17)\n\n### Fixes\n\n- **When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}

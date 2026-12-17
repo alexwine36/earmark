@@ -4,7 +4,7 @@ services:
   earmark:
     # Pinned to the latest release; each release PR moves it to the new version (its notes:
     # the GitHub release). Built yourself: earmark:latest, or earmark:vulkan.
-    image: ghcr.io/alexwine36/earmark:0.10.1
+    image: ghcr.io/alexwine36/earmark:0.10.2
     container_name: earmark
     restart: unless-stopped
     env_file: .env
