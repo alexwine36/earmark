@@ -7,6 +7,7 @@ import { Slider } from "@repo/ui/components/slider";
 import { cn } from "@repo/ui/lib/utils";
 import {
   ArrowLeft,
+  Image,
   Moon,
   Pause,
   PilcrowLeft,
@@ -18,6 +19,8 @@ import {
 import {
   type CSSProperties,
   type ReactNode,
+  type Ref,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
@@ -26,6 +29,7 @@ import {
 } from "react";
 import { tintStyle, useTint } from "./appearance";
 import type { BlockMap, Position } from "./client";
+import { type Picture, PictureViewer } from "./picture-viewer";
 import { SettingsButton } from "./reader";
 import { resumeAt } from "./sync";
 import {
@@ -68,14 +72,26 @@ const topIn = (box: Element, el: Element) =>
 /** Where the sentence (or a paragraph without one) scrolls to in the "now" box. */
 const NOW_MARGIN = "scroll-mt-3 @3xl:scroll-mt-[calc(2lh+0.75rem)]";
 
+/** A picture reached takes the cover's place after this long, unless Show comes first. */
+const SHOW_AFTER_MS = 4000;
+
 const TINT_BUTTON =
   "bg-tint-button text-tint-button-foreground hover:bg-tint-button/90";
 
-function PlayPause({ player, big }: { player: Player; big?: boolean }) {
+function PlayPause({
+  player,
+  big,
+  ref,
+}: {
+  player: Player;
+  big?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+}) {
   const playing = usePlayerState(player, (p) => p.playing);
   const Icon = playing ? Pause : Play;
   return (
     <Button
+      ref={ref}
       variant={big ? "pill" : "ghost"}
       size="icon-lg"
       aria-label={playing ? "Pause" : "Play"}
@@ -111,6 +127,13 @@ type PlayerViewProps = {
   sleep: ReturnType<typeof useSleep>;
   /** The landing bar, above the scrubber so it never covers the transport. */
   notice?: ReactNode;
+  /**
+   * The chapter's pictures (docs/ux.md, "Pictures while listening"): `last`, the last one the
+   * narrator reached (-1: none); `on`, whether the narrator is still at it.
+   */
+  pictures: { list: Picture[]; last: number; on: boolean };
+  /** The mini player under a full-screen picture, which `onOpen` closes. */
+  mini: (onOpen: () => void) => ReactNode;
 };
 
 /** Listen mode, tinted from the cover (docs/ux.md, "Design push decisions"). */
@@ -118,6 +141,48 @@ export function PlayerView(p: PlayerViewProps) {
   const { player, span } = p;
   const error = usePlayerState(player, (pl) => pl.error);
   const { before, sentences, at, after } = p.now;
+  const coverOf = (className: string) => (
+    <BookCover
+      title={p.title}
+      author={p.author}
+      src={p.cover}
+      style={tintStyle(p.tint, true)}
+      className={className}
+    />
+  );
+  const { list, last: reached, on } = p.pictures;
+  const picture = list[reached];
+  // The picture that took the cover's place, by its src: after a few seconds, or on Show.
+  const [shown, setShown] = useState<string>();
+  const showing = on && picture !== undefined && shown === picture.src;
+  const [open, setOpen] = useState<number | null>(null);
+  // A new chapter, a new list: the open one's index would point at another picture.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the list changes
+  useEffect(() => setOpen(null), [list]);
+  const card = useRef<HTMLDivElement>(null);
+  const shownButton = useRef<HTMLButtonElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const show = useCallback((src: string) => {
+    // Focus in the card goes on to the picture that replaces it.
+    refocus.current = !!card.current?.contains(document.activeElement);
+    setShown(src);
+  }, []);
+  // By src, and only while the narrator is at it.
+  const src = on ? picture?.src : undefined;
+  useEffect(() => {
+    // Out of its window it's forgotten: back at it, the card comes first again.
+    if (!src) {
+      setShown(undefined);
+      return;
+    }
+    const t = setTimeout(() => show(src), SHOW_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [src, show]);
+  useEffect(() => {
+    if (showing && refocus.current) shownButton.current?.focus();
+    refocus.current = false;
+  }, [showing]);
   // Kept mounted so focus on it isn't lost. Scrolled by hand: scrollIntoView would scroll the page too.
   const nowBox = useRef<HTMLDivElement>(null);
   const paragraph = useRef<HTMLSpanElement>(null);
@@ -181,20 +246,80 @@ export function PlayerView(p: PlayerViewProps) {
       </header>
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-7 pb-7 @3xl:max-w-3xl">
         <div className="flex min-h-0 flex-1 justify-center py-2">
-          <BookCover
-            title={p.title}
-            author={p.author}
-            src={p.cover}
-            style={tintStyle(p.tint, true)}
-            className="max-h-96 shadow-xl @3xl:max-h-72"
-          />
+          {showing ? (
+            <button
+              ref={shownButton}
+              type="button"
+              aria-label={`Open the picture full screen: ${picture.name}`}
+              onClick={() => setOpen(reached)}
+              className="flex max-h-96 w-full min-w-0 items-center justify-center motion-safe:animate-in motion-safe:fade-in-0 @3xl:max-h-72"
+            >
+              {/* On white: line art is often transparent ink that a dark ground would hide. */}
+              <img
+                src={picture.src}
+                alt=""
+                className="max-h-full max-w-full rounded-[3px] bg-white shadow-xl"
+              />
+            </button>
+          ) : (
+            <div className="relative flex max-h-96 @3xl:max-h-72">
+              {coverOf("shadow-xl")}
+              {/* Once the narrator has moved on, until the chapter ends. */}
+              {picture && !on && (
+                <Button
+                  size="sm"
+                  onClick={() => setOpen(reached)}
+                  className={cn("absolute right-2 bottom-2", TINT_BUTTON)}
+                >
+                  <Image />
+                  Picture
+                </Button>
+              )}
+            </div>
+          )}
         </div>
-        <div className="mt-5 text-center">
-          <div className="truncate text-sm text-tint-muted-foreground">
-            {p.chapter}
+        <div
+          className={cn(
+            "mt-5 flex items-center justify-center gap-3",
+            showing ? "text-left" : "text-center",
+          )}
+        >
+          {showing && coverOf("w-9")}
+          <div className="min-w-0">
+            <div className="truncate text-sm text-tint-muted-foreground">
+              {p.chapter}
+            </div>
+            <h1 className="truncate font-reading text-xl">{p.title}</h1>
           </div>
-          <h1 className="truncate font-reading text-xl">{p.title}</h1>
         </div>
+        {/* Said once per picture, not on every tick. */}
+        <p aria-live="polite" className="sr-only">
+          {on && picture ? `Picture: ${picture.name}` : ""}
+        </p>
+        {/* Under the title, taking the cover's room: never over the controls. */}
+        {on && picture && !showing && (
+          <div
+            ref={card}
+            className="mt-3 flex shrink-0 items-center gap-3 rounded-xl bg-accent p-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2"
+          >
+            <img
+              src={picture.src}
+              alt=""
+              className="size-12 shrink-0 rounded-md bg-white object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-tint-muted-foreground">Picture</div>
+              <div className="truncate text-sm">{picture.name}</div>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => show(picture.src)}
+              className={TINT_BUTTON}
+            >
+              Show
+            </Button>
+          </div>
+        )}
         {/* A box of fixed height, so nothing moves when the sentence changes. On a phone, the
             sentence alone in four lines (at most 35% of the screen), from its top; with room,
             a column of up to ten lines in larger type, the paragraphs around it muted, the
@@ -258,7 +383,7 @@ export function PlayerView(p: PlayerViewProps) {
           >
             <RotateCcw className="size-5" />
           </Button>
-          <PlayPause player={player} big />
+          <PlayPause player={player} big ref={playButton} />
           <Button
             variant="ghost"
             size="icon-lg"
@@ -285,6 +410,9 @@ export function PlayerView(p: PlayerViewProps) {
         // Above the home indicator on a phone (0 on a desktop).
         className="absolute inset-x-0 bottom-[env(safe-area-inset-bottom)] h-1 rounded-none"
       />
+      <PictureViewer pictures={list} at={open} onAt={setOpen} back={playButton}>
+        {p.mini(() => setOpen(null))}
+      </PictureViewer>
     </div>
   );
 }

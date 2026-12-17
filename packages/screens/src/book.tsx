@@ -22,9 +22,12 @@ import {
   afterSave,
   atEnd,
   chapterKeys,
+  chapterPictures,
   charStarts,
   type Finishing,
   narratedEnd,
+  pictureAt,
+  pictureName,
   savedMs,
   sentenceNow,
   sentences,
@@ -459,12 +462,31 @@ function Book({
       listening
         ? {
             before: prose(blocks[nowIndex - 1]),
-            sentences: sentences(blocks[nowIndex]?.text ?? ""),
+            sentences: sentences(prose(blocks[nowIndex])),
             after: prose(blocks[nowIndex + 1]),
           }
         : { before: "", sentences: [], after: "" },
     [blocks, nowIndex, listening],
   );
+  // The narrator's chapter's pictures, and which it's at.
+  const chapterKey = keys[nowIndex];
+  const pictureBlocks = useMemo(
+    () => chapterPictures(blocks, keys, chapterKey),
+    [blocks, keys, chapterKey],
+  );
+  const pictureList = useMemo(
+    () =>
+      pictureBlocks.map((k, n) => {
+        const b = blocks[k];
+        return {
+          src: b?.kind === "image" ? assetUrl(b.href) : "",
+          name: pictureName(blocks, k) ?? `Picture ${n + 1}`,
+        };
+      }),
+    [pictureBlocks, blocks, assetUrl],
+  );
+  const { last, on } = pictureAt(blocks, keys, pictureBlocks, nowIndex, map);
+  const pictures = { list: pictureList, last, on: on && listening };
   const sentence = usePlayerState(player, (p) =>
     listening ? sentenceNow(map, nowIndex, column.sentences, p.ms) : -1,
   );
@@ -492,17 +514,36 @@ function Book({
     tint: book.tint,
     chapter: hasText ? tocAt(list, nowIndex)?.title : chapters[audioAt]?.title,
   };
-  // On the lock screen: changes with the chapter, not on every tick.
+  // The picture the narrator is at takes the cover's place there too.
+  const picture = pictures.on ? pictures.list[pictures.last]?.src : undefined;
+  // On the lock screen: changes with the chapter or the picture, not on every tick.
   useEffect(() => {
     if (!book.audioMs.length) return;
     player.nowPlaying({
       title: book.title,
       author: book.author,
       chapter: coverArt.chapter,
-      artwork: coverSizes(client, book),
+      // Its size isn't known; sizes only rank images, and this is the only one.
+      artwork: picture
+        ? [{ src: picture, width: 512 }]
+        : coverSizes(client, book),
       chapters: chapterStarts,
     });
-  }, [player, client, book, coverArt.chapter, chapterStarts]);
+  }, [player, client, book, coverArt.chapter, chapterStarts, picture]);
+
+  // The mini player: while reading along, and under a full-screen picture.
+  const mini = (onOpen: () => void) => (
+    <MiniPlayer
+      player={player}
+      {...coverArt}
+      cover={cover(client, book, "grid")}
+      chapterEnd={span[1]}
+      progress={listened}
+      onOpen={onOpen}
+      onPrev={paragraph(-1)}
+      onNext={paragraph(1)}
+    />
+  );
 
   const settingsSheet = (
     <ReaderSettings
@@ -529,6 +570,8 @@ function Book({
           onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
           bookmark={bookmark}
+          pictures={pictures}
+          mini={mini}
           notice={
             barEl ??
             (formats(book).ebook && !hasText && (
@@ -626,20 +669,7 @@ function Book({
               }
             : undefined
         }
-        bar={
-          followAlong && (
-            <MiniPlayer
-              player={player}
-              {...coverArt}
-              cover={cover(client, book, "grid")}
-              chapterEnd={span[1]}
-              progress={listened}
-              onOpen={() => setMode("listen")}
-              onPrev={paragraph(-1)}
-              onNext={paragraph(1)}
-            />
-          )
-        }
+        bar={followAlong && mini(() => setMode("listen"))}
       />
       {settingsSheet}
     </div>

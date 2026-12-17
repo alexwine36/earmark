@@ -358,10 +358,13 @@ Speed is kept per book, per reader, with the position: a book opens at the speed
 The 4 px progress bar runs along the bottom edge of both the reader and the player.
 
 **Pictures while listening** (ideas.md, "Figures while listening"; storyboarded with *Leonardo da Vinci*)
-1. When the narration reaches a block with an image, a card slides up under the title: preview, name, **Show**. Playback never pauses, and the card never covers the controls.
+1. When the narration nears a picture, a card slides up under the title: preview, name, **Show**. Playback never pauses, and the card never covers the controls.
+   - **Near a picture** ("you're close to a picture, here it is") starts at the paragraph that mentions it by its caption's label ("see fig. 21", "Figure 3", "Plate IV"; any case, the nearest mention before it in its chapter). Without a mention, it starts at the text just before the picture.
+   - It lasts through the second text paragraph after the picture. Captions don't count, and neither do paragraphs the narrator skips, so a picture in an abridged stretch still shows once the narration passes it.
+   - Where two windows overlap, the picture the narration is heading for wins. The name is the caption ("Fig. 21. …"), else the alt text unless it says nothing ("Image").
 2. After a few seconds (or on **Show**), the picture takes the cover's place. The cover shrinks next to the title.
 3. Tapping the picture opens it full screen (zoom, pan, "Picture 1 of 3 in this chapter", swipe down to close). Audio carries on in the mini player.
-4. Once the narration moves past it, the cover returns. A small **Picture** button stays on the cover's corner until the chapter ends.
+4. Once the narration leaves the window, the cover returns, and coming back to it starts with the card again. A small **Picture** button stays on the cover's corner until the chapter ends.
 
 **Lock screen and notifications**
 - **Web (now):** the Media Session shows the cover, title and author, with the chapter on the artist line (Android shows title and artist only; iOS adds the album, which gets the author). It offers play, pause, −15 s / +30 s, seek, and previous and next chapter (previous within 3 s of a chapter's start goes to the one before; a book with one chapter or none offers no previous or next). It is cleared when the player closes or the book ends.
