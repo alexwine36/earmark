@@ -33,16 +33,22 @@ Sampling first, then refining, keeps the cost low. The error of a guessed block 
 
 ### Measured accuracy (2026-12-17, whisper.cpp base.en)
 
-`earmark sync --dense` transcribes three continuous 10-minute stretches in full, at 1/6, 1/2 and 5/6 of the audio. It compares when each Whisper segment starts with the map's time for its text: the map's time minus the heard time, so negative means the highlight runs ahead. Default sampling (10 s chunks every 2 min, plus refinement):
+`earmark sync --dense` transcribes three continuous 10-minute stretches in full, at 1/6, 1/2 and 5/6 of the audio, and the opening 10 minutes, reported on their own. It compares when each Whisper segment starts with the map's time for its text: the map's time minus the heard time, so negative means the highlight runs ahead. Default sampling (10 s chunks every 2 min, plus refinement); before → after allowing for pauses between anchors:
 
-| Book | Segments placed | p50 | p90 | Max | Signed mean | p50 / p90, 0–30 s from an anchor | p50 / p90, 30–60 s |
-|---|---|---|---|---|---|---|---|
-| Mythos (15.4 h) | 277/330 | 1.5 s | 5.1 s | 29.1 s | −0.6 s | 1.0 / 4.1 s | 2.4 / 5.5 s |
-| Franklin (24.7 h) | 265/303 | 1.3 s | 3.5 s | 8.1 s | +0.0 s | 0.9 / 3.0 s | 1.6 / 3.7 s |
-| Unruly (11.7 h) | 362/398 | 0.8 s | 2.5 s | 8.6 s | −0.2 s | 0.7 / 2.0 s | 1.0 / 3.4 s |
-| Leonardo (9.2 h, 36 MP3s) | 308/360 | 2.9 s | 14.7 s | 33.0 s | +0.5 s | 2.0 / 8.6 s | 11.8 / 23.1 s |
+| Book | Segments placed | p50 | p90 | Max | Signed mean | p50 / p90, 0–30 s from an anchor | p50 / p90, 30–60 s | Opening p50 / p90 |
+|---|---|---|---|---|---|---|---|---|
+| Mythos (15.4 h) | 276/330 | 1.5 → 1.2 s | 5.1 → 4.3 s | 29.1 → 29.1 s | −0.6 s | 1.0 / 4.0 s | 1.6 / 5.4 s | 3.7 / 19.2 s |
+| Franklin (24.7 h) | 265/303 | 1.3 → 1.2 s | 3.5 → 2.6 s | 8.1 → 6.9 s | −0.2 s | 0.8 / 2.6 s | 1.5 / 2.7 s | 1.4 / 291 s |
+| Unruly (11.7 h) | 362/398 | 0.8 → 0.8 s | 2.5 → 2.4 s | 8.6 → 8.4 s | −0.2 s | 0.7 / 1.9 s | 0.9 / 3.3 s | 0.6 / 2.2 s |
+| Leonardo (9.2 h, 36 MP3s) | 308/360 | 2.9 → 3.0 s | 14.7 → 13.1 s | 33.0 → 26.5 s | +0.6 s | 2.1 / 8.4 s | 10.4 / 19.7 s | 1.2 / 4.1 s |
 
-There is no overall bias. The error grows with the distance from the nearest anchor, which is never more than about 60 s at this spacing. On Leonardo the map runs 20–33 s early for a minute at a time, 25–57 s from an anchor. Some segments can't be placed, and the check skips them: those under 60 chars even with the text after them, and those whose text appears almost as well somewhere else in the book (such as a figure caption printed twice).
+There is no overall bias. The error grows with the distance from the nearest anchor, which is never more than about 60 s at this spacing. Some segments can't be placed, and the check skips them: those under 60 chars even with the text after them, and those whose text appears almost as well somewhere else in the book (such as a figure caption printed twice). The opening's max, and Franklin's opening p90, mean little: a publisher's blurb read before chapter 1 is found in similar text far into the book.
+
+Between two anchors, the resolver allows for the narrator's pause before each block: 250 ms before a paragraph and 4 s before a heading, at most half the time between the anchors. The values come from replaying the interpolation over the dense check's segments and picking the best: they are about the same for every sample book. A pause where one audio file ends and the next begins didn't help (Leonardo's best value was 0), nor did one anchor per Whisper segment instead of one per chunk: the extra anchors sit within the same 10 s chunks, so the distance between anchors stays the same.
+
+What remains:
+- **Leonardo** is an abridged reading: inside a paragraph the narrator skips hundreds of chars at a time, so the map runs up to 26 s early or late between anchors. The resolver marks stretches that run faster than speech as `skipped`; skips shorter than that only more anchors would place.
+- **Mythos's opening** drifts where the narrator reads footnotes aloud at their reference.
 
 ## Crates
 
