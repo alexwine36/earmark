@@ -197,8 +197,13 @@ struct Failure {
     message: String,
 }
 
+/// Why the server gave no answer, down to the OS's own words ("No route to host"): reqwest's
+/// message alone stops at "error sending request". Shown behind the library's Details.
 fn unreachable(e: &reqwest::Error) -> String {
-    format!("The server can't be reached: {e}")
+    let causes = std::iter::successors(std::error::Error::source(e), |s| s.source());
+    causes.fold(format!("The server can't be reached: {e}"), |why, s| {
+        format!("{why}: {s}")
+    })
 }
 
 /// Trades `grant` at `url`'s token endpoint for a connection. `Err(None)`: the server said
@@ -698,6 +703,15 @@ mod tests {
         assert!(take_started(&started, "ours").is_some());
         assert!(take_started(&started, "ours").is_none(), "once");
         assert!(same("abc", "abc") && !same("abc", "abd") && !same("ab", "abc"));
+    }
+
+    #[test]
+    fn unreachable_says_the_os_cause() {
+        // Nothing listens on the discard port.
+        let sent = reqwest::Client::new().get("http://127.0.0.1:9").send();
+        let e = tauri::async_runtime::block_on(sent).unwrap_err();
+        let why = unreachable(&e);
+        assert!(why.contains("refused"), "{why}");
     }
 
     #[test]
