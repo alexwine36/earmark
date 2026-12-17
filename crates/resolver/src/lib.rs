@@ -298,7 +298,8 @@ impl Resolution {
     /// Time ranges worth sampling next, largest first: the biggest not-yet-sampled stretch
     /// inside each untrusted region (before the first anchor, after the last, and between
     /// anchors further apart than `max_gap_ms` or than speech covers in the time between).
-    /// Stretches shorter than `min_spacing_ms` count as done, which stops the loop on audio that isn't in the book.
+    /// Stretches shorter than `min_spacing_ms` count as done, which stops the loop on audio
+    /// that isn't in the book.
     pub fn needs_samples(
         &self,
         sampled: &[u64],

@@ -213,7 +213,7 @@ export function PlayerView(p: PlayerViewProps) {
             <span aria-hidden className="mb-[0.5lh] hidden @3xl:block">
               {before}
             </span>
-            {/* No sentence (a guessed paragraph): all of it, none marked as the one read. */}
+            {/* No sentence (a skipped paragraph): all of it, none marked as the one read. */}
             <span ref={paragraph} className={cn(NOW_MARGIN, "@3xl:block")}>
               {at < 0 ? (
                 text
