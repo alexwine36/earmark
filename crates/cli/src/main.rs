@@ -5,6 +5,7 @@ use engine::Engine;
 use index::Index;
 use pipeline::{CachedBook, ChunkResult, Narration, Outcome};
 use resolver::{BlockMap, Params, Policy, Progress, Resolution, Sample, State};
+use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -418,7 +419,8 @@ fn time_error_ms(
 
 /// A Whisper segment heard at `heard_ms`, checked against the map: its time error (see
 /// `time_error_ms`) and how far it is from the nearest anchor, in ms. `None` unless its text
-/// is long enough to place, confidently found in the book, and the map has a time there.
+/// is long enough to place, confidently found in one place in the book, and the map has a time
+/// there.
 fn segment_drift(
     index: &Index,
     narration: &Narration,
@@ -430,10 +432,12 @@ fn segment_drift(
     if text.len() < MIN_QUERY_CHARS {
         return None;
     }
-    let hit = index
-        .search(text, 1)
-        .into_iter()
-        .find(|h| h.score >= min_score)?;
+    let hits = index.search(text, 2);
+    let hit = hits.first().filter(|h| h.score >= min_score)?;
+    // Found nearly as well somewhere else (a caption printed twice): can't tell where it is.
+    if hits.get(1).is_some_and(|h| h.score >= 0.8 * hit.score) {
+        return None;
+    }
     let error = time_error_ms(res, narration, hit.offset, heard_ms)?;
     let nearest = res.anchors.iter().map(|a| a.0.abs_diff(heard_ms)).min()?;
     Some((error, nearest))
@@ -448,43 +452,57 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted.get(i).copied().unwrap_or(f64::NAN)
 }
 
-/// Upper bounds (s) of the distance-from-anchor buckets the dense check reports.
-const ANCHOR_BUCKETS_S: [u64; 4] = [30, 60, 120, u64::MAX];
+/// Time error over a set of dense-check points, in seconds.
+#[derive(Debug, Serialize, PartialEq)]
+struct Stats {
+    segments: usize,
+    p50_s: f64,
+    p90_s: f64,
+    max_s: f64,
+    /// Negative: the map is early on average.
+    signed_mean_s: f64,
+}
 
-/// Error stats over `(signed error ms, ms from nearest anchor)` points, overall and by
-/// distance from the nearest anchor.
-fn drift_summary(points: &[(i64, u64)]) -> serde_json::Value {
-    let stats = |pts: Vec<&(i64, u64)>| {
-        let mut abs: Vec<f64> = pts
+impl Stats {
+    /// Over `(signed error ms, ms from the nearest anchor)` points.
+    fn of(points: &[(i64, u64)]) -> Self {
+        let mut abs: Vec<f64> = points
             .iter()
             .map(|p| p.0.unsigned_abs() as f64 / 1000.0)
             .collect();
         abs.sort_by(f64::total_cmp);
-        let mean = pts.iter().map(|p| p.0 as f64).sum::<f64>() / pts.len().max(1) as f64 / 1000.0;
-        serde_json::json!({
-            "segments": pts.len(), "p50_s": percentile(&abs, 0.5), "p90_s": percentile(&abs, 0.9),
-            "max_s": percentile(&abs, 1.0), "signed_mean_s": mean,
-        })
-    };
-    let mut out = stats(points.iter().collect());
-    let mut low = 0;
-    out["by_anchor_distance"] = ANCHOR_BUCKETS_S
+        let sum: f64 = points.iter().map(|p| p.0 as f64 / 1000.0).sum();
+        Self {
+            segments: points.len(),
+            p50_s: percentile(&abs, 0.5),
+            p90_s: percentile(&abs, 0.9),
+            max_s: percentile(&abs, 1.0),
+            signed_mean_s: sum / points.len().max(1) as f64,
+        }
+    }
+}
+
+/// Distance-from-anchor buckets the dense check reports: label, from, to (ms).
+const ANCHOR_BUCKETS: [(&str, u64, u64); 4] = [
+    ("0-30s", 0, 30_000),
+    ("30-60s", 30_000, 60_000),
+    ("60-120s", 60_000, 120_000),
+    (">120s", 120_000, u64::MAX),
+];
+
+/// Stats per distance-from-anchor bucket.
+fn by_anchor_distance(points: &[(i64, u64)]) -> Vec<(&'static str, Stats)> {
+    ANCHOR_BUCKETS
         .iter()
-        .map(|&high| {
-            let label = if high == u64::MAX {
-                format!(">{low}s")
-            } else {
-                format!("{low}-{high}s")
-            };
-            let pts = points
+        .map(|&(label, from, to)| {
+            let pts: Vec<_> = points
                 .iter()
-                .filter(|p| p.1 >= low * 1000 && p.1 < high.saturating_mul(1000))
+                .copied()
+                .filter(|p| (from..to).contains(&p.1))
                 .collect();
-            low = high;
-            serde_json::json!({ "within": label, "stats": stats(pts) })
+            (label, Stats::of(&pts))
         })
-        .collect();
-    out
+        .collect()
 }
 
 /// Dense check: transcribes `n` continuous 10-minute stretches spread over the book in full
@@ -507,6 +525,7 @@ fn dense(
         let end = (t + STRETCH_MS).min(total);
         println!("\ndense stretch {}..{}:", fmt_ms(t), fmt_ms(end));
         while t < end {
+            // Not pipeline::run_chunk: it joins the segments and drops their times.
             let Some(chunk) = clock.time("decode", || audio::pick_chunk(&ctx.tl, t, PIECE_MS))?
             else {
                 t += PIECE_MS;
@@ -522,8 +541,8 @@ fn dense(
                     if text.len() >= MIN_QUERY_CHARS {
                         break;
                     }
-                    text.push_str(next.text.trim());
-                    text.push(' ');
+                    text += next.text.trim();
+                    text += " ";
                 }
                 let heard = chunk.start_ms + u64::from(s.start_ms);
                 let p = segment_drift(
@@ -546,33 +565,25 @@ fn dense(
             t = (chunk.start_ms + chunk.dur_ms()).max(t + 1_000);
         }
     }
-    let mut summary = drift_summary(&points);
-    summary["heard_segments"] = heard_segments.into();
-    let s = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+    let all = Stats::of(&points);
     println!(
         "dense: {} of {heard_segments} segments placed; time error p50 {:.1} s, p90 {:.1} s, max {:.1} s, signed mean {:+.1} s (negative: map early)",
-        summary["segments"],
-        s(&summary, "p50_s"),
-        s(&summary, "p90_s"),
-        s(&summary, "max_s"),
-        s(&summary, "signed_mean_s")
+        all.segments, all.p50_s, all.p90_s, all.max_s, all.signed_mean_s
     );
-    for b in summary["by_anchor_distance"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        let st = &b["stats"];
+    let buckets = by_anchor_distance(&points);
+    for (label, b) in &buckets {
         println!(
-            "  {:>9} from an anchor: {:>4} segments, p50 {:.1} s, p90 {:.1} s, mean {:+.1} s",
-            b["within"].as_str().unwrap_or(""),
-            st["segments"],
-            s(st, "p50_s"),
-            s(st, "p90_s"),
-            s(st, "signed_mean_s")
+            "  {label:>9} from an anchor: {:>4} segments, p50 {:.1} s, p90 {:.1} s, mean {:+.1} s",
+            b.segments, b.p50_s, b.p90_s, b.signed_mean_s
         );
     }
-    Ok(summary)
+    let buckets: Vec<_> = buckets
+        .iter()
+        .map(|(label, stats)| serde_json::json!({ "within": label, "stats": stats }))
+        .collect();
+    Ok(
+        serde_json::json!({ "heard_segments": heard_segments, "all": all, "by_anchor_distance": buckets }),
+    )
 }
 
 /// The next of a fixed pseudo-random sequence, so runs pick the same spots.
@@ -664,6 +675,16 @@ mod tests {
         let check = |heard, text| segment_drift(&index, &narration, &res, 0.4, heard, text);
         assert_eq!(check(28_000, text), Some((-3_000, 8_000)));
         assert_eq!(check(28_000, &text[..40]), None, "too short to place");
+        // Block 2 printed again at the end: its text could be heard at either.
+        let twice = Index::new(blocks.iter().chain([&blocks[2]]).map(String::as_str));
+        let n = Narration::new(twice.block_starts(), &[None; 11]);
+        let line = &blocks[2][..70];
+        assert!(segment_drift(&index, &narration, &res, 0.4, 28_000, line).is_some());
+        assert_eq!(
+            segment_drift(&twice, &n, &res, 0.4, 28_000, line),
+            None,
+            "ambiguous"
+        );
         assert_eq!(
             check(
                 28_000,
@@ -672,29 +693,26 @@ mod tests {
             None
         );
 
-        let s = drift_summary(&[
+        let points = [
             (-3_000, 8_000),
             (1_000, 40_000),
             (2_000, 70_000),
             (-10_000, 200_000),
-        ]);
+        ];
+        let stats = |segments, p50_s, p90_s, max_s, signed_mean_s| Stats {
+            segments,
+            p50_s,
+            p90_s,
+            max_s,
+            signed_mean_s,
+        };
+        assert_eq!(Stats::of(&points), stats(4, 3.0, 10.0, 10.0, -2.5));
+        let buckets = by_anchor_distance(&points);
         assert_eq!(
-            (&s["p50_s"], &s["p90_s"], &s["max_s"], &s["signed_mean_s"]),
-            (&3.0.into(), &10.0.into(), &10.0.into(), &(-2.5).into())
-        );
-        let buckets: Vec<_> = s["by_anchor_distance"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|b| {
-                (
-                    b["within"].as_str().unwrap(),
-                    b["stats"]["max_s"].as_f64().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            buckets,
+            buckets
+                .iter()
+                .map(|(l, s)| (*l, s.max_s))
+                .collect::<Vec<_>>(),
             [
                 ("0-30s", 3.0),
                 ("30-60s", 1.0),
