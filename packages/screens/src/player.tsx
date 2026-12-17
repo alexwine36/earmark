@@ -122,9 +122,8 @@ type PlayerViewProps = {
    * narrator reached (-1: none); `on`, whether the narrator is still at it.
    */
   pictures: { list: Picture[]; last: number; on: boolean };
-  /** ‹¶ and ¶› in the full-screen picture's mini player. */
-  onPrev?: () => void;
-  onNext?: () => void;
+  /** The mini player under a full-screen picture, which `onOpen` closes. */
+  mini: (onOpen: () => void) => ReactNode;
 };
 
 /** Listen mode, tinted from the cover (docs/ux.md, "Design push decisions"). */
@@ -132,6 +131,15 @@ export function PlayerView(p: PlayerViewProps) {
   const { player, span } = p;
   const error = usePlayerState(player, (pl) => pl.error);
   const { before, sentences, at, after } = p.now;
+  const coverOf = (className: string) => (
+    <BookCover
+      title={p.title}
+      author={p.author}
+      src={p.cover}
+      style={tintStyle(p.tint, true)}
+      className={className}
+    />
+  );
   const { list, last: reached, on } = p.pictures;
   const picture = list[reached];
   // The picture that took the cover's place, by its src: after a few seconds, or on Show.
@@ -146,7 +154,7 @@ export function PlayerView(p: PlayerViewProps) {
     refocus.current = !!card.current?.contains(document.activeElement);
     setShown(src);
   }, []);
-  // By src: the list is new at every block.
+  // By src, and only while the narrator is at it.
   const src = on ? picture?.src : undefined;
   useEffect(() => {
     if (!src) return;
@@ -237,13 +245,7 @@ export function PlayerView(p: PlayerViewProps) {
             </button>
           ) : (
             <div className="relative flex max-h-96 @3xl:max-h-72">
-              <BookCover
-                title={p.title}
-                author={p.author}
-                src={p.cover}
-                style={tintStyle(p.tint, true)}
-                className="shadow-xl"
-              />
+              {coverOf("shadow-xl")}
               {/* Once the narrator has moved on, until the chapter ends. */}
               {picture && !on && (
                 <Button
@@ -264,15 +266,7 @@ export function PlayerView(p: PlayerViewProps) {
             showing ? "text-left" : "text-center",
           )}
         >
-          {showing && (
-            <BookCover
-              title={p.title}
-              author={p.author}
-              src={p.cover}
-              style={tintStyle(p.tint, true)}
-              className="w-9"
-            />
-          )}
+          {showing && coverOf("w-9")}
           <div className="min-w-0">
             <div className="truncate text-sm text-tint-muted-foreground">
               {p.chapter}
@@ -399,19 +393,7 @@ export function PlayerView(p: PlayerViewProps) {
         className="absolute inset-x-0 bottom-[env(safe-area-inset-bottom)] h-1 rounded-none"
       />
       <PictureViewer pictures={list} at={open} onAt={setOpen}>
-        <MiniPlayer
-          player={player}
-          title={p.title}
-          author={p.author}
-          cover={p.cover}
-          tint={p.tint}
-          chapter={p.chapter}
-          progress={p.progress}
-          chapterEnd={span[1]}
-          onOpen={() => setOpen(null)}
-          onPrev={p.onPrev}
-          onNext={p.onNext}
-        />
+        {p.mini(() => setOpen(null))}
       </PictureViewer>
     </div>
   );

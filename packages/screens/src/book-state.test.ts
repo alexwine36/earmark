@@ -4,13 +4,14 @@ import {
   atEnd,
   blockAtPage,
   bookPages,
+  chapterPictures,
   chapterTitle,
   charStarts,
   charsPerPage,
   narratedEnd,
   pageAt,
+  pictureAt,
   pictureName,
-  picturesAt,
   savedMs,
   sentenceAt,
   sentenceNow,
@@ -277,11 +278,13 @@ test("a picture shows from when the narrator reaches it through the paragraph af
     b("paragraph", "y", 1),
   ];
   const keys = [0, 0, 0, 0, 0, 0, 0, 7, 7];
-  const at = (i: number) => picturesAt(book, keys, i);
-  expect(at(1)).toEqual({ list: [2, 6], last: -1, on: false });
+  const at = (i: number) =>
+    pictureAt(book, chapterPictures(book, keys, keys[i]), i);
+  expect(chapterPictures(book, keys, 0)).toEqual([2, 6]);
+  expect(at(1)).toEqual({ last: -1, on: false });
   for (const i of [2, 3, 4]) expect(at(i)).toMatchObject({ last: 0, on: true });
   expect(at(5)).toMatchObject({ last: 0, on: false });
   expect(at(6)).toMatchObject({ last: 1, on: true });
   // The next chapter has none.
-  expect(at(8)).toEqual({ list: [], last: -1, on: false });
+  expect(at(8)).toEqual({ last: -1, on: false });
 });

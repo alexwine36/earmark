@@ -458,18 +458,25 @@ export function pictureName(blocks: ContentBlock[], k: number) {
   return NAMELESS.test(alt) ? undefined : alt;
 }
 
-/**
- * The pictures in chapter `key` (`keys`: each block's chapter), as block indexes, and where
- * the narrator at block `i` is among them: `last`, the last one reached (-1: none); `on`,
- * whether it's still showing: the narrator is on it, its caption or the paragraph after it.
- */
-export function picturesAt(blocks: ContentBlock[], keys: number[], i: number) {
-  const list = [...blocks.keys()].filter(
-    (k) => keys[k] === keys[i] && blocks[k]?.kind === "image",
+/** The pictures in chapter `key` (`keys`: each block's chapter), as block indexes. */
+export const chapterPictures = (
+  blocks: ContentBlock[],
+  keys: number[],
+  key: number | undefined,
+) =>
+  [...blocks.keys()].filter(
+    (k) => keys[k] === key && blocks[k]?.kind === "image",
   );
+
+/**
+ * Where the narrator at block `i` is among the chapter's pictures `list`: `last`, the last one
+ * reached (-1: none); `on`, whether it's still showing: the narrator is on it, its caption or
+ * the paragraph after it.
+ */
+export function pictureAt(blocks: ContentBlock[], list: number[], i: number) {
   const last = list.filter((k) => k <= i).length - 1;
-  const passed = blocks
-    .slice((list[last] ?? i) + 1, i + 1)
-    .filter((b) => b.kind !== "image" && !isCaption(b)).length;
-  return { list, last, on: last >= 0 && passed <= 1 };
+  let passed = 0;
+  for (let j = (list[last] ?? i) + 1; j <= i && passed < 2; j++)
+    if (blocks[j]?.kind !== "image" && !isCaption(blocks[j])) passed++;
+  return { last, on: last >= 0 && passed <= 1 };
 }

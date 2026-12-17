@@ -22,11 +22,12 @@ import {
   afterSave,
   atEnd,
   chapterKeys,
+  chapterPictures,
   charStarts,
   type Finishing,
   narratedEnd,
+  pictureAt,
   pictureName,
-  picturesAt,
   savedMs,
   sentenceNow,
   sentences,
@@ -468,20 +469,24 @@ function Book({
     [blocks, nowIndex, listening],
   );
   // The narrator's chapter's pictures, and which it's at.
-  const pictures = useMemo(() => {
-    const { list, last, on } = picturesAt(blocks, keys, nowIndex);
-    return {
-      list: list.map((k, n) => {
+  const chapterKey = keys[nowIndex];
+  const pictureBlocks = useMemo(
+    () => chapterPictures(blocks, keys, chapterKey),
+    [blocks, keys, chapterKey],
+  );
+  const pictureList = useMemo(
+    () =>
+      pictureBlocks.map((k, n) => {
         const b = blocks[k];
         return {
           src: b?.kind === "image" ? assetUrl(b.href) : "",
           name: pictureName(blocks, k) ?? `Picture ${n + 1}`,
         };
       }),
-      last,
-      on: on && listening,
-    };
-  }, [blocks, keys, nowIndex, listening, assetUrl]);
+    [pictureBlocks, blocks, assetUrl],
+  );
+  const { last, on } = pictureAt(blocks, pictureBlocks, nowIndex);
+  const pictures = { list: pictureList, last, on: on && listening };
   const sentence = usePlayerState(player, (p) =>
     listening ? sentenceNow(map, nowIndex, column.sentences, p.ms) : -1,
   );
@@ -526,6 +531,20 @@ function Book({
     });
   }, [player, client, book, coverArt.chapter, chapterStarts, picture]);
 
+  // The mini player: while reading along, and under a full-screen picture.
+  const mini = (onOpen: () => void) => (
+    <MiniPlayer
+      player={player}
+      {...coverArt}
+      cover={cover(client, book, "grid")}
+      chapterEnd={span[1]}
+      progress={listened}
+      onOpen={onOpen}
+      onPrev={paragraph(-1)}
+      onNext={paragraph(1)}
+    />
+  );
+
   const settingsSheet = (
     <ReaderSettings
       open={settingsOpen}
@@ -552,8 +571,7 @@ function Book({
           onSettings={() => setSettingsOpen(true)}
           bookmark={bookmark}
           pictures={pictures}
-          onPrev={paragraph(-1)}
-          onNext={paragraph(1)}
+          mini={mini}
           notice={
             barEl ??
             (formats(book).ebook && !hasText && (
@@ -651,20 +669,7 @@ function Book({
               }
             : undefined
         }
-        bar={
-          followAlong && (
-            <MiniPlayer
-              player={player}
-              {...coverArt}
-              cover={cover(client, book, "grid")}
-              chapterEnd={span[1]}
-              progress={listened}
-              onOpen={() => setMode("listen")}
-              onPrev={paragraph(-1)}
-              onNext={paragraph(1)}
-            />
-          )
-        }
+        bar={followAlong && mini(() => setMode("listen"))}
       />
       {settingsSheet}
     </div>
