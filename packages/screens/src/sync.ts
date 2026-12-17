@@ -36,8 +36,9 @@ export function globalMs(audioMs: number[], file: number, offset: number) {
 }
 
 /**
- * The blocks that have a time, in book order, their times not decreasing: a note printed
- * after the text that's read when it is (its reference's time) is left out.
+ * The blocks that have a time, in book order, their times not decreasing: any block timed
+ * earlier than one before it is left out, such as a note printed after the text that's read
+ * when it is (its reference's time).
  */
 type Timed = { index: number[]; ms: number[] };
 const timedCache = new WeakMap<BlockMap, Timed>();

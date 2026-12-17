@@ -508,13 +508,15 @@ impl BlockMap {
     // Shown while processing; the book page counts narrated chapters.
     #[must_use]
     pub fn synced_pct(&self) -> u8 {
-        let anchored = self.anchors.iter().map(|&(_, b)| b as usize);
-        let span = anchored.clone().min().zip(anchored.max());
-        let timed = |b: &MappedBlock| b.start_ms.is_some();
-        let synced = self.blocks.iter().filter(|b| timed(b)).count();
-        let counted = (self.blocks.iter().enumerate())
-            .filter(|&(i, b)| timed(b) || span.is_some_and(|(f, l)| (f..=l).contains(&i)))
-            .count();
+        // Anchors rise in narrated order, and so do their blocks.
+        let span = (self.anchors.first().zip(self.anchors.last()))
+            .map(|(f, l)| f.1 as usize..=l.1 as usize);
+        let (mut synced, mut counted) = (0, 0);
+        for (i, b) in self.blocks.iter().enumerate() {
+            let timed = b.start_ms.is_some();
+            synced += usize::from(timed);
+            counted += usize::from(timed || span.as_ref().is_some_and(|s| s.contains(&i)));
+        }
         u8::try_from(100 * synced / counted.max(1)).expect("a share is at most 100")
     }
 }

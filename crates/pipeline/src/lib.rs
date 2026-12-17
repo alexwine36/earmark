@@ -205,7 +205,7 @@ pub struct Narration {
     /// (index offset, narrated offset) where each stretch read in book order starts, sorted.
     runs: Vec<(u32, u32)>,
     /// (block, narrated start, narrated end) of each note read at its reference.
-    notes: Vec<(usize, u32, u32)>,
+    read_notes: Vec<(usize, u32, u32)>,
 }
 
 /// The narrator's pause before a paragraph and before a heading, fitted to the dense check
@@ -255,7 +255,7 @@ impl Narration {
         Self {
             starts,
             runs,
-            notes: read_notes,
+            read_notes,
         }
     }
 
@@ -284,7 +284,7 @@ impl Narration {
             })
             .collect();
         let mut res = resolver::resolve(&samples, &self.starts, pauses, params);
-        for &(b, s, e) in &self.notes {
+        for &(b, s, e) in &self.read_notes {
             res.place(b, s, e);
         }
         res
