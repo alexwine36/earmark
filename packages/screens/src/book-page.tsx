@@ -21,6 +21,7 @@ import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
 import { BookmarkList, bookmarkOpen, useBookmarks } from "./bookmarks";
 import {
+  abridged,
   audioChapterAt,
   chapters,
   placeOf,
@@ -327,6 +328,11 @@ export function BookPage({
             </p>
             {sync.note && (
               <p className="text-sm text-muted-foreground">{sync.note}</p>
+            )}
+            {abridged(map) && (
+              <p className="text-sm text-muted-foreground">
+                This audiobook is abridged, so the sync follows it loosely.
+              </p>
             )}
             {book.match.by && (
               <p className="text-sm text-muted-foreground">

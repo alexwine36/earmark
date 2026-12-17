@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { State } from "@repo/bindings";
 import { chapterTitle, toc } from "./book-state";
-import { chapters, placeOf, placeWords, syncOf } from "./chapters";
+import { abridged, chapters, placeOf, placeWords, syncOf } from "./chapters";
 import type { BlockMap, ContentBlock } from "./client";
 import { mockBook } from "./mock-client";
 import { minutes } from "./player";
@@ -544,4 +544,32 @@ test("a place in words", () => {
     "I. Rats",
   );
   expect(placeWords({ chapter: null, chapterLeftMs: null })).toBe("Started");
+});
+
+test("an audiobook is abridged when the narrator skips much of the synced text", () => {
+  // `n` synced blocks, the first `skips` of them skipped, and some never synced.
+  const mapWith = (n: number, skips: number): BlockMap => ({
+    blocks: [
+      ...Array.from({ length: n }, (_, i) => ({
+        id: `${i}`,
+        state: "guessed" as const,
+        startMs: i * 1000,
+        skipped: i < skips || undefined,
+      })),
+      ...Array.from({ length: n }, (_, i) => ({
+        id: `u${i}`,
+        state: "unresolved" as const,
+        startMs: null,
+      })),
+    ],
+    anchors: [],
+  });
+  // Text at about 2× speech, half of it never synced: a fifth of the synced blocks skipped
+  // (abridged Leonardo da Vinci: 26%).
+  expect(abridged(mapWith(100, 20))).toBe(true);
+  // Unabridged: a few stretches read fast (Unruly: 7%) don't make it so.
+  expect(abridged(mapWith(100, 7))).toBe(false);
+  // Maps from before `skipped`, and no map, say nothing.
+  expect(abridged(mapWith(100, 0))).toBe(false);
+  expect(abridged(null)).toBe(false);
 });
