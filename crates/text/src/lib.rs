@@ -807,11 +807,11 @@ fn walk(
                     // Every paragraph of a note answers a link to it, not only its first.
                     let note = child.ancestors().find_map(|a| {
                         let e = a.value().as_element()?;
-                        ["footnote", "endnote", "rearnote"]
-                            .iter()
-                            .any(|k| is_a(e, k))
-                            .then(|| e.id())
-                            .flatten()
+                        e.id().filter(|_| {
+                            ["footnote", "endnote", "rearnote"]
+                                .iter()
+                                .any(|k| is_a(e, k))
+                        })
                     });
                     pending.extend(
                         note.filter(|id| !pending.iter().any(|p| p == id))
@@ -899,16 +899,15 @@ fn collapse(s: &str) -> String {
 fn is_a(e: &scraper::node::Element, kind: &str) -> bool {
     e.attrs().any(|(k, v)| {
         (k == "epub:type" && v.split_whitespace().any(|t| t == kind))
-            || (k == "role" && v == format!("doc-{kind}"))
+            || (k == "role" && v.strip_prefix("doc-") == Some(kind))
     })
 }
 
 /// The href of a note reference (`epub:type="noteref"`).
 fn noteref(n: NodeRef) -> Option<String> {
     let e = n.value().as_element()?;
-    is_a(e, "noteref")
-        .then(|| e.attr("href"))
-        .flatten()
+    e.attr("href")
+        .filter(|_| is_a(e, "noteref"))
         .map(String::from)
 }
 

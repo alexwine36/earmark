@@ -372,7 +372,8 @@ fn validate(
             }
             (Some(h), _) => {
                 unpredicted += 1;
-                format!("unresolved region (heard block {})", h.block)
+                let heard = narration.block_at(narration.offset(h.offset));
+                format!("unresolved region (heard block {heard})")
             }
         };
         println!("  {} {verdict}  \"{snippet}\"", fmt_ms(start));
