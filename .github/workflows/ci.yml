@@ -145,12 +145,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy
         if: ${{ !cancelled() }}
-        run: cargo clippy --locked --all-targets -- -D warnings
-        working-directory: apps/mobile/src-tauri
+        run: bun run clippy:mobile
       - name: tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked
-        working-directory: apps/mobile/src-tauri
+        run: bun run test:mobile
 
   bindings:
     name: Bindings drift
