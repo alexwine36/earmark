@@ -1,0 +1,619 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-17T14:30:51Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/screens": "0.10.0",
+    "cli": "0.1.11",
+    "earmark": "0.10.0",
+    "index": "0.1.5",
+    "pipeline": "0.3.4",
+    "server": "0.10.1",
+    "text": "0.4.1",
+    "web": "0.8.1"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.10.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.10.0",
+      "rendered_title": "@repo/screens v0.10.0 (2026-12-17)",
+      "rendered_changelog_title": "@repo/screens [0.10.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.10.0) (2026-12-17)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.11",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.11",
+      "rendered_title": "cli v0.1.11 (2026-12-17)",
+      "rendered_changelog_title": "cli [0.1.11](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.11) (2026-12-17)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.10.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.10.0",
+      "rendered_title": "v0.10.0 (2026-12-17)",
+      "rendered_changelog_title": "[0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "index",
+      "kind": "package",
+      "version": "0.1.5",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "index/v0.1.5",
+      "rendered_title": "index v0.1.5 (2026-12-17)",
+      "rendered_changelog_title": "index [0.1.5](https://github.com/alexwine36/earmark/releases/tag/index/v0.1.5) (2026-12-17)",
+      "members": [
+        "index"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.3.4",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.3.4",
+      "rendered_title": "pipeline v0.3.4 (2026-12-17)",
+      "rendered_changelog_title": "pipeline [0.3.4](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.3.4) (2026-12-17)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.10.1",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.10.1",
+      "rendered_title": "server v0.10.1 (2026-12-17)",
+      "rendered_changelog_title": "server [0.10.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.1) (2026-12-17)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "text",
+      "kind": "package",
+      "version": "0.4.1",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "text/v0.4.1",
+      "rendered_title": "text v0.4.1 (2026-12-17)",
+      "rendered_changelog_title": "text [0.4.1](https://github.com/alexwine36/earmark/releases/tag/text/v0.4.1) (2026-12-17)",
+      "members": [
+        "text"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.8.1",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.8.1",
+      "rendered_title": "web v0.8.1 (2026-12-17)",
+      "rendered_changelog_title": "web [0.8.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.1) (2026-12-17)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/screens",
+    "cli",
+    "earmark",
+    "index",
+    "pipeline",
+    "server",
+    "text",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/site/src/content/releases/0.10.0.json",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/index/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/text/Cargo.toml",
+    "package.json",
+    "packages/screens/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.11",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "index",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.5",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.4",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.10.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "text",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.4.1",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/site/src/content/releases/0.10.0.json",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797620000-abridged-label.md",
+    ".changeset/1797630000-footnotes-read-aloud.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797620000-abridged-label.md",
+      "summary": "When an audiobook is abridged, the book page says so under Sync: \"This audiobook is abridged, so the sync follows it loosely.\" Earmark notices this while syncing, when the narrator skips a lot of the text. A book synced before this release gets the line after **Sync again**.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "864cad0aaced16bc7860efd8366aa3720f6a79f8",
+            "short_sha": "864cad0",
+            "url": "https://github.com/alexwine36/earmark/commit/864cad0aaced16bc7860efd8366aa3720f6a79f8",
+            "authored_at": "2026-12-17T07:25:05-07:00",
+            "committed_at": "2026-12-17T07:25:05-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#126",
+            "title": "feat: say when an audiobook is abridged, closes #119",
+            "url": "https://github.com/alexwine36/earmark/pull/126",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "864cad0aaced16bc7860efd8366aa3720f6a79f8",
+            "short_sha": "864cad0",
+            "url": "https://github.com/alexwine36/earmark/commit/864cad0aaced16bc7860efd8366aa3720f6a79f8",
+            "authored_at": "2026-12-17T07:25:05-07:00",
+            "committed_at": "2026-12-17T07:25:05-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#126",
+            "title": "feat: say when an audiobook is abridged, closes #119",
+            "url": "https://github.com/alexwine36/earmark/pull/126",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#119",
+            "title": "Book page: detect an abridged audiobook and say so",
+            "url": "https://github.com/alexwine36/earmark/issues/119",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#120",
+            "title": "Sync: footnotes read aloud from the back matter (Mythos)",
+            "url": "https://github.com/alexwine36/earmark/issues/120",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797630000-footnotes-read-aloud.md",
+      "summary": "When the narrator reads a footnote aloud where it's referenced, the sync now stays on that paragraph, though the ebook prints the note at the back. It used to lose its place for a moment, or jump towards the notes. Books with EPUB 3 footnotes (Mythos, for one) follow the narration more closely after **Sync again**; other books are unchanged.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "text",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "index",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "cli",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "093c363af87a0710b7992037953126edf2f1b49d",
+            "short_sha": "093c363",
+            "url": "https://github.com/alexwine36/earmark/commit/093c363af87a0710b7992037953126edf2f1b49d",
+            "authored_at": "2026-12-17T07:30:32-07:00",
+            "committed_at": "2026-12-17T07:30:32-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#127",
+            "title": "fix(sync): footnotes read aloud from the back matter broke the sync's chain, closes #120",
+            "url": "https://github.com/alexwine36/earmark/pull/127",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "093c363af87a0710b7992037953126edf2f1b49d",
+            "short_sha": "093c363",
+            "url": "https://github.com/alexwine36/earmark/commit/093c363af87a0710b7992037953126edf2f1b49d",
+            "authored_at": "2026-12-17T07:30:32-07:00",
+            "committed_at": "2026-12-17T07:30:32-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#127",
+            "title": "fix(sync): footnotes read aloud from the back matter broke the sync's chain, closes #120",
+            "url": "https://github.com/alexwine36/earmark/pull/127",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### When an audiobook is abridged, the book page says so under Sync: \"This audiobook is abridged, so the sync follows it loosely.\"\n\nEarmark notices this while syncing, when the narrator skips a lot of the text. A book synced before this release gets the line after **Sync again**.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #126](https://github.com/alexwine36/earmark/pull/126) · _Closed issues:_ [#119](https://github.com/alexwine36/earmark/issues/119) · _Related issues:_ [#120](https://github.com/alexwine36/earmark/issues/120)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **When the narrator reads a footnote aloud where it's referenced, the sync now stays on that paragraph, though the ebook prints the note at the back.** It used to lose its place for a moment, or jump towards the notes. Books with EPUB 3 footnotes (Mythos, for one) follow the narration more closely after **Sync again**; other books are unchanged.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #127](https://github.com/alexwine36/earmark/pull/127)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)\n\n### Features\n\n#### When an audiobook is abridged, the book page says so under Sync: \"This audiobook is abridged, so the sync follows it loosely.\"\n\nEarmark notices this while syncing, when the narrator skips a lot of the text. A book synced before this release gets the line after **Sync again**.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #126](https://github.com/alexwine36/earmark/pull/126) · _Closed issues:_ [#119](https://github.com/alexwine36/earmark/issues/119) · _Related issues:_ [#120](https://github.com/alexwine36/earmark/issues/120)\n\n### Fixes\n\n- **When the narrator reads a footnote aloud where it's referenced, the sync now stays on that paragraph, though the ebook prints the note at the back.** It used to lose its place for a moment, or jump towards the notes. Books with EPUB 3 footnotes (Mythos, for one) follow the narration more closely after **Sync again**; other books are unchanged.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #127](https://github.com/alexwine36/earmark/pull/127)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.10.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.1) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Changed",
+            "collapsed": false,
+            "entries": [
+              "- **No package-specific changes were recorded; `server` was updated to 0.10.1.**"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.10.1](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.1) (2026-12-17)\n\n### Changed\n\n- **No package-specific changes were recorded; `server` was updated to 0.10.1.**"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.10.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### When an audiobook is abridged, the book page says so under Sync: \"This audiobook is abridged, so the sync follows it loosely.\"\n\nEarmark notices this while syncing, when the narrator skips a lot of the text. A book synced before this release gets the line after **Sync again**.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #126](https://github.com/alexwine36/earmark/pull/126) · _Closed issues:_ [#119](https://github.com/alexwine36/earmark/issues/119) · _Related issues:_ [#120](https://github.com/alexwine36/earmark/issues/120)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **When the narrator reads a footnote aloud where it's referenced, the sync now stays on that paragraph, though the ebook prints the note at the back.** It used to lose its place for a moment, or jump towards the notes. Books with EPUB 3 footnotes (Mythos, for one) follow the narration more closely after **Sync again**; other books are unchanged.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #127](https://github.com/alexwine36/earmark/pull/127)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Features\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"When an audiobook is abridged, the book page says so under Sync: \\\"This audiobook is abridged, so the sync follows it loosely.\\\" Earmark notices this while syncing, when the narrator skips a lot of the text. A book synced before this release gets the line after **Sync again**.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797620000-abridged-label.md\",\n            \"changeset_path\": \".changeset/1797620000-abridged-label.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #126\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/126\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"864cad0\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/864cad0aaced16bc7860efd8366aa3720f6a79f8\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#120\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/120\"\n              }\n            ],\n            \"closed_issues\": [\n              {\n                \"label\": \"#119\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/119\"\n              }\n            ]\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Fixes\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"When the narrator reads a footnote aloud where it's referenced, the sync now stays on that paragraph, though the ebook prints the note at the back. It used to lose its place for a moment, or jump towards the notes. Books with EPUB 3 footnotes (Mythos, for one) follow the narration more closely after **Sync again**; other books are unchanged.\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797630000-footnotes-read-aloud.md\",\n            \"changeset_path\": \".changeset/1797630000-footnotes-read-aloud.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #127\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/127\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"093c363\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/093c363af87a0710b7992037953126edf2f1b49d\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.8.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.1) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Changed",
+            "collapsed": false,
+            "entries": [
+              "- **No package-specific changes were recorded; `web` was updated to 0.8.1.**"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.8.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.1) (2026-12-17)\n\n### Changed\n\n- **No package-specific changes were recorded; `web` was updated to 0.8.1.**"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
