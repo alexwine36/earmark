@@ -15,6 +15,10 @@ export const Route = createFileRoute("/settings/")({
   beforeLoad: ({ location }) => {
     const page = ANCHORS.get(location.hash);
     if (page) throw redirect({ to: `/settings/${page}`, replace: true });
+    // Beside the sidebar (64rem, as in sidebar.tsx), which lists the pages, the list is
+    // the first page. Asked on each visit, so a narrowed window gets the list again.
+    if (matchMedia("(min-width: 64rem)").matches)
+      throw redirect({ to: "/settings/appearance", replace: true });
   },
   component: Settings,
 });

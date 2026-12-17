@@ -2,8 +2,8 @@ import { Button } from "@repo/ui/components/button";
 import { Switch } from "@repo/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import { forgetPreferences, isAdmin, useAuth } from "./account";
+import { type ReactNode, useCallback } from "react";
+import { forgetPreferences, isAdmin, useAuth, useLoaded } from "./account";
 import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
@@ -14,12 +14,24 @@ import { signInError } from "./sign-in";
 import { Activity, Users } from "./users";
 
 /** Settings' pages, each at `/settings/<page>`, by title. */
-const PAGES = {
+export const PAGES = {
   appearance: "Appearance",
   account: "Account",
   server: "Server",
 };
 export type SettingsPage = keyof typeof PAGES;
+
+/** The settings pages this user sees: Server only for admins. */
+export function useSettingsPages(client: DataClient) {
+  const admin = isAdmin(useAuth(client));
+  return (Object.keys(PAGES) as SettingsPage[]).filter(
+    (p) => p !== "server" || admin,
+  );
+}
+
+/** The server's version; undefined until it says, or if it can't (nothing depends on it). */
+export const useVersion = (client: DataClient) =>
+  useLoaded(useCallback(() => client.health(), [client]))[0]?.version;
 
 /** Settings: a list of its pages, and the server's version. */
 export function SettingsScreen({
@@ -31,22 +43,8 @@ export function SettingsScreen({
   onBack: () => void;
   onOpen: (page: SettingsPage) => void;
 }) {
-  const auth = useAuth(client);
-  const [version, setVersion] = useState<string>();
-  useEffect(() => {
-    let live = true;
-    // Without the server's version the line is left out; nothing else depends on it.
-    client.health().then(
-      (h) => live && setVersion(h.version),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [client]);
-  const pages = (Object.keys(PAGES) as SettingsPage[]).filter(
-    (p) => p !== "server" || isAdmin(auth),
-  );
+  const pages = useSettingsPages(client);
+  const version = useVersion(client);
   return (
     <Page title="Settings" onBack={onBack}>
       <nav aria-label="Settings">
@@ -322,13 +320,15 @@ function Page({
   children: ReactNode;
 }) {
   return (
-    <main className="mx-auto max-w-xl space-y-6 p-5">
+    <main className="mx-auto max-w-xl space-y-6 p-5 @5xl/shell:mx-0 @5xl/shell:px-10">
       <div className="flex items-center gap-2">
+        {/* Beside the sidebar, the sidebar is the way around. */}
         <Button
           variant="ghost"
           size="icon-lg"
           aria-label="Back"
           onClick={onBack}
+          className="@5xl/shell:hidden"
         >
           <ArrowLeft />
         </Button>

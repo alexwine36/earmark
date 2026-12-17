@@ -1,6 +1,7 @@
 import { redirect, syncPreferences } from "@repo/screens/account";
 import { themeScript } from "@repo/screens/appearance";
 import type { AuthStatus } from "@repo/screens/client";
+import { Sidebar } from "@repo/screens/sidebar";
 import {
   createRootRoute,
   HeadContent,
@@ -40,7 +41,7 @@ export const Route = createRootRoute({
  */
 function Gate() {
   const [auth, setAuth] = useState<AuthStatus | "unreachable">();
-  const { pathname, href } = useLocation();
+  const { pathname, href, searchStr } = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
     httpClient.auth().then(
@@ -57,7 +58,19 @@ function Gate() {
   useEffect(() => {
     if (to) navigate({ href: to, replace: true });
   }, [to, navigate]);
-  return auth && !to ? <Outlet /> : null;
+  if (!auth || to) return null;
+  // The library and settings get the wide screens' sidebar; a book keeps its focus.
+  return pathname === "/" || pathname.startsWith("/settings") ? (
+    <Sidebar
+      client={httpClient}
+      current={pathname + (pathname === "/" ? searchStr : "")}
+      onGo={(href) => navigate({ href })}
+    >
+      <Outlet />
+    </Sidebar>
+  ) : (
+    <Outlet />
+  );
 }
 
 function Shell({ children }: { children: ReactNode }) {

@@ -9,6 +9,7 @@ import {
 import { LibrarySettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { wide } from "./wide";
 
 const client = () => ({
   ...mockClient(),
@@ -127,10 +128,16 @@ export const NeedsReview: Story = {
   },
 };
 
-/** A decision shows its book; its files wait under Files. */
+/** Wide, beside the sidebar: a decision shows its book; its files wait under Files. */
 export const Decisions: Story = {
   args: { client: mockClient([...mockBooks, mockDuplicates]) },
+  decorators: [wide("/settings/server/library")],
   play: async ({ canvasElement }) => {
+    await expect(
+      within(within(canvasElement).getByRole("navigation", { name: "Sidebar" }))
+        .getAllByRole("link", { name: "Library" })
+        .map((a) => a.getAttribute("aria-current")),
+    ).toEqual([null, "page"]);
     const decisions = within(
       await within(canvasElement).findByRole("region", {
         name: "Your decisions",

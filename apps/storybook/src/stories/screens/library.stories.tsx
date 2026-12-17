@@ -2,7 +2,9 @@ import { APPEARANCE_KEY, type Appearance } from "@repo/screens/appearance";
 import { LibraryScreen } from "@repo/screens/library";
 import { mockBooks, mockClient } from "@repo/screens/mock-client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { wide } from "./wide";
 
 /** Stores the Library size for one story. */
 const sized = (librarySize: Appearance["librarySize"]) => () => {
@@ -20,6 +22,22 @@ const meta = {
     onBook: fn(),
     onSettings: fn(),
     onReview: fn(),
+    filter: "",
+    onFilter: fn(),
+  },
+  // The chip that's on, kept as the app keeps it.
+  render: function Library(args) {
+    const [filter, setFilter] = useState(args.filter);
+    return (
+      <LibraryScreen
+        {...args}
+        filter={filter}
+        onFilter={(f) => {
+          setFilter(f);
+          args.onFilter(f);
+        }}
+      />
+    );
   },
   beforeEach: sized("compact"),
 } satisfies Meta<typeof LibraryScreen>;
@@ -72,6 +90,52 @@ export const NothingToReview: Story = {
     await expect(canvas.getByText("No books need review.")).toBeInTheDocument();
     await expect(
       canvas.queryByRole("button", { name: /^Fix matches/ }),
+    ).toBeNull();
+  },
+};
+
+/**
+ * Wide: beside the sidebar, which holds the filters (Reading is on) and Settings, so the
+ * chips and the Settings button aren't there twice.
+ */
+export const Wide: Story = {
+  args: { filter: "reading" },
+  decorators: [wide("/?filter=reading")],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const sidebar = within(
+      await canvas.findByRole("navigation", { name: "Sidebar" }),
+    );
+    await expect(
+      sidebar.getByRole("link", { name: "Reading" }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(
+      sidebar.getByRole("link", { name: "Reading" }),
+    ).toHaveAttribute("href", "/?filter=reading");
+    await expect(
+      sidebar.getByRole("link", { name: "Appearance" }),
+    ).toBeVisible();
+    await expect(await canvas.findByText(/^\d+ books?$/)).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("radiogroup", { name: "Filter" }),
+    ).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Settings" })).toBeNull();
+  },
+};
+
+/** Narrow: no sidebar, and the chips and Settings button as ever. */
+export const Narrow: Story = {
+  decorators: [wide("/", "390px")],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("radiogroup", { name: "Filter" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Settings" }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("navigation", { name: "Sidebar" }),
     ).toBeNull();
   },
 };

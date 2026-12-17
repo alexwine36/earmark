@@ -6,6 +6,7 @@ import {
 import { SettingsScreen } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { wide } from "./wide";
 
 const meta = {
   title: "Screens/Settings/List",
@@ -46,6 +47,30 @@ export const Reader: Story = {
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByText("Earmark 0.1.0");
     await expect(pages(canvasElement)).toEqual(["Appearance", "Account"]);
+  },
+};
+
+/** Wide, for a reader: the sidebar has no Server, nor its Library. */
+export const WideReader: Story = {
+  args: { client: mockSignedIn({ user: mockReader }) },
+  decorators: [wide("/settings")],
+  play: async ({ canvasElement }) => {
+    const sidebar = within(
+      within(canvasElement).getByRole("navigation", { name: "Sidebar" }),
+    );
+    await sidebar.findByText("Earmark 0.1.0");
+    await expect(
+      sidebar.getAllByRole("link").map((a) => a.textContent),
+    ).toEqual([
+      "Library",
+      "Reading",
+      "Finished",
+      "Ebook",
+      "Audiobook",
+      "Needs review",
+      "Appearance",
+      "Account",
+    ]);
   },
 };
 

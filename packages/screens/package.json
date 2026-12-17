@@ -7,6 +7,8 @@
     "./client": "./src/client.ts",
     "./mock-client": "./src/mock-client.ts",
     "./library": "./src/library.tsx",
+    "./library-state": "./src/library-state.ts",
+    "./sidebar": "./src/sidebar.tsx",
     "./book": "./src/book.tsx",
     "./book-page": "./src/book-page.tsx",
     "./book-state": "./src/book-state.ts",
