@@ -5,12 +5,30 @@ import type { LibraryBook } from "./client";
 const reading = (b: LibraryBook): b is LibraryBook & { openedAt: number } =>
   b.openedAt != null && b.finishedAt == null;
 
-/** The book to pick up: the unfinished one opened last; none before any book is opened. */
-export function continueBook(books: LibraryBook[]) {
+/** The book opened last of those `keep` lets through. */
+function lastOpened(books: LibraryBook[], keep: (b: LibraryBook) => boolean) {
   let last: LibraryBook | undefined;
   for (const b of books)
-    if (reading(b) && b.openedAt > (last?.openedAt ?? -1)) last = b;
+    if (b.openedAt != null && keep(b) && b.openedAt > (last?.openedAt ?? -1))
+      last = b;
   return last;
+}
+
+/** The book to pick up: the unfinished one opened last; none before any book is opened. */
+export const continueBook = (books: LibraryBook[]) =>
+  lastOpened(books, reading);
+
+/**
+ * Up next (#72): the book opened last is finished and the library has the next number in
+ * its series ("2.5" or "3" after "2", not "4"), not yet finished. With the format used last.
+ */
+export function upNext(books: LibraryBook[]) {
+  const done = lastOpened(books, () => true);
+  if (done?.finishedAt == null) return;
+  const own = inSeries(books, done);
+  const next = own[own.indexOf(done) + 1];
+  if (next && next.finishedAt == null && num(next) <= Math.floor(num(done)) + 1)
+    return { book: next, mode: done.mode };
 }
 
 /** Which formats a book has: one format is a complete book (ux.md). */
@@ -76,6 +94,51 @@ const byText = (k: "title" | "author") => (a: LibraryBook, b: LibraryBook) =>
   compare(a[k], b[k]);
 const byTitle = byText("title");
 const byAuthor = byText("author");
+/** The book's number in its series; NaN when it has none or it isn't a number. */
+const num = (b?: LibraryBook) =>
+  b?.seriesNumber ? Number(b.seriesNumber) : Number.NaN;
+const unnumbered = (b: LibraryBook) => Number(Number.isNaN(num(b)));
+/**
+ * Series, then number ("2" < "2.5" < "10"), then title: books without a number after the
+ * numbered ones, and books in no series after those in one.
+ */
+const bySeries = (a: LibraryBook, b: LibraryBook) =>
+  Number(!a.series) - Number(!b.series) ||
+  compare(a.series ?? "", b.series ?? "") ||
+  unnumbered(a) - unnumbered(b) ||
+  num(a) - num(b) ||
+  byTitle(a, b);
+
+/** "Dune #2", "Dune" without a number; none outside a series. */
+export const seriesLabel = (b: LibraryBook) =>
+  b.series
+    ? `${b.series}${b.seriesNumber ? ` #${b.seriesNumber}` : ""}`
+    : undefined;
+
+/** The library's books in `book`'s series, in order (itself included); none outside one. */
+const inSeries = (books: LibraryBook[], book: LibraryBook) =>
+  book.series
+    ? books
+        .filter((b) => b.series && !compare(b.series, book.series ?? ""))
+        .sort(bySeries)
+    : [];
+
+/**
+ * The book page's "In this series": the books owned, in order, and the numbers between
+ * them the library lacks, as a run ([3, 4] for "#3–4 not in library").
+ */
+export function seriesRow(books: LibraryBook[], book: LibraryBook) {
+  const row: (LibraryBook | [number, number])[] = [];
+  let want = 1;
+  for (const b of inSeries(books, book)) {
+    const n = num(b);
+    if (want < n) row.push([want, Math.ceil(n) - 1]);
+    if (n >= want) want = Math.floor(n) + 1;
+    row.push(b);
+  }
+  return row;
+}
+
 const SUFFIX = /^(jr|sr|i{2,3}|iv)\.?$/i;
 /**
  * The first author's surname: from the book's own sort key ("Le Guin, Ursula K."), else
@@ -106,8 +169,9 @@ export const SORTS = {
   author: {
     label: "Author",
     compare: (a: LibraryBook, b: LibraryBook) =>
-      compare(surname(a), surname(b)) || byAuthor(a, b) || byTitle(a, b),
+      compare(surname(a), surname(b)) || byAuthor(a, b) || bySeries(a, b),
   },
+  series: { label: "Series", compare: bySeries },
 };
 export type Sort = keyof typeof SORTS;
 

@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 import { BookCover } from "./book-cover";
 
-/** A library row (the List size): cover with its progress, title and author, a status line. */
+/**
+ * A library row (the List size): cover with its progress, title, series and author, a
+ * status line.
+ */
 export function BookRow({
   title,
+  series,
   author,
   cover,
   progress,
@@ -11,6 +15,8 @@ export function BookRow({
   onOpen,
 }: {
   title: string;
+  /** "Dune #2", under the title. */
+  series?: string;
   author: string;
   /** The cover image's URL; without one, the generated cover. */
   cover?: string;
@@ -36,6 +42,11 @@ export function BookRow({
         />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{title}</div>
+          {series && (
+            <div className="truncate text-sm text-muted-foreground">
+              {series}
+            </div>
+          )}
           <div className="truncate text-sm text-muted-foreground">{author}</div>
           <div className="mt-1">{status}</div>
         </div>

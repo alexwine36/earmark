@@ -20,7 +20,9 @@ import {
   formats,
   SORTS,
   type Sort,
+  seriesLabel,
   shelf,
+  upNext,
 } from "./library-state";
 
 type Props = {
@@ -169,6 +171,7 @@ export function LibraryScreen({
             <BookRow
               key={book.id}
               title={book.title}
+              series={seriesLabel(book)}
               author={book.author}
               cover={cover(client, book, "grid")}
               progress={coverProgress(book)}
@@ -214,6 +217,11 @@ export function LibraryScreen({
                     <span className="sr-only"> · Needs review</span>
                   )}
                 </div>
+                {book.series && (
+                  <div className="truncate text-xs text-muted-foreground">
+                    {seriesLabel(book)}
+                  </div>
+                )}
                 <Formats book={book} />
               </button>
             </li>

@@ -35,7 +35,7 @@ import type {
 } from "./client";
 import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
-import { coverProgress, formats } from "./library-state";
+import { coverProgress, formats, seriesLabel } from "./library-state";
 import {
   Copies,
   PAIRED_BY,
@@ -238,6 +238,11 @@ export function BookPage({
             <h1 className="font-reading text-2xl leading-tight">
               {book.title}
             </h1>
+            {book.series && (
+              <div className="mt-1 text-sm text-tint-muted-foreground">
+                {seriesLabel(book)}
+              </div>
+            )}
             <div className="mt-1 text-tint-muted-foreground">{book.author}</div>
             {f.audiobook && book.narrator && (
               <div className="text-sm text-tint-muted-foreground">
