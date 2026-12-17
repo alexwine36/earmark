@@ -420,7 +420,7 @@ fn time_error_ms(
 
 /// A Whisper segment heard at `heard_ms`, checked against the map: its time error (see
 /// `time_error_ms`) and how far it is from the nearest anchor, in ms. `None` unless its text
-/// is confidently found in the book and the map has a time there.
+/// is long enough to place, confidently found in the book, and the map has a time there.
 fn segment_drift(
     index: &Index,
     narration: &Narration,
@@ -429,6 +429,9 @@ fn segment_drift(
     heard_ms: u64,
     text: &str,
 ) -> Option<(i64, u64)> {
+    if text.len() < MIN_QUERY_CHARS {
+        return None;
+    }
     let hit = index
         .search(text, 1)
         .into_iter()
@@ -437,6 +440,9 @@ fn segment_drift(
     let nearest = res.anchors.iter().map(|a| a.0.abs_diff(heard_ms)).min()?;
     Some((error, nearest))
 }
+
+/// Shortest text the dense check looks up: shorter lines turn up all over a book.
+const MIN_QUERY_CHARS: usize = 60;
 
 /// Nearest-rank `p`-th quantile (0..=1) of `sorted`; NaN when empty.
 fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -496,7 +502,7 @@ fn dense(
     const STRETCH_MS: u64 = 600_000;
     const PIECE_MS: u64 = 28_000; // with pick_chunk's slack, inside Whisper's 30 s window
     let total = ctx.tl.total_ms();
-    let mut points = Vec::new();
+    let (mut points, mut heard_segments) = (Vec::new(), 0);
     // Centred in n even slots: the first is past chapter 1's front matter in any real book.
     for centre in resolver::spread(0, total, n) {
         let mut t = centre.saturating_sub(STRETCH_MS / 2);
@@ -508,7 +514,19 @@ fn dense(
                 t += PIECE_MS;
                 continue;
             };
-            for s in clock.time("transcribe", || eng.transcribe(&chunk.samples))? {
+            let segs = clock.time("transcribe", || eng.transcribe(&chunk.samples))?;
+            heard_segments += segs.len();
+            for (i, s) in segs.iter().enumerate() {
+                // A short line ("Who are you?") is found all over the book: look it up with
+                // the text after it; the match still starts where it does.
+                let mut text = String::new();
+                for next in &segs[i..] {
+                    if text.len() >= MIN_QUERY_CHARS {
+                        break;
+                    }
+                    text.push_str(next.text.trim());
+                    text.push(' ');
+                }
                 let heard = chunk.start_ms + u64::from(s.start_ms);
                 let p = segment_drift(
                     &ctx.book.index,
@@ -516,7 +534,7 @@ fn dense(
                     res,
                     ctx.params.min_score,
                     heard,
-                    &s.text,
+                    &text,
                 );
                 if ctx.verbose {
                     let e = p.map_or("-".into(), |(e, d)| {
@@ -530,10 +548,11 @@ fn dense(
             t = (chunk.start_ms + chunk.dur_ms()).max(t + 1_000);
         }
     }
-    let summary = drift_summary(&points);
+    let mut summary = drift_summary(&points);
+    summary["heard_segments"] = heard_segments.into();
     let s = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
     println!(
-        "dense: {} segments; time error p50 {:.1} s, p90 {:.1} s, max {:.1} s, signed mean {:+.1} s (negative: map early)",
+        "dense: {} of {heard_segments} segments placed; time error p50 {:.1} s, p90 {:.1} s, max {:.1} s, signed mean {:+.1} s (negative: map early)",
         summary["segments"],
         s(&summary, "p50_s"),
         s(&summary, "p90_s"),
@@ -638,12 +657,19 @@ mod tests {
             .collect();
         let res = narration.resolve(&samples, &Params::default());
         let book: String = blocks.join(" ");
-        // Chars 250..290 are on the map at 25 s; heard at 28 s, the map is 3 s early, and
+        // Chars 250..320 are on the map at 25 s; heard at 28 s, the map is 3 s early, and
         // the nearest anchor (20 s) is 8 s away.
-        let text = &book[250..290];
+        let text = &book[250..320];
         let check = |heard, text| segment_drift(&index, &narration, &res, 0.4, heard, text);
         assert_eq!(check(28_000, text), Some((-3_000, 8_000)));
-        assert_eq!(check(28_000, "quantum chromodynamics lattice"), None);
+        assert_eq!(check(28_000, &text[..40]), None, "too short to place");
+        assert_eq!(
+            check(
+                28_000,
+                "quantum chromodynamics lattice simulation on a supercomputer"
+            ),
+            None
+        );
 
         let s = drift_summary(&[
             (-3_000, 8_000),
