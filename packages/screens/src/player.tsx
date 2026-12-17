@@ -132,7 +132,10 @@ export function PlayerView(p: PlayerViewProps) {
     const moved =
       was.text !== text &&
       [...(paragraph.current.parentElement?.children ?? [])].find(
-        (el) => was.text && el.textContent === was.text && el.checkVisibility(),
+        (el) =>
+          was.text &&
+          el.textContent === was.text &&
+          el.getClientRects().length > 0,
       );
     if (moved)
       box.scrollTo({
