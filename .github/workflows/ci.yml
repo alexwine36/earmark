@@ -111,7 +111,7 @@ jobs:
         run: bun run test:rust
 
   mobile:
-    name: Mobile (biome, typecheck, rustfmt)
+    name: Mobile (biome, typecheck, rustfmt, clippy, tests)
     needs: gate
     if: ${{ !cancelled() && (needs.gate.result != 'success' || needs.gate.outputs.run-all == 'true' || fromJSON(needs.gate.outputs.decisions)['mobile']) }}
     runs-on: ubuntu-latest
@@ -131,10 +131,24 @@ jobs:
       - name: typecheck
         if: ${{ !cancelled() }}
         run: bunx turbo run check-types --filter=mobile
-      # Formatting only: compiling Tauri needs the iOS (or a desktop web view) toolchain.
       - name: rustfmt
         if: ${{ !cancelled() }}
         run: bun run fmt:rust
+      # The app's Rust builds on Linux against the desktop web view (the Keychain is Apple-only,
+      # behind `cfg`). It is its own Cargo workspace, so it has its own cache.
+      - if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ !cancelled() }}
+        with:
+          workspaces: apps/mobile/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: bun run clippy:mobile
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: bun run test:mobile
 
   bindings:
     name: Bindings drift

@@ -93,6 +93,7 @@ impl Connection {
 }
 
 /// Where the server and its tokens are kept between launches.
+#[cfg(target_vendor = "apple")]
 mod keychain {
     use security_framework::{
         access_control::{ProtectionMode, SecAccessControl},
@@ -125,6 +126,21 @@ mod keychain {
         let access = SecAccessControl::create_with_protection(protection, 0);
         options.set_access_control(access.map_err(|e| e.to_string())?);
         set_generic_password_options(&json, options).map_err(|e| e.to_string())
+    }
+}
+
+/// No Keychain off Apple: CI builds and tests the crate on Linux.
+// shortcut: nothing is kept between launches, store it in the OS's secret store if the app ships off Apple.
+#[cfg(not(target_vendor = "apple"))]
+mod keychain {
+    use super::Server;
+
+    pub fn load() -> Option<Server> {
+        None
+    }
+
+    pub fn save(_: Option<&Server>) -> Result<(), String> {
+        Ok(())
     }
 }
 
