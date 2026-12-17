@@ -222,7 +222,7 @@ function Zoomable({
           alt={picture.name}
           draggable={false}
           className={cn(
-            "max-h-full max-w-full object-contain",
+            "max-h-full max-w-full bg-white", // line art is often transparent ink
             // Follows the finger as it moves; eases back otherwise.
             pointers.current.size === 0 && "motion-safe:transition-transform",
           )}

@@ -226,12 +226,13 @@ export function PlayerView(p: PlayerViewProps) {
               type="button"
               aria-label={`Open the picture full screen: ${picture.name}`}
               onClick={() => setOpen(reached)}
-              className="flex max-h-96 w-full min-w-0 justify-center motion-safe:animate-in motion-safe:fade-in-0 @3xl:max-h-72"
+              className="flex max-h-96 w-full min-w-0 items-center justify-center motion-safe:animate-in motion-safe:fade-in-0 @3xl:max-h-72"
             >
+              {/* On white: line art is often transparent ink that a dark ground would hide. */}
               <img
                 src={picture.src}
                 alt=""
-                className="size-full rounded-[3px] object-contain"
+                className="max-h-full max-w-full rounded-[3px] bg-white shadow-xl"
               />
             </button>
           ) : (
@@ -292,7 +293,7 @@ export function PlayerView(p: PlayerViewProps) {
             <img
               src={picture.src}
               alt=""
-              className="size-12 shrink-0 rounded-md bg-tint object-cover"
+              className="size-12 shrink-0 rounded-md bg-white object-cover"
             />
             <div className="min-w-0 flex-1">
               <div className="text-xs text-tint-muted-foreground">Picture</div>
