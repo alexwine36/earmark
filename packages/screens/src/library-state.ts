@@ -95,8 +95,8 @@ const byText = (k: "title" | "author") => (a: LibraryBook, b: LibraryBook) =>
 const byTitle = byText("title");
 const byAuthor = byText("author");
 /** The book's number in its series; NaN when it has none or it isn't a number. */
-const num = (b?: LibraryBook) =>
-  b?.seriesNumber ? Number(b.seriesNumber) : Number.NaN;
+const num = (b: LibraryBook) =>
+  b.seriesNumber ? Number(b.seriesNumber) : Number.NaN;
 const unnumbered = (b: LibraryBook) => Number(Number.isNaN(num(b)));
 /**
  * Series, then number ("2" < "2.5" < "10"), then title: books without a number after the

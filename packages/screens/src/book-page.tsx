@@ -16,7 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { isAdmin, useAuth } from "./account";
+import { isAdmin, useAuth, useLoaded } from "./account";
 import { tintStyle, useTint } from "./appearance";
 import { startIndex } from "./book-state";
 import { BookmarkList, bookmarkOpen, useBookmarks } from "./bookmarks";
@@ -166,19 +166,13 @@ export function BookPage({
   };
 
   // The library, for "In this series"; without it the page shows the rest.
-  const [library, setLibrary] = useState<LibraryBook[]>();
   const series = data?.book.series;
-  useEffect(() => {
-    if (!series) return;
-    let live = true;
-    client.listBooks().then(
-      (b) => live && setLibrary(b),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, series]);
+  const [library] = useLoaded(
+    useCallback(
+      async () => (series ? client.listBooks() : undefined),
+      [client, series],
+    ),
+  );
 
   const tint = useTint(data?.book.tint);
   const back = (
@@ -258,7 +252,7 @@ export function BookPage({
             <h1 className="font-reading text-2xl leading-tight">
               {book.title}
             </h1>
-            {book.series && (
+            {seriesLabel(book) && (
               <div className="mt-1 text-sm text-tint-muted-foreground">
                 {seriesLabel(book)}
               </div>

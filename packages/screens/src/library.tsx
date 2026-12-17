@@ -223,7 +223,7 @@ export function LibraryScreen({
                     <span className="sr-only"> · Needs review</span>
                   )}
                 </div>
-                {book.series && (
+                {seriesLabel(book) && (
                   <div className="truncate text-xs text-muted-foreground">
                     {seriesLabel(book)}
                   </div>
