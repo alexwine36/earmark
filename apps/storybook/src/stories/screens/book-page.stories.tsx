@@ -72,6 +72,7 @@ export const WithCover: Story = {
     await expect(
       canvas.queryByRole("region", { name: "Needs review" }),
     ).toBeNull();
+    await expect(canvas.queryByText(/abridged/)).toBeNull();
   },
 };
 
@@ -224,6 +225,29 @@ export const WithNotes: Story = {
     await expect(section.getBoundingClientRect().left).toBeGreaterThan(
       notes.getBoundingClientRect().left,
     );
+  },
+};
+
+/** An abridged audiobook: the map has the narrator skip much of the text, and the page says so. */
+export const Abridged: Story = {
+  args: {
+    client: mockClient(undefined, {
+      ...as({}),
+      map: mockBook.map && {
+        ...mockBook.map,
+        blocks: mockBook.map.blocks.map((b) => ({
+          ...b,
+          skipped: b.state === "guessed",
+        })),
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByText(
+        "This audiobook is abridged, so the sync follows it loosely.",
+      ),
+    ).toBeInTheDocument();
   },
 };
 
