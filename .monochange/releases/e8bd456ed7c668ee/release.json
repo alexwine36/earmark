@@ -1,0 +1,1272 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-17T04:47:24Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "@repo/bindings": "0.9.0",
+    "@repo/screens": "0.9.0",
+    "@repo/ui": "0.3.0",
+    "cli": "0.1.10",
+    "earmark": "0.9.0",
+    "library": "0.3.3",
+    "pipeline": "0.3.3",
+    "resolver": "0.1.10",
+    "server": "0.10.0",
+    "types": "0.10.0",
+    "web": "0.8.0"
+  },
+  "release_targets": [
+    {
+      "id": "@repo/bindings",
+      "kind": "package",
+      "version": "0.9.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/bindings/v0.9.0",
+      "rendered_title": "@repo/bindings v0.9.0 (2026-12-17)",
+      "rendered_changelog_title": "@repo/bindings [0.9.0](https://github.com/alexwine36/earmark/releases/tag/@repo/bindings/v0.9.0) (2026-12-17)",
+      "members": [
+        "@repo/bindings"
+      ]
+    },
+    {
+      "id": "@repo/screens",
+      "kind": "package",
+      "version": "0.9.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/screens/v0.9.0",
+      "rendered_title": "@repo/screens v0.9.0 (2026-12-17)",
+      "rendered_changelog_title": "@repo/screens [0.9.0](https://github.com/alexwine36/earmark/releases/tag/@repo/screens/v0.9.0) (2026-12-17)",
+      "members": [
+        "@repo/screens"
+      ]
+    },
+    {
+      "id": "@repo/ui",
+      "kind": "package",
+      "version": "0.3.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "@repo/ui/v0.3.0",
+      "rendered_title": "@repo/ui v0.3.0 (2026-12-17)",
+      "rendered_changelog_title": "@repo/ui [0.3.0](https://github.com/alexwine36/earmark/releases/tag/@repo/ui/v0.3.0) (2026-12-17)",
+      "members": [
+        "@repo/ui"
+      ]
+    },
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.10",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.10",
+      "rendered_title": "cli v0.1.10 (2026-12-17)",
+      "rendered_changelog_title": "cli [0.1.10](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.10) (2026-12-17)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.9.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.9.0",
+      "rendered_title": "v0.9.0 (2026-12-17)",
+      "rendered_changelog_title": "[0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "library",
+      "kind": "package",
+      "version": "0.3.3",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "library/v0.3.3",
+      "rendered_title": "library v0.3.3 (2026-12-17)",
+      "rendered_changelog_title": "library [0.3.3](https://github.com/alexwine36/earmark/releases/tag/library/v0.3.3) (2026-12-17)",
+      "members": [
+        "library"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.3.3",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.3.3",
+      "rendered_title": "pipeline v0.3.3 (2026-12-17)",
+      "rendered_changelog_title": "pipeline [0.3.3](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.3.3) (2026-12-17)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "resolver",
+      "kind": "package",
+      "version": "0.1.10",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "resolver/v0.1.10",
+      "rendered_title": "resolver v0.1.10 (2026-12-17)",
+      "rendered_changelog_title": "resolver [0.1.10](https://github.com/alexwine36/earmark/releases/tag/resolver/v0.1.10) (2026-12-17)",
+      "members": [
+        "resolver"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.10.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.10.0",
+      "rendered_title": "server v0.10.0 (2026-12-17)",
+      "rendered_changelog_title": "server [0.10.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.0) (2026-12-17)",
+      "members": [
+        "server"
+      ]
+    },
+    {
+      "id": "types",
+      "kind": "package",
+      "version": "0.10.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "types/v0.10.0",
+      "rendered_title": "types v0.10.0 (2026-12-17)",
+      "rendered_changelog_title": "types [0.10.0](https://github.com/alexwine36/earmark/releases/tag/types/v0.10.0) (2026-12-17)",
+      "members": [
+        "types"
+      ]
+    },
+    {
+      "id": "web",
+      "kind": "package",
+      "version": "0.8.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "web/v0.8.0",
+      "rendered_title": "web v0.8.0 (2026-12-17)",
+      "rendered_changelog_title": "web [0.8.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.0) (2026-12-17)",
+      "members": [
+        "web"
+      ]
+    }
+  ],
+  "released_packages": [
+    "@repo/bindings",
+    "@repo/screens",
+    "@repo/ui",
+    "cli",
+    "earmark",
+    "library",
+    "pipeline",
+    "resolver",
+    "server",
+    "types",
+    "web"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/site/src/content/releases/0.9.0.json",
+    "apps/web/CHANGELOG.md",
+    "apps/web/package.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/library/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "crates/resolver/Cargo.toml",
+    "crates/types/Cargo.toml",
+    "package.json",
+    "packages/bindings/package.json",
+    "packages/screens/package.json",
+    "packages/ui/package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.10",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "library",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.3",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.3.3",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "resolver",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.10",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.10.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "types",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.10.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/site/src/content/releases/0.9.0.json",
+    "apps/web/CHANGELOG.md"
+  ],
+  "deleted_changesets": [
+    ".changeset/1797570000-app-settings.md",
+    ".changeset/1797580000-series.md",
+    ".changeset/1797590000-library-page-sidebar.md",
+    ".changeset/1797590000-player-big-screens.md",
+    ".changeset/1797600000-abridged-sync.md",
+    ".changeset/1797610000-pictures-while-listening.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1797570000-app-settings.md",
+      "summary": "The iPhone app has Settings › Account and, for admins, Settings › Server. Account shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b31e2882e19d8030da92816c1ac5532d4894699f",
+            "short_sha": "b31e288",
+            "url": "https://github.com/alexwine36/earmark/commit/b31e2882e19d8030da92816c1ac5532d4894699f",
+            "authored_at": "2026-12-16T18:39:29-07:00",
+            "committed_at": "2026-12-16T18:39:29-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#115",
+            "title": "feat(mobile): settings screens for the iOS app, closes #106",
+            "url": "https://github.com/alexwine36/earmark/pull/115",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b31e2882e19d8030da92816c1ac5532d4894699f",
+            "short_sha": "b31e288",
+            "url": "https://github.com/alexwine36/earmark/commit/b31e2882e19d8030da92816c1ac5532d4894699f",
+            "authored_at": "2026-12-16T18:39:29-07:00",
+            "committed_at": "2026-12-16T18:39:29-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#115",
+            "title": "feat(mobile): settings screens for the iOS app, closes #106",
+            "url": "https://github.com/alexwine36/earmark/pull/115",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#100",
+            "title": "App: connect to more than one server",
+            "url": "https://github.com/alexwine36/earmark/issues/100",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#106",
+            "title": "App: bring the settings screens that fit a phone",
+            "url": "https://github.com/alexwine36/earmark/issues/106",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797580000-series.md",
+      "summary": "The library shows a book's series and number (\"Dune #2\") under its title, and a new Series sort puts each series in order (\"2\" before \"2.5\" before \"10\"); Author now orders each author's books by series too. After you finish a book, Continue offers the next one in its series when the library has it, as \"Up next\", with the format you used last highlighted. The book page lists the series' books in order, with a quiet \"#3 not in library\" for a number the library lacks.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/ui",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "32c8b1e485a48215e1588a90b9ef7c49e2677930",
+            "short_sha": "32c8b1e",
+            "url": "https://github.com/alexwine36/earmark/commit/32c8b1e485a48215e1588a90b9ef7c49e2677930",
+            "authored_at": "2026-12-16T19:04:24-07:00",
+            "committed_at": "2026-12-16T19:04:24-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#118",
+            "title": "feat(screens): show series, sort by it and offer the next book, closes #69, closes #72",
+            "url": "https://github.com/alexwine36/earmark/pull/118",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "32c8b1e485a48215e1588a90b9ef7c49e2677930",
+            "short_sha": "32c8b1e",
+            "url": "https://github.com/alexwine36/earmark/commit/32c8b1e485a48215e1588a90b9ef7c49e2677930",
+            "authored_at": "2026-12-16T19:04:24-07:00",
+            "committed_at": "2026-12-16T19:04:24-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#118",
+            "title": "feat(screens): show series, sort by it and offer the next book, closes #69, closes #72",
+            "url": "https://github.com/alexwine36/earmark/pull/118",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#4",
+            "title": "Library scan: one unreadable folder stops every scan",
+            "url": "https://github.com/alexwine36/earmark/issues/4",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#69",
+            "title": "Library: show the series and sort by it",
+            "url": "https://github.com/alexwine36/earmark/issues/69",
+            "relationship": "closed_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#72",
+            "title": "Up next in the series",
+            "url": "https://github.com/alexwine36/earmark/issues/72",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797590000-library-page-sidebar.md",
+      "summary": "On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout. The filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "web",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5fabcd2e5924a83a404f5114859e40b34552cd20",
+            "short_sha": "5fabcd2",
+            "url": "https://github.com/alexwine36/earmark/commit/5fabcd2e5924a83a404f5114859e40b34552cd20",
+            "authored_at": "2026-12-16T21:41:59-07:00",
+            "committed_at": "2026-12-16T21:41:59-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#123",
+            "title": "feat(screens): explain the library page and add a sidebar on wide screens, closes #113, closes #114",
+            "url": "https://github.com/alexwine36/earmark/pull/123",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5fabcd2e5924a83a404f5114859e40b34552cd20",
+            "short_sha": "5fabcd2",
+            "url": "https://github.com/alexwine36/earmark/commit/5fabcd2e5924a83a404f5114859e40b34552cd20",
+            "authored_at": "2026-12-16T21:41:59-07:00",
+            "committed_at": "2026-12-16T21:41:59-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#123",
+            "title": "feat(screens): explain the library page and add a sidebar on wide screens, closes #113, closes #114",
+            "url": "https://github.com/alexwine36/earmark/pull/123",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#113",
+            "title": "Library management page: explain it, hide it when nothing needs review, show books not paths",
+            "url": "https://github.com/alexwine36/earmark/issues/113",
+            "relationship": "referenced_by_review_request"
+          },
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#114",
+            "title": "Wide screens: a sidebar for the library and settings pages",
+            "url": "https://github.com/alexwine36/earmark/issues/114",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797590000-player-big-screens.md",
+      "summary": "The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes. The column's height never changes while you listen. Phones look as before.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "c17438ec652a47bdd95326498912c8ee6f2d76d2",
+            "short_sha": "c17438e",
+            "url": "https://github.com/alexwine36/earmark/commit/c17438ec652a47bdd95326498912c8ee6f2d76d2",
+            "authored_at": "2026-12-16T19:11:40-07:00",
+            "committed_at": "2026-12-16T19:11:40-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#117",
+            "title": "feat(screens): the player uses the room on big screens, closes #112",
+            "url": "https://github.com/alexwine36/earmark/pull/117",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "c17438ec652a47bdd95326498912c8ee6f2d76d2",
+            "short_sha": "c17438e",
+            "url": "https://github.com/alexwine36/earmark/commit/c17438ec652a47bdd95326498912c8ee6f2d76d2",
+            "authored_at": "2026-12-16T19:11:40-07:00",
+            "committed_at": "2026-12-16T19:11:40-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#117",
+            "title": "feat(screens): the player uses the room on big screens, closes #112",
+            "url": "https://github.com/alexwine36/earmark/pull/117",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#112",
+            "title": "Player: use the room on big screens",
+            "url": "https://github.com/alexwine36/earmark/issues/112",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797600000-abridged-sync.md",
+      "summary": "Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading. Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "resolver",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "types",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/bindings",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "none"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "764a9938d9c4db1fe7966adb67adaec63dea3215",
+            "short_sha": "764a993",
+            "url": "https://github.com/alexwine36/earmark/commit/764a9938d9c4db1fe7966adb67adaec63dea3215",
+            "authored_at": "2026-12-16T19:27:30-07:00",
+            "committed_at": "2026-12-16T19:27:30-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#122",
+            "title": "fix(sync): an abridged audiobook skips text the map interpolated over, closes #111",
+            "url": "https://github.com/alexwine36/earmark/pull/122",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "764a9938d9c4db1fe7966adb67adaec63dea3215",
+            "short_sha": "764a993",
+            "url": "https://github.com/alexwine36/earmark/commit/764a9938d9c4db1fe7966adb67adaec63dea3215",
+            "authored_at": "2026-12-16T19:27:30-07:00",
+            "committed_at": "2026-12-16T19:27:30-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#122",
+            "title": "fix(sync): an abridged audiobook skips text the map interpolated over, closes #111",
+            "url": "https://github.com/alexwine36/earmark/pull/122",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#119",
+            "title": "Book page: detect an abridged audiobook and say so",
+            "url": "https://github.com/alexwine36/earmark/issues/119",
+            "relationship": "referenced_by_review_request"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".changeset/1797610000-pictures-while-listening.md",
+      "summary": "While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one (\"see fig. 21\"), or the one just before it, through the second paragraph after it. A card slides up under the title with a preview, the picture's caption (\"Fig. 21. …\") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "@repo/screens",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "df7a117f3ad5e2fd4e4be401d71d48f5a8eaf48e",
+            "short_sha": "df7a117",
+            "url": "https://github.com/alexwine36/earmark/commit/df7a117f3ad5e2fd4e4be401d71d48f5a8eaf48e",
+            "authored_at": "2026-12-16T21:47:00-07:00",
+            "committed_at": "2026-12-16T21:47:00-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#124",
+            "title": "feat(screens): show the book's pictures as the narration reaches them, closes #121",
+            "url": "https://github.com/alexwine36/earmark/pull/124",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "df7a117f3ad5e2fd4e4be401d71d48f5a8eaf48e",
+            "short_sha": "df7a117",
+            "url": "https://github.com/alexwine36/earmark/commit/df7a117f3ad5e2fd4e4be401d71d48f5a8eaf48e",
+            "authored_at": "2026-12-16T21:47:00-07:00",
+            "committed_at": "2026-12-16T21:47:00-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#124",
+            "title": "feat(screens): show the book's pictures as the narration reaches them, closes #121",
+            "url": "https://github.com/alexwine36/earmark/pull/124",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#121",
+            "title": "Pictures while listening: show the book's figures as the narration reaches them",
+            "url": "https://github.com/alexwine36/earmark/issues/121",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### The iPhone app has Settings › Account and, for admins, Settings › Server.\n\nAccount shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)",
+              "#### The library shows a book's series and number (\"Dune #2\") under its title, and a new Series sort puts each series in order (\"2\" before \"2.5\" before \"10\"); Author now orders each author's books by series too.\n\nAfter you finish a book, Continue offers the next one in its series when the library has it, as \"Up next\", with the format you used last highlighted. The book page lists the series' books in order, with a quiet \"#3 not in library\" for a number the library lacks.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #118](https://github.com/alexwine36/earmark/pull/118) · _Closed issues:_ [#69](https://github.com/alexwine36/earmark/issues/69), [#72](https://github.com/alexwine36/earmark/issues/72) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)",
+              "#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.\n\nThe filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)",
+              "#### The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes.\n\nThe column's height never changes while you listen. Phones look as before.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #117](https://github.com/alexwine36/earmark/pull/117) · _Closed issues:_ [#112](https://github.com/alexwine36/earmark/issues/112)",
+              "#### While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one (\"see fig. 21\"), or the one just before it, through the second paragraph after it.\n\nA card slides up under the title with a preview, the picture's caption (\"Fig. 21. …\") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #124](https://github.com/alexwine36/earmark/pull/124) · _Closed issues:_ [#121](https://github.com/alexwine36/earmark/issues/121)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)\n\n### Features\n\n#### The iPhone app has Settings › Account and, for admins, Settings › Server.\n\nAccount shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)\n\n#### The library shows a book's series and number (\"Dune #2\") under its title, and a new Series sort puts each series in order (\"2\" before \"2.5\" before \"10\"); Author now orders each author's books by series too.\n\nAfter you finish a book, Continue offers the next one in its series when the library has it, as \"Up next\", with the format you used last highlighted. The book page lists the series' books in order, with a quiet \"#3 not in library\" for a number the library lacks.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #118](https://github.com/alexwine36/earmark/pull/118) · _Closed issues:_ [#69](https://github.com/alexwine36/earmark/issues/69), [#72](https://github.com/alexwine36/earmark/issues/72) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)\n\n#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.\n\nThe filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)\n\n#### The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes.\n\nThe column's height never changes while you listen. Phones look as before.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #117](https://github.com/alexwine36/earmark/pull/117) · _Closed issues:_ [#112](https://github.com/alexwine36/earmark/issues/112)\n\n#### While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one (\"see fig. 21\"), or the one just before it, through the second paragraph after it.\n\nA card slides up under the title with a preview, the picture's caption (\"Fig. 21. …\") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #124](https://github.com/alexwine36/earmark/pull/124) · _Closed issues:_ [#121](https://github.com/alexwine36/earmark/issues/121)\n\n### Fixes\n\n- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.10.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### The iPhone app has Settings › Account and, for admins, Settings › Server.\n\nAccount shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)"
+            ]
+          },
+          {
+            "title": "Other",
+            "collapsed": false,
+            "entries": [
+              "- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.10.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.0) (2026-12-17)\n\n### Features\n\n#### The iPhone app has Settings › Account and, for admins, Settings › Server.\n\nAccount shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)\n\n### Other\n\n- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.9.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### The iPhone app has Settings › Account and, for admins, Settings › Server.\n\nAccount shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)",
+              "#### The library shows a book's series and number (\"Dune #2\") under its title, and a new Series sort puts each series in order (\"2\" before \"2.5\" before \"10\"); Author now orders each author's books by series too.\n\nAfter you finish a book, Continue offers the next one in its series when the library has it, as \"Up next\", with the format you used last highlighted. The book page lists the series' books in order, with a quiet \"#3 not in library\" for a number the library lacks.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #118](https://github.com/alexwine36/earmark/pull/118) · _Closed issues:_ [#69](https://github.com/alexwine36/earmark/issues/69), [#72](https://github.com/alexwine36/earmark/issues/72) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)",
+              "#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.\n\nThe filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)",
+              "#### The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes.\n\nThe column's height never changes while you listen. Phones look as before.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #117](https://github.com/alexwine36/earmark/pull/117) · _Closed issues:_ [#112](https://github.com/alexwine36/earmark/issues/112)",
+              "#### While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one (\"see fig. 21\"), or the one just before it, through the second paragraph after it.\n\nA card slides up under the title with a preview, the picture's caption (\"Fig. 21. …\") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #124](https://github.com/alexwine36/earmark/pull/124) · _Closed issues:_ [#121](https://github.com/alexwine36/earmark/issues/121)"
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.\n  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Features\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"The iPhone app has Settings › Account and, for admins, Settings › Server. Account shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \\\"This device\\\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797570000-app-settings.md\",\n            \"changeset_path\": \".changeset/1797570000-app-settings.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #115\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/115\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"b31e288\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/b31e2882e19d8030da92816c1ac5532d4894699f\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#100\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/100\"\n              }\n            ],\n            \"closed_issues\": [\n              {\n                \"label\": \"#106\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/106\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"The library shows a book's series and number (\\\"Dune #2\\\") under its title, and a new Series sort puts each series in order (\\\"2\\\" before \\\"2.5\\\" before \\\"10\\\"); Author now orders each author's books by series too. After you finish a book, Continue offers the next one in its series when the library has it, as \\\"Up next\\\", with the format you used last highlighted. The book page lists the series' books in order, with a quiet \\\"#3 not in library\\\" for a number the library lacks.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797580000-series.md\",\n            \"changeset_path\": \".changeset/1797580000-series.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #118\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/118\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"32c8b1e\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/32c8b1e485a48215e1588a90b9ef7c49e2677930\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#4\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/4\"\n              }\n            ],\n            \"closed_issues\": [\n              {\n                \"label\": \"#69\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/69\"\n              },\n              {\n                \"label\": \"#72\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/72\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout. The filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \\\"Fix matches\\\" link shows only when a book needs review.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797590000-library-page-sidebar.md\",\n            \"changeset_path\": \".changeset/1797590000-library-page-sidebar.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #123\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/123\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"5fabcd2\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/5fabcd2e5924a83a404f5114859e40b34552cd20\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#113\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/113\"\n              },\n              {\n                \"label\": \"#114\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/114\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes. The column's height never changes while you listen. Phones look as before.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797590000-player-big-screens.md\",\n            \"changeset_path\": \".changeset/1797590000-player-big-screens.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #117\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/117\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"c17438e\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/c17438ec652a47bdd95326498912c8ee6f2d76d2\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#112\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/112\"\n              }\n            ]\n          }\n        },\n        {\n          \"summary\": \"While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one (\\\"see fig. 21\\\"), or the one just before it, through the second paragraph after it. A card slides up under the title with a preview, the picture's caption (\\\"Fig. 21. …\\\") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797610000-pictures-while-listening.md\",\n            \"changeset_path\": \".changeset/1797610000-pictures-while-listening.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #124\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/124\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"df7a117\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/df7a117f3ad5e2fd4e4be401d71d48f5a8eaf48e\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#121\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/121\"\n              }\n            ]\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Fixes\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading. Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.\",\n          \"change_type\": \"fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"default\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1797600000-abridged-sync.md\",\n            \"changeset_path\": \".changeset/1797600000-abridged-sync.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #122\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/122\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"764a993\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/764a9938d9c4db1fe7966adb67adaec63dea3215\"\n            },\n            \"related_issues\": [\n              {\n                \"label\": \"#119\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/119\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}"
+    },
+    {
+      "owner_id": "web",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/web/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "web [0.8.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.0) (2026-12-17)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.\n\nThe filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## web [0.8.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.0) (2026-12-17)\n\n### Features\n\n#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.\n\nThe filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}

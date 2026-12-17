@@ -1,0 +1,212 @@
+{
+  "title": "[0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "The iPhone app has Settings › Account and, for admins, Settings › Server. Account shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked \"This device\". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797570000-app-settings.md",
+            "changeset_path": ".changeset/1797570000-app-settings.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #115",
+              "url": "https://github.com/alexwine36/earmark/pull/115"
+            },
+            "introduced_commit": {
+              "label": "b31e288",
+              "url": "https://github.com/alexwine36/earmark/commit/b31e2882e19d8030da92816c1ac5532d4894699f"
+            },
+            "related_issues": [
+              {
+                "label": "#100",
+                "url": "https://github.com/alexwine36/earmark/issues/100"
+              }
+            ],
+            "closed_issues": [
+              {
+                "label": "#106",
+                "url": "https://github.com/alexwine36/earmark/issues/106"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "The library shows a book's series and number (\"Dune #2\") under its title, and a new Series sort puts each series in order (\"2\" before \"2.5\" before \"10\"); Author now orders each author's books by series too. After you finish a book, Continue offers the next one in its series when the library has it, as \"Up next\", with the format you used last highlighted. The book page lists the series' books in order, with a quiet \"#3 not in library\" for a number the library lacks.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797580000-series.md",
+            "changeset_path": ".changeset/1797580000-series.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #118",
+              "url": "https://github.com/alexwine36/earmark/pull/118"
+            },
+            "introduced_commit": {
+              "label": "32c8b1e",
+              "url": "https://github.com/alexwine36/earmark/commit/32c8b1e485a48215e1588a90b9ef7c49e2677930"
+            },
+            "related_issues": [
+              {
+                "label": "#4",
+                "url": "https://github.com/alexwine36/earmark/issues/4"
+              }
+            ],
+            "closed_issues": [
+              {
+                "label": "#69",
+                "url": "https://github.com/alexwine36/earmark/issues/69"
+              },
+              {
+                "label": "#72",
+                "url": "https://github.com/alexwine36/earmark/issues/72"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout. The filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's \"Fix matches\" link shows only when a book needs review.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797590000-library-page-sidebar.md",
+            "changeset_path": ".changeset/1797590000-library-page-sidebar.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #123",
+              "url": "https://github.com/alexwine36/earmark/pull/123"
+            },
+            "introduced_commit": {
+              "label": "5fabcd2",
+              "url": "https://github.com/alexwine36/earmark/commit/5fabcd2e5924a83a404f5114859e40b34552cd20"
+            },
+            "related_issues": [
+              {
+                "label": "#113",
+                "url": "https://github.com/alexwine36/earmark/issues/113"
+              },
+              {
+                "label": "#114",
+                "url": "https://github.com/alexwine36/earmark/issues/114"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes. The column's height never changes while you listen. Phones look as before.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797590000-player-big-screens.md",
+            "changeset_path": ".changeset/1797590000-player-big-screens.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #117",
+              "url": "https://github.com/alexwine36/earmark/pull/117"
+            },
+            "introduced_commit": {
+              "label": "c17438e",
+              "url": "https://github.com/alexwine36/earmark/commit/c17438ec652a47bdd95326498912c8ee6f2d76d2"
+            },
+            "closed_issues": [
+              {
+                "label": "#112",
+                "url": "https://github.com/alexwine36/earmark/issues/112"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one (\"see fig. 21\"), or the one just before it, through the second paragraph after it. A card slides up under the title with a preview, the picture's caption (\"Fig. 21. …\") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797610000-pictures-while-listening.md",
+            "changeset_path": ".changeset/1797610000-pictures-while-listening.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #124",
+              "url": "https://github.com/alexwine36/earmark/pull/124"
+            },
+            "introduced_commit": {
+              "label": "df7a117",
+              "url": "https://github.com/alexwine36/earmark/commit/df7a117f3ad5e2fd4e4be401d71d48f5a8eaf48e"
+            },
+            "closed_issues": [
+              {
+                "label": "#121",
+                "url": "https://github.com/alexwine36/earmark/issues/121"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading. Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.",
+          "change_type": "fix",
+          "bump": "patch",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797600000-abridged-sync.md",
+            "changeset_path": ".changeset/1797600000-abridged-sync.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #122",
+              "url": "https://github.com/alexwine36/earmark/pull/122"
+            },
+            "introduced_commit": {
+              "label": "764a993",
+              "url": "https://github.com/alexwine36/earmark/commit/764a9938d9c4db1fe7966adb67adaec63dea3215"
+            },
+            "related_issues": [
+              {
+                "label": "#119",
+                "url": "https://github.com/alexwine36/earmark/issues/119"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
