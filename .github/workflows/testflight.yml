@@ -4,8 +4,6 @@
 name: TestFlight
 
 on:
-  push: # TEMPORARY test trigger, dropped before the PR
-    branches: [skein/be-testflight-builds]
   workflow_call:
     inputs:
       version:
@@ -62,7 +60,7 @@ jobs:
       - name: Build
         working-directory: apps/mobile
         env:
-          VERSION: ${{ inputs.version || '0.10.0' }}
+          VERSION: ${{ inputs.version }}
           APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
         run: |
           export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$APPLE_API_KEY.p8
