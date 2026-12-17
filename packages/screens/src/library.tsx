@@ -6,12 +6,19 @@ import { Input } from "@repo/ui/components/input";
 import { StatusLine } from "@repo/ui/components/status-line";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { cn } from "@repo/ui/lib/utils";
-import { BookOpen, Headphones, Settings } from "lucide-react";
+import { BookOpen, ChevronDown, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { isAdmin, useAuth } from "./account";
+import { errorMessage, isAdmin, useAuth } from "./account";
 import { tintStyle, useAppearance, useTint } from "./appearance";
 import { placeWords } from "./chapters";
-import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
+import {
+  cover,
+  type DataClient,
+  type Failure,
+  failure,
+  type LibraryBook,
+  statusLine,
+} from "./client";
 import {
   continueBook,
   coverProgress,
@@ -38,6 +45,11 @@ type Props = {
   /** The filter chip that's on ("" for none), kept by the app: the web's is in the URL. */
   filter: Filter | "";
   onFilter: (filter: Filter | "") => void;
+  /** The server's name (its host), to say which one can't be reached. */
+  server?: string;
+  /** In the iPhone app, where a denied Local Network permission looks like an unreachable
+   * server and no retry fixes it. */
+  iPhone?: boolean;
 };
 
 export function LibraryScreen({
@@ -48,10 +60,14 @@ export function LibraryScreen({
   onReview,
   filter,
   onFilter,
+  server,
+  iPhone,
 }: Props) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
-  const [error, setError] = useState<string>();
+  // Why the last try failed, and which try it was (0: the first), for the backoff.
+  const [failed, setFailed] = useState<{ error: unknown; tries: number }>();
+  const [tries, setTries] = useState(0);
   const [sort, setSort] = useState<Sort>("recent");
   const [search, setSearch] = useState("");
   const [{ librarySize: size }] = useAppearance();
@@ -60,8 +76,12 @@ export function LibraryScreen({
   useEffect(() => {
     let live = true;
     client.listBooks().then(
-      (b) => live && setBooks(b),
-      (e: unknown) => live && setError(String(e)),
+      (b) => {
+        if (!live) return;
+        setBooks(b);
+        setFailed(undefined);
+      },
+      (error: unknown) => live && setFailed({ error, tries }),
     );
     // Health only explains an empty or stale library; failing to get it changes nothing.
     client.health().then(
@@ -71,7 +91,27 @@ export function LibraryScreen({
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, tries]);
+
+  // Tries again on its own: after 2, 4, 8… seconds (at most a minute), and at once when the
+  // app comes back to the front or the network comes back. Signed out is for sign-in to fix.
+  useEffect(() => {
+    if (!failed || failure(failed.error) === "signedOut") return;
+    const again = () => setTries(failed.tries + 1);
+    // Hidden, it waits: coming back to the front tries at once.
+    const timer = setTimeout(
+      () => !document.hidden && again(),
+      Math.min(2000 * 2 ** failed.tries, 60_000),
+    );
+    const shown = () => document.visibilityState === "visible" && again();
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [failed]);
 
   const frame = (
     body: ReactNode,
@@ -89,11 +129,16 @@ export function LibraryScreen({
     </Frame>
   );
 
-  if (error)
+  if (failed)
     return frame(
-      <p role="alert" className="text-destructive">
-        Couldn't load your library: {error}
-      </p>,
+      <LoadFailed
+        error={failed.error}
+        server={server}
+        iPhone={iPhone}
+        trying={tries > failed.tries}
+        onRetry={() => setTries(failed.tries + 1)}
+        onSettings={onSettings}
+      />,
     );
   if (!books) return frame(<p className="text-muted-foreground">Loading…</p>);
   const notice = <ScanNotice scan={scan} />;
@@ -457,22 +502,106 @@ export function BookStatus({
 function ScanNotice({ scan }: { scan?: ScanStatus }) {
   if (scan?.lastError)
     return (
-      <div role="alert" className="rounded-lg border bg-muted p-3.5">
-        <StatusLine
-          dot="bg-destructive"
-          className="font-medium text-foreground"
-        >
-          The server couldn't read the library folders
-        </StatusLine>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {scan.lastSuccessAt ? "Showing the library from the last scan. " : ""}
-          It tries again on its own. Details: {scan.lastError}
-        </p>
-      </div>
+      <Alert
+        title="The server couldn't read the library folders"
+        hint={`${scan.lastSuccessAt ? "Showing the library from the last scan. " : ""}It tries again on its own. Details: ${scan.lastError}`}
+      />
     );
   return (
     <p role="status" className="text-muted-foreground">
       Scanning your library…
     </p>
+  );
+}
+
+/** Something went wrong: what, in a line, what to do (`hint`), and what can be done here. */
+function Alert({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div role="alert" className="rounded-lg border bg-muted p-3.5">
+      <StatusLine dot="bg-destructive" className="font-medium text-foreground">
+        {title}
+      </StatusLine>
+      <p className="mt-1 text-sm text-muted-foreground">{hint}</p>
+      {children}
+    </div>
+  );
+}
+
+/** What each failure says, and what the reader can do about it. */
+const FAILED: Record<Failure, { title: string; hint: string }> = {
+  unreachable: {
+    title: "Can't reach the server",
+    hint: "Check that you're on the same network or VPN as the server, and that it's running. Earmark keeps trying. In Settings you can check the server's address.",
+  },
+  signedOut: {
+    title: "You're signed out",
+    hint: "Sign in again to see your library.",
+  },
+  server: {
+    title: "The server ran into a problem",
+    hint: "Earmark keeps trying. If it doesn't pass, an admin can check the server's log.",
+  },
+};
+
+/** The library couldn't load: why, in plain words, what to do, and the error itself. */
+function LoadFailed({
+  error,
+  server,
+  iPhone,
+  trying,
+  onRetry,
+  onSettings,
+}: {
+  error: unknown;
+  server?: string;
+  iPhone?: boolean;
+  /** A try is on its way. */
+  trying: boolean;
+  onRetry: () => void;
+  onSettings: () => void;
+}) {
+  const kind = failure(error);
+  const { title, hint } = FAILED[kind];
+  return (
+    <Alert
+      title={kind === "unreachable" && server ? `Can't reach ${server}` : title}
+      hint={
+        kind === "unreachable" && iPhone
+          ? `${hint} If the server is on your home network, allow Earmark in the iPhone's Settings › Privacy & Security › Local Network.`
+          : hint
+      }
+    >
+      <div className="mt-3 flex gap-2">
+        {kind !== "signedOut" && (
+          <Button onClick={onRetry} disabled={trying}>
+            {trying ? "Trying again…" : "Try again"}
+          </Button>
+        )}
+        <Button variant="secondary" onClick={onSettings}>
+          Open Settings
+        </Button>
+      </div>
+      {/* The book page's Chapters fold, smaller. */}
+      <details className="group mt-3">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+          Details
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 transition-transform duration-150 group-open:rotate-180"
+          />
+        </summary>
+        <p className="mt-1 font-mono text-xs break-words text-muted-foreground">
+          {errorMessage(error)}
+        </p>
+      </details>
+    </Alert>
   );
 }

@@ -226,3 +226,25 @@ export const coverSizes = (client: DataClient, b: LibraryBook) =>
     const src = cover(client, b, size);
     return src ? [{ src, width: COVER_WIDTH[size] }] : [];
   });
+
+/** Codes the server answers when the session ran out, or an API key (the mobile app's) was
+ * revoked or expired: its way of being signed out. */
+export const isSignedOut = (code: unknown) =>
+  code === "signed_out" || code === "bad_key";
+
+/** Why a request failed, for what to tell the reader to do. */
+export type Failure = "unreachable" | "signedOut" | "server";
+
+/**
+ * What a rejection from the client means: no answer at all (fetch's `TypeError`, the app's
+ * `unreachable`, a proxy's 502–504 with no code of the server's), signed out, or the server's
+ * own failure.
+ */
+export function failure(e: unknown): Failure {
+  if (e instanceof TypeError) return "unreachable";
+  const { code, status } = (e ?? {}) as { code?: string; status?: number };
+  if (isSignedOut(code) || status === 401) return "signedOut";
+  if (code === "unreachable") return "unreachable";
+  if (!code && status && status >= 502 && status <= 504) return "unreachable";
+  return "server";
+}

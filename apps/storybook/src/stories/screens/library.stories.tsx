@@ -391,20 +391,118 @@ export const Loading: Story = {
   },
 };
 
-export const LoadFailed: Story = {
+/** Rejects as the HTTP client does when the server (or the app's proxy) answers `code`. */
+const refused = (code: string, message: string, status: number) => () =>
+  Promise.reject(Object.assign(new Error(message), { code, status }));
+
+/** A client whose library fails with `fail` the first time, then loads. */
+const failsOnce = (fail: () => Promise<never>) => {
+  const client = mockClient();
+  let tries = 0;
+  return {
+    ...client,
+    listBooks: () => (tries++ ? client.listBooks() : fail()),
+  };
+};
+
+/** The mobile app's answer when its token refresh gets no answer (#133). */
+const unreachable = () =>
+  failsOnce(
+    refused(
+      "unreachable",
+      "The server can't be reached: error sending request for url (https://earmark.example.com/api/auth/mobile/token): client error (Connect): No route to host (os error 65)",
+      502,
+    ),
+  );
+
+/** No answer from the server (the iPhone's first launch, #133): the plain words, what to
+ * check, the error behind Details, and Try again loads the library. */
+export const Unreachable: Story = {
   args: {
-    client: {
-      ...mockClient(),
-      listBooks: () => Promise.reject(new Error("server offline")),
-    },
+    server: "earmark.example.com",
+    client: unreachable(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent("Can't reach earmark.example.com");
+    await expect(alert).toHaveTextContent("same network or VPN");
+    await expect(alert).not.toHaveTextContent("Local Network");
+    await expect(canvas.getByText(/No route to host/)).not.toBeVisible();
+    await userEvent.click(canvas.getByText("Details"));
+    await expect(canvas.getByText(/No route to host/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(await canvas.findByText("8 books")).toBeInTheDocument();
+  },
+};
+
+/** In the iPhone app, narrow: the Local Network step too, and the details wrap instead of
+ * running off the screen. */
+export const UnreachableNarrow: Story = {
+  args: { server: "earmark.example.com", client: unreachable(), iPhone: true },
+  decorators: [
+    (Story) => (
+      <div style={{ width: 320 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByText("Details"));
+    const alert = canvas.getByRole("alert");
+    await expect(alert).toHaveTextContent("Local Network");
+    await expect(alert.scrollWidth).toBeLessThanOrEqual(alert.clientWidth);
+  },
+};
+
+/** Signed out: sign in again, no Try again (it would only be refused again). */
+export const SignedOut: Story = {
+  args: {
+    client: failsOnce(refused("signed_out", "Sign in again.", 401)),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "You're signed out",
+    );
+    await expect(
+      canvas.queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Open Settings" }),
+    );
+    await expect(args.onSettings).toHaveBeenCalled();
+  },
+};
+
+/** The server's own failure: it tries again by itself, and the library comes in. */
+export const ServerError: Story = {
+  args: {
+    client: failsOnce(() => Promise.reject(new Error("database is locked"))),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("alert")).toHaveTextContent(
-      "server offline",
+      "The server ran into a problem",
     );
     await expect(
-      canvas.getByRole("button", { name: "Settings" }),
+      await canvas.findByText("8 books", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+  },
+};
+
+/** The network comes back: it tries at once, not at the next step of the backoff. */
+export const NetworkBack: Story = {
+  args: {
+    client: failsOnce(() => Promise.reject(new TypeError("Load failed"))),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("alert");
+    window.dispatchEvent(new Event("online"));
+    await expect(
+      await canvas.findByText("8 books", {}, { timeout: 500 }),
     ).toBeInTheDocument();
   },
 };
