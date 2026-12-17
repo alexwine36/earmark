@@ -69,10 +69,15 @@ export function LibraryScreen({
     };
   }, [client]);
 
-  const frame = (body: ReactNode, current?: LibraryBook) => (
+  const frame = (
+    body: ReactNode,
+    current?: LibraryBook,
+    after?: LibraryBook,
+  ) => (
     <Frame
       client={client}
       book={current}
+      after={after}
       onOpen={onOpen}
       onSettings={onSettings}
     >
@@ -98,6 +103,7 @@ export function LibraryScreen({
     );
 
   const shown = shelf(books, filter, sort, search);
+  const up = upNext(books);
   const query = search.trim();
   // With a chip on, say so: it may be the chip that hides the book.
   const empty = !query
@@ -229,7 +235,8 @@ export function LibraryScreen({
         </ul>
       )}
     </>,
-    continueBook(books),
+    up?.book ?? continueBook(books),
+    up?.after,
   );
 }
 
@@ -247,12 +254,15 @@ export function ReviewDot({ className }: { className?: string }) {
 function Frame({
   client,
   book,
+  after,
   onOpen,
   onSettings,
   children,
 }: {
   client: DataClient;
   book?: LibraryBook;
+  /** The finished book `book` is up next after. */
+  after?: LibraryBook;
   onOpen: Props["onOpen"];
   onSettings: () => void;
   children: ReactNode;
@@ -276,7 +286,9 @@ function Frame({
             <Settings />
           </Button>
         </div>
-        {book && <Continue client={client} book={book} onOpen={onOpen} />}
+        {book && (
+          <Continue client={client} book={book} after={after} onOpen={onOpen} />
+        )}
       </header>
       <div className="mx-auto max-w-5xl px-5 pt-4">{children}</div>
     </main>
@@ -286,10 +298,12 @@ function Frame({
 function Continue({
   client,
   book,
+  after,
   onOpen,
 }: {
   client: DataClient;
   book: LibraryBook;
+  after?: LibraryBook;
   onOpen: Props["onOpen"];
 }) {
   const f = formats(book);
@@ -308,18 +322,21 @@ function Continue({
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="text-xs font-medium text-tint-muted-foreground">
-          Continue
+          {after ? "Up next" : "Continue"}
         </div>
         <h2 className="mt-0.5 line-clamp-2 font-reading text-xl leading-tight">
           {book.title}
         </h2>
         <div className="truncate text-sm text-tint-muted-foreground">
-          {book.place
-            ? placeWords(book.place)
-            : `${book.author} · ${book.progress}%`}
+          {after
+            ? seriesLabel(book)
+            : book.place
+              ? placeWords(book.place)
+              : `${book.author} · ${book.progress}%`}
         </div>
         <ReadListen
           className="mt-auto pt-3"
+          last={after?.mode}
           read={f.ebook ? () => onOpen(book.id, "read") : undefined}
           listen={f.audiobook ? () => onOpen(book.id, "listen") : undefined}
         />
@@ -329,18 +346,30 @@ function Continue({
 }
 
 /**
- * The two equal buttons, on a tinted header. A format the book doesn't have is a quiet
- * line in its place ("the missing format is a quiet detail", ux.md).
+ * The two equal buttons, on a tinted header: Listen in the cover's hue, or Read when `last`
+ * says the reader read last. A format the book doesn't have is a quiet line in its place
+ * ("the missing format is a quiet detail", ux.md).
  */
 export function ReadListen({
   read,
   listen,
+  last,
   className,
 }: {
   read?: () => void;
   listen?: () => void;
+  last?: Mode | null;
   className?: string;
 }) {
+  const loud = last === "read" ? "read" : "listen";
+  const strong = (mode: Mode) =>
+    mode === loud
+      ? {
+          variant: "default" as const,
+          className:
+            "bg-tint-button text-tint-button-foreground hover:bg-tint-button/90",
+        }
+      : { variant: "secondary" as const };
   const missing = (text: string) => (
     <p className="self-center text-center text-sm text-tint-muted-foreground">
       {text}
@@ -349,7 +378,7 @@ export function ReadListen({
   return (
     <div className={cn("grid max-w-md grid-cols-2 gap-2", className)}>
       {read ? (
-        <Button variant="secondary" size="lg" onClick={read}>
+        <Button size="lg" onClick={read} {...strong("read")}>
           <BookOpen />
           Read
         </Button>
@@ -357,11 +386,7 @@ export function ReadListen({
         missing("No ebook")
       )}
       {listen ? (
-        <Button
-          size="lg"
-          onClick={listen}
-          className="bg-tint-button text-tint-button-foreground hover:bg-tint-button/90"
-        >
+        <Button size="lg" onClick={listen} {...strong("listen")}>
           <Headphones />
           Listen
         </Button>

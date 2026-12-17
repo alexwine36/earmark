@@ -111,6 +111,29 @@ export const mockBooks: LibraryBook[] = [
     mode: "listen",
     openedAt: 0,
   },
+  // A series the library has #1, #2 and #4 of.
+  ...(
+    [
+      ["anne-1", "Anne of Green Gables", "1"],
+      ["anne-2", "Anne of Avonlea", "2"],
+      ["anne-4", "Anne of Windy Poplars", "4"],
+    ] as const
+  ).map(
+    ([id, title, seriesNumber]): LibraryBook => ({
+      id,
+      addedAt: 0,
+      timesFinished: 0,
+      title,
+      author: "L. M. Montgomery",
+      series: "Anne of Green Gables",
+      seriesNumber,
+      progress: 0,
+      status: "ebookOnly",
+      sync: 0,
+      chapters: [],
+      match: sure,
+    }),
+  ),
 ];
 
 /** A book with two copies of its ebook: the scan can't tell which to use. */

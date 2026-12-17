@@ -35,7 +35,12 @@ import type {
 } from "./client";
 import { cover, loadBook } from "./client";
 import { BookStatus, ReadListen, ReviewDot } from "./library";
-import { coverProgress, formats, seriesLabel } from "./library-state";
+import {
+  coverProgress,
+  formats,
+  seriesLabel,
+  seriesRow,
+} from "./library-state";
 import {
   Copies,
   PAIRED_BY,
@@ -159,6 +164,21 @@ export function BookPage({
       if (shown.current === bookId) setError(`Couldn't save that (${e}).`);
     }
   };
+
+  // The library, for "In this series"; without it the page shows the rest.
+  const [library, setLibrary] = useState<LibraryBook[]>();
+  const series = data?.book.series;
+  useEffect(() => {
+    if (!series) return;
+    let live = true;
+    client.listBooks().then(
+      (b) => live && setLibrary(b),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, series]);
 
   const tint = useTint(data?.book.tint);
   const back = (
@@ -284,6 +304,15 @@ export function BookPage({
           <Synopsis key={book.description} text={book.description} />
         )}
 
+        {library && (
+          <InThisSeries
+            client={client}
+            row={seriesRow(library, book)}
+            current={book.id}
+            onBook={onBook}
+          />
+        )}
+
         {admin && book.match.state === "needsReview" && (
           <ReviewPanel book={book} client={client} onReview={review} />
         )}
@@ -393,6 +422,66 @@ export function BookPage({
         )}
       </div>
     </main>
+  );
+}
+
+/** The series' books in the library, in order; a number it lacks is a quiet line (#72). */
+function InThisSeries({
+  client,
+  row,
+  current,
+  onBook,
+}: {
+  client: DataClient;
+  row: ReturnType<typeof seriesRow>;
+  current: string;
+  onBook: (id: string) => void;
+}) {
+  // The book alone, with nothing missing before it: nothing to show.
+  if (row.length < 2) return null;
+  return (
+    <section aria-labelledby="in-series">
+      <h2 id="in-series" className="mb-2 text-sm font-semibold">
+        In this series
+      </h2>
+      <ol className="-mx-5 flex gap-3 overflow-x-auto px-5">
+        {row.map((b) =>
+          Array.isArray(b) ? (
+            <li
+              key={`missing-${b[0]}`}
+              className="w-20 shrink-0 self-center text-center text-xs text-muted-foreground"
+            >
+              #{b[0]}
+              {b[1] > b[0] && `–${b[1]}`} not in library
+            </li>
+          ) : (
+            <li key={b.id} className="w-20 shrink-0">
+              <button
+                type="button"
+                onClick={() => onBook(b.id)}
+                aria-current={b.id === current || undefined}
+                className="w-full rounded-md text-left text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current]:font-semibold"
+              >
+                <BookCover
+                  title={b.title}
+                  author={b.author}
+                  src={cover(client, b, "grid")}
+                  progress={coverProgress(b)}
+                  style={tintStyle(b.tint, true)}
+                  className="w-full"
+                />
+                {b.seriesNumber && (
+                  <div className="mt-1.5 text-muted-foreground">
+                    #{b.seriesNumber}
+                  </div>
+                )}
+                <div className="line-clamp-2 leading-snug">{b.title}</div>
+              </button>
+            </li>
+          ),
+        )}
+      </ol>
+    </section>
   );
 }
 

@@ -20,7 +20,7 @@ export const continueBook = (books: LibraryBook[]) =>
 
 /**
  * Up next (#72): the book opened last is finished and the library has the next number in
- * its series ("2.5" or "3" after "2", not "4"), not yet finished. With the format used last.
+ * its series ("2.5" or "3" after "2", not "4"), not yet finished; `after` is the finished one.
  */
 export function upNext(books: LibraryBook[]) {
   const done = lastOpened(books, () => true);
@@ -28,7 +28,7 @@ export function upNext(books: LibraryBook[]) {
   const own = inSeries(books, done);
   const next = own[own.indexOf(done) + 1];
   if (next && next.finishedAt == null && num(next) <= Math.floor(num(done)) + 1)
-    return { book: next, mode: done.mode };
+    return { book: next, after: done };
 }
 
 /** Which formats a book has: one format is a complete book (ux.md). */

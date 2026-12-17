@@ -31,7 +31,7 @@ type Story = StoryObj<typeof meta>;
 export const Admin: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("5 books")).toBeInTheDocument();
+    await expect(await canvas.findByText("8 books")).toBeInTheDocument();
     const willows = canvas.getByRole("button", {
       name: /The Wind in the Willows/,
     });

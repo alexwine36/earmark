@@ -212,8 +212,11 @@ test("review paths start at the folder the copies share", () => {
   expect(shortPaths([])).toEqual([]);
 });
 
-const dune = (id: string, seriesNumber?: string, b: Partial<LibraryBook> = {}) =>
-  book(id, { series: "Dune", seriesNumber, ...b });
+const dune = (
+  id: string,
+  seriesNumber?: string,
+  b: Partial<LibraryBook> = {},
+) => book(id, { series: "Dune", seriesNumber, ...b });
 
 test("Series sorts by series, then number as a number, then title; the rest after", () => {
   const books = [
@@ -279,7 +282,7 @@ test("Up next: the next number after a finished book, with the format used last"
   const reading = book("reading", { openedAt: 5 });
   const next = (...books: LibraryBook[]) => {
     const up = upNext([reading, done, ...books]);
-    return up && [up.book.id, up.mode];
+    return up && [up.book.id, up.after.mode];
   };
   expect(next(dune("d3", "3"), dune("d1", "1"))).toEqual(["d3", "listen"]);
   expect(next(dune("d2.5", "2.5"), dune("d3", "3"))).toEqual([
@@ -291,7 +294,9 @@ test("Up next: the next number after a finished book, with the format used last"
   expect(next(dune("d3", "3", { finishedAt: 1 }))).toBeUndefined();
   expect(next(dune("dx"))).toBeUndefined();
   // Not finished, or not the book opened last: Continue as before.
-  expect(upNext([reading, { ...done, finishedAt: null }, dune("d3", "3")])).toBeUndefined();
+  expect(
+    upNext([reading, { ...done, finishedAt: null }, dune("d3", "3")]),
+  ).toBeUndefined();
   expect(
     upNext([{ ...reading, openedAt: 10 }, done, dune("d3", "3")]),
   ).toBeUndefined();
