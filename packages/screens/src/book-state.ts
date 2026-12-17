@@ -51,7 +51,7 @@ export const sentences = (text: string) =>
 
 /** Which of a paragraph's `sentences` is `through` (0–1) of the way in, at an even pace: the narrator's; -1 with none. */
 export function sentenceAt(sentences: string[], through: number) {
-  let left = through * sentences.join("").length;
+  let left = through * sentences.reduce((n, s) => n + s.length, 0);
   for (const [i, s] of sentences.entries()) {
     left -= s.length;
     if (left < 0) return i;

@@ -175,17 +175,21 @@ export function PlayerView(p: PlayerViewProps) {
             onClick={p.onRead}
             className="w-full text-pretty italic text-tint-muted-foreground @3xl:text-left"
           >
-            <span className="mb-[0.5lh] hidden @3xl:block">{before}</span>
-            <span className="hidden @3xl:inline">
+            <span aria-hidden className="mb-[0.5lh] hidden @3xl:block">
+              {before}
+            </span>
+            <span aria-hidden className="hidden @3xl:inline">
               {sentences.slice(0, at).join("")}
             </span>
             <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
               {sentences[at]}
             </mark>
-            <span className="hidden @3xl:inline">
+            <span aria-hidden className="hidden @3xl:inline">
               {sentences.slice(at + 1).join("")}
             </span>
-            <span className="mt-[0.5lh] hidden @3xl:block">{after}</span>
+            <span aria-hidden className="mt-[0.5lh] hidden @3xl:block">
+              {after}
+            </span>
           </button>
         </div>
         {error && (

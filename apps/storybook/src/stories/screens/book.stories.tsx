@@ -1061,8 +1061,9 @@ export const ListenWide: Story = {
     const now = await within(canvasElement).findByTitle("Read from here");
     const mark = now.querySelector("mark");
     await expect(mark).toBeVisible();
-    // More than the sentence shows, at a readable measure.
+    // More than the sentence shows, at a readable measure; the button's name is the sentence.
     await expect(now.firstElementChild).toBeVisible();
+    await expect(now).toHaveAccessibleName(mark?.textContent?.trim() ?? "");
     await expect(now.getBoundingClientRect().width).toBeLessThan(900);
   },
 };
