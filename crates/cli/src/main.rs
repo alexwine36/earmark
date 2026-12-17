@@ -261,6 +261,7 @@ fn sync(
         res.states.len()
     );
     report_edges(ctx, res, total);
+    println!("synced: {}% of the narrated text", round.map.synced_pct());
 
     let mut validation = serde_json::Value::Null;
     if n_validate > 0 {
@@ -278,6 +279,7 @@ fn sync(
             "engine": eng.name(),
             "chunks_transcribed": samples.len(),
             "audio_transcribed_pct": transcribed_pct,
+            "synced_pct": round.map.synced_pct(),
             "blocks": { "total": res.states.len(), "anchored": anch, "guessed": gues, "unresolved": unres },
             "validation": validation,
             "dense": drift,
