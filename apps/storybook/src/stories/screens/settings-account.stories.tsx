@@ -167,3 +167,40 @@ export const Connect: Story = {
     await expect(args.onConnect).toHaveBeenCalled();
   },
 };
+
+/**
+ * In the app: the server it's connected to. Connecting a phone, API keys and the sign-in
+ * provider need a browser's session, so each opens on the web instead.
+ */
+export const InTheApp: Story = {
+  args: {
+    client: mockSignedIn({
+      user: mockReader,
+      oidc: { buttonText: "Sign in with Authentik", autoLaunch: false },
+    }),
+    app: { server: "https://earmark.example.com", onWeb: fn() },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Connected to https://earmark.example.com"),
+    ).toBeInTheDocument();
+    await expect(await canvas.findByText("Ada's iPhone")).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: "Show code" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Create key" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: /^Connect Sign in/ }),
+    ).toBeNull();
+    const keys = within(canvas.getByRole("region", { name: "API keys" }));
+    await userEvent.click(
+      keys.getByRole("button", { name: "Open on the web" }),
+    );
+    await expect(args.app?.onWeb).toHaveBeenCalledWith(
+      "/settings/account#api-keys",
+    );
+  },
+};

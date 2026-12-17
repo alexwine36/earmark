@@ -378,6 +378,19 @@ fn disconnect(c: State<'_, Connection>) -> Result<(), String> {
     c.set(None)
 }
 
+/// Opens `path` (`/settings/account`) of the server's web app in the browser: for what the
+/// app's device token may not do, such as making API keys.
+#[tauri::command]
+fn web(app: AppHandle, c: State<'_, Connection>, path: String) -> Result<(), String> {
+    let server = c.current().ok_or("Not connected to a server.")?;
+    if !path.starts_with('/') {
+        return Err(format!("not a path: {path}"));
+    }
+    app.opener()
+        .open_url(format!("{}{path}", server.url), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// The most one response holds: the protocol answers with whole bodies, so an audiobook
 /// file is fetched in ranges of this size, never at once.
 const CHUNK: u64 = 2 * 1024 * 1024;
@@ -598,7 +611,7 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![
-            server, pair, browser, finish, keep, discard, disconnect
+            server, pair, browser, finish, keep, discard, disconnect, web
         ])
         .run(tauri::generate_context!())
         .expect("error while running Earmark");

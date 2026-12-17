@@ -107,3 +107,21 @@ export const Activity: Story = {
     ).toBeInTheDocument();
   },
 };
+
+/** In the app, users are managed there, and the audit log opens on the web. */
+export const InTheApp: Story = {
+  args: { app: { server: "https://earmark.example.com", onWeb: fn() } },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: "Make reader" }),
+    ).toBeInTheDocument();
+    await expect(canvas.queryByText(/failed to sign in/)).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Open on the web" }),
+    );
+    await expect(args.app?.onWeb).toHaveBeenCalledWith(
+      "/settings/server#activity",
+    );
+  },
+};
