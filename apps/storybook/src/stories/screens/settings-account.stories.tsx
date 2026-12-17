@@ -191,7 +191,11 @@ export const InTheApp: Story = {
     await expect(
       await canvas.findByText("Connected to https://earmark.example.com"),
     ).toBeInTheDocument();
-    await expect(await canvas.findByText("Ada's iPhone")).toBeInTheDocument();
+    // Only the phone asking is marked.
+    const mark = await canvas.findByText("· This device");
+    await expect(mark).toBeVisible();
+    await expect(mark.parentElement).toHaveTextContent("Ada's iPhone");
+    await expect(canvas.getAllByText("· This device")).toHaveLength(1);
     await expect(
       canvas.queryByRole("button", { name: "Show code" }),
     ).toBeNull();
