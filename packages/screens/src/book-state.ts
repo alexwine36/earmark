@@ -80,8 +80,6 @@ const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 /** The endnotes' heading. */
 const NOTES =
   /^(((end|reference|source) ?)?notes( (and|on) sources)?|a note on (the )?sources)\.?$/i;
-/** A part of the book: "Part One", "Book II: The Return". */
-const PART = /^(part|book)\s/i;
 /** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
 const SECTION = /^(chapter|part)\s+\S+\.?$/i;
 /** Matter that isn't narrated: back matter, which also ends the notes, and the cast. */
@@ -231,22 +229,40 @@ export function toc(blocks: ContentBlock[]) {
  * in it, up to the next back matter (Index, Acknowledgements).
  */
 function headingToc(blocks: ContentBlock[]) {
-  const items = [...spineRanges(blocks).values()].map(([first, last]) => {
+  const index = new Map(blocks.map((b, i) => [b.id, i]));
+  const spine = [...spineRanges(blocks).values()].map(([first, last]) => {
     const own = blocks.slice(first, last + 1);
     const heading = own.find((b) => b.kind === "heading");
     const paragraphs = own.filter((b) => b.kind === "paragraph");
-    const title = heading?.text.replace(/\s+/g, " ").trim();
+    const links = paragraphs.flatMap((b) => (b.link ? [b.link] : []));
     return {
       first,
       last,
-      title,
+      title: heading?.text.replace(/\s+/g, " ").trim(),
       images: own.every((b) => b.kind === "image"),
-      // By its heading, or a contents page under another name ("Questions"), most of
-      // whose paragraphs link into the book; a part's opener may list its chapters too.
+      // A links page (most of its paragraphs link into the book): the furthest block it opens.
+      reach:
+        links.length * 2 > paragraphs.length
+          ? Math.max(...links.map((l) => index.get(l) ?? -1))
+          : undefined,
+    };
+  });
+  const lastQuarter =
+    spine[Math.floor(spine.length * 0.75)]?.first ?? Number.POSITIVE_INFINITY;
+  // Front matter by its heading, or a links page that's the book's contents under any name
+  // ("Questions"): it reaches past the next titled links page or into the last quarter of
+  // the book. A part's opener ("Volume I", "The Shire") lists only its own chapters.
+  const items = spine.map((it, i) => {
+    const nextOpener = spine
+      .slice(i + 1)
+      .find((n) => n.title && n.reach !== undefined)?.first;
+    return {
+      ...it,
       front:
-        (!!title && matter(title)) ||
-        (!(title && PART.test(title)) &&
-          paragraphs.filter((b) => b.link).length * 2 > paragraphs.length),
+        (!!it.title && matter(it.title)) ||
+        (it.reach !== undefined &&
+          (it.reach >= lastQuarter ||
+            it.reach > (nextOpener ?? Number.POSITIVE_INFINITY))),
     };
   });
   const firstChapter = items.findIndex((it) => it.title && !it.front);

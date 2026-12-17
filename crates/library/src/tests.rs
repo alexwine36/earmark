@@ -1349,6 +1349,8 @@ fn titles_differing_by_a_number_are_different_books() {
             "The Boys in the Boat: Nine Americans and Their Epic Quest for Gold at the 1936 Berlin Olympics",
         ),
         ("Leviathan Wakes", "Leviathan Wakes: The Expanse 1"),
+        // A number that's the title's own, not a sequel's.
+        ("Apollo 13", "Apollo 13: Lost Moon"),
     ] {
         assert!(score(a, b) >= CANDIDATE, "{a} / {b}");
     }
