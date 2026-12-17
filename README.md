@@ -1,6 +1,6 @@
 # Earmark
 
-Earmark lets you read an ebook and listen to its audiobook from the same place: stop reading on one page, pick up the audiobook at the same paragraph, and switch back whenever you like. It runs on your own server and reads your books straight from a folder: EPUBs and audiobooks (M4B, or a folder of MP3s), in any layout, paired up by Earmark itself. Earmark is early: it runs, but expect rough edges and breaking changes.
+Earmark lets you read an ebook and listen to its audiobook from the same place: stop reading on one page, pick up the audiobook at the same paragraph, and switch back whenever you like. It runs on your own server and reads your books straight from a folder: EPUBs and audiobooks (M4B, or a folder of MP3s or other audio files), in any layout, paired up by Earmark itself. Earmark is early: it runs, but expect rough edges and breaking changes.
 
 **Install, configure and upgrade it from the website: [alexwine36.github.io/earmark](https://alexwine36.github.io/earmark/)** ([install with Docker Compose](https://alexwine36.github.io/earmark/docs/install/), [configuration](https://alexwine36.github.io/earmark/docs/configuration/), [sign-in](https://alexwine36.github.io/earmark/docs/sign-in/), [what's new](https://alexwine36.github.io/earmark/docs/releases/)).
 

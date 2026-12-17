@@ -15,6 +15,16 @@ Earmark reads your books straight from folders, in any layout. It never changes 
 - A folder's other audio files, such as MP3s, are one audiobook together: a book in parts, like `Leonardo da Vinci (23).mp3`. An audiobook ripped into `CD1`, `CD2` folders is one book too.
 - Hidden files and NAS housekeeping folders (`@eaDir`, `#recycle`) are skipped.
 
+### Supported files
+
+Extensions are matched in any case, so `.EPUB` counts too.
+
+- **Ebook:** `.epub`
+- **Audiobook, one file:** `.m4b`
+- **Audiobook in parts:** a folder's `.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.flac` and `.wav` files
+
+Every other file is ignored, including PDF, MOBI and AZW3 ebooks and DRM-protected audiobooks such as Audible's AAX and AAXC. [Why doesn't my book show up?](../faq/#why-doesnt-my-book-show-up)
+
 The server rescans every `SCAN_INTERVAL_SECS` (300) seconds and rereads only the files whose size or modification time changed. To rescan now, such as from a downloader's script, an admin sends `POST /api/library/scan` with an [API key](../sign-in/#users-api-keys-and-activity).
 
 Books are known by their paths. Moving a book to another folder makes it a new book, without its position.

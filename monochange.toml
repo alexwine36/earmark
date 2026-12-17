@@ -143,6 +143,7 @@ paths = ["apps/site/**", "apps/storybook/**", "packages/typescript-config/**"]
 
 [ci.jobs.rust]
 packages = ["server", "cli", "audio", "engine", "index", "library", "pipeline", "resolver", "text", "types"]
+paths = ["apps/site/src/content/docs/docs/library.md"] # its Supported files list, tested by `library`
 
 # The iOS app (Tauri): its TS and its Rust's formatting; no iOS build in CI. A change to a
 # package it uses runs `js`, whose biome and typecheck cover the whole repo, the app too.

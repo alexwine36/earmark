@@ -20,6 +20,10 @@ No. The published image runs on any recent x86-64 CPU with AVX2. A GPU or AVX-51
 
 It's still one book in the library: you can read the ebook or play the audiobook. Switching between them needs both, matched by [processing](../library/#processing).
 
+## Why doesn't my book show up?
+
+Earmark reads only the [supported files](../library/#supported-files): EPUB ebooks and M4B, MP3 and other common audio. PDF, MOBI and AZW3 ebooks aren't read, and neither are DRM-protected audiobooks, such as Audible's AAX and AAXC. Convert the book to a supported format without DRM, outside Earmark. A new book shows up after the next scan, every 5 minutes by default.
+
 ## What happens when a switch lands in the wrong place?
 
 When Earmark is sure of a paragraph, the switch lands right on it. When it's close but not sure, it starts a little early and a bar offers **Earlier** and **Later** to step a paragraph at a time. A part that isn't synced yet starts at the last sure point before it, and says so.
