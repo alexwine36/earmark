@@ -564,10 +564,8 @@ test("an audiobook is abridged when the narrator skips much of the synced text",
     ],
     anchors: [],
   });
-  // Text at about 2× speech, half of it never synced: a fifth of the synced blocks skipped
-  // (abridged Leonardo da Vinci: 26%).
+  // A fifth of the synced blocks skipped is abridged, unsynced blocks aside; 7% isn't.
   expect(abridged(mapWith(100, 20))).toBe(true);
-  // Unabridged: a few stretches read fast (Unruly: 7%) don't make it so.
   expect(abridged(mapWith(100, 7))).toBe(false);
   // Maps from before `skipped`, and no map, say nothing.
   expect(abridged(mapWith(100, 0))).toBe(false);
