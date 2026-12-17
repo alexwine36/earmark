@@ -509,17 +509,22 @@ function Book({
     tint: book.tint,
     chapter: hasText ? tocAt(list, nowIndex)?.title : chapters[audioAt]?.title,
   };
-  // On the lock screen: changes with the chapter, not on every tick.
+  // The picture the narrator is at takes the cover's place there too.
+  const picture = pictures.on ? pictures.list[pictures.last]?.src : undefined;
+  // On the lock screen: changes with the chapter or the picture, not on every tick.
   useEffect(() => {
     if (!book.audioMs.length) return;
     player.nowPlaying({
       title: book.title,
       author: book.author,
       chapter: coverArt.chapter,
-      artwork: coverSizes(client, book),
+      // Its size isn't known; sizes only rank images, and this is the only one.
+      artwork: picture
+        ? [{ src: picture, width: 512 }]
+        : coverSizes(client, book),
       chapters: chapterStarts,
     });
-  }, [player, client, book, coverArt.chapter, chapterStarts]);
+  }, [player, client, book, coverArt.chapter, chapterStarts, picture]);
 
   const settingsSheet = (
     <ReaderSettings

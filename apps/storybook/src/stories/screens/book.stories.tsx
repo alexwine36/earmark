@@ -1228,6 +1228,20 @@ export const ListenPicturePassed: Story = {
   },
 };
 
+/** On the lock screen, the picture is the artwork while the narrator is at it, then the cover. */
+export const ListenPictureLockScreen: Story = {
+  args: { mode: "listen", client: pictures(11) },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole("button", { name: "Show" });
+    const artwork = () => navigator.mediaSession.metadata?.artwork[0]?.src;
+    const picture = mockClient().assetUrl("willows", "img/river.svg");
+    await waitFor(() => expect(artwork()).toBe(picture));
+    current?.player.seek(start(14));
+    await waitFor(() => expect(artwork()).not.toBe(picture));
+    await expect(artwork()).toBe(mockClient().coverUrl("willows", "c", "grid"));
+  },
+};
+
 /** A swipe down on the full-screen picture closes it. */
 export const ListenPictureSwipeDown: Story = {
   args: { mode: "listen", client: pictures(14) },
