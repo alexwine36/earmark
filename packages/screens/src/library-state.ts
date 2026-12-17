@@ -26,7 +26,8 @@ export function upNext(books: LibraryBook[]) {
   const done = lastOpened(books, () => true);
   if (done?.finishedAt == null) return;
   const own = inSeries(books, done);
-  const next = own[own.indexOf(done) + 1];
+  // The first with a higher number: another copy of this one ("Dune #2" twice) isn't next.
+  const next = own.find((b) => num(b) > num(done));
   if (next && next.finishedAt == null && num(next) <= Math.floor(num(done)) + 1)
     return { book: next, after: done };
 }
@@ -96,15 +97,23 @@ const byTitle = byText("title");
 const byAuthor = byText("author");
 /** The book's number in its series; NaN when it has none or it isn't a number. */
 const num = (b: LibraryBook) =>
-  b.seriesNumber ? Number(b.seriesNumber) : Number.NaN;
+  /^\d+(\.\d+)?$/.test(b.seriesNumber?.trim() ?? "")
+    ? Number(b.seriesNumber)
+    : Number.NaN;
 const unnumbered = (b: LibraryBook) => Number(Number.isNaN(num(b)));
+/**
+ * Which series: its name and author, so two authors' "Foundation" stay apart. Books in no
+ * series come after those in one.
+ */
+const bySeriesKey = (a: LibraryBook, b: LibraryBook) =>
+  Number(!a.series) - Number(!b.series) ||
+  (a.series && b.series ? compare(a.series, b.series) || byAuthor(a, b) : 0);
 /**
  * Series, then number ("2" < "2.5" < "10"), then title: books without a number after the
  * numbered ones, and books in no series after those in one.
  */
 const bySeries = (a: LibraryBook, b: LibraryBook) =>
-  Number(!a.series) - Number(!b.series) ||
-  compare(a.series ?? "", b.series ?? "") ||
+  bySeriesKey(a, b) ||
   unnumbered(a) - unnumbered(b) ||
   num(a) - num(b) ||
   byTitle(a, b);
@@ -112,16 +121,12 @@ const bySeries = (a: LibraryBook, b: LibraryBook) =>
 /** "Dune #2", "Dune" without a number; none outside a series. */
 export const seriesLabel = (b: LibraryBook) =>
   b.series
-    ? `${b.series}${b.seriesNumber ? ` #${b.seriesNumber}` : ""}`
+    ? `${b.series}${b.seriesNumber?.trim() ? ` #${b.seriesNumber.trim()}` : ""}`
     : undefined;
 
 /** The library's books in `book`'s series, in order (itself included); none outside one. */
 const inSeries = (books: LibraryBook[], book: LibraryBook) =>
-  book.series
-    ? books
-        .filter((b) => b.series && !compare(b.series, book.series ?? ""))
-        .sort(bySeries)
-    : [];
+  book.series ? books.filter((b) => !bySeriesKey(b, book)).sort(bySeries) : [];
 
 /**
  * The book page's "In this series": the books owned, in order, and the numbers between
