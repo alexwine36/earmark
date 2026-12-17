@@ -35,7 +35,10 @@ export function globalMs(audioMs: number[], file: number, offset: number) {
   return audioMs.slice(0, file).reduce((a, b) => a + b, 0) + offset;
 }
 
-/** The blocks that have a time, in book order (their times don't decrease). */
+/**
+ * The blocks that have a time, in book order, their times not decreasing: a note printed
+ * after the text that's read when it is (its reference's time) is left out.
+ */
 type Timed = { index: number[]; ms: number[] };
 const timedCache = new WeakMap<BlockMap, Timed>();
 function timed(map: BlockMap): Timed {
@@ -43,7 +46,7 @@ function timed(map: BlockMap): Timed {
   if (!t) {
     t = { index: [], ms: [] };
     for (const [i, b] of map.blocks.entries())
-      if (b.startMs != null) {
+      if (b.startMs != null && b.startMs >= (t.ms.at(-1) ?? 0)) {
         t.index.push(i);
         t.ms.push(b.startMs);
       }
@@ -158,10 +161,12 @@ export function chapterSpan(
   totalMs: number,
 ): [number, number] {
   const key = keys[i];
+  const { index, ms } = timed(map);
   let start: number | undefined;
-  for (const [j, s] of keys.entries()) {
-    const t = map.blocks[j]?.startMs;
-    if (t == null) continue;
+  for (const [k, j] of index.entries()) {
+    const s = keys[j];
+    const t = ms[k] as number;
+    if (s === undefined) continue;
     if (s === key) start ??= t;
     if (key !== undefined && s > key) return [start ?? 0, t];
   }
