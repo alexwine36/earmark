@@ -144,11 +144,11 @@ export function PlayerView(p: PlayerViewProps) {
       });
     last.current = { text, top: topIn(box, paragraph.current) };
   });
-  // Each sentence is scrolled to its scroll margin.
+  // Each sentence (with none, the paragraph) is scrolled to its scroll margin.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the sentence changes
   useEffect(() => {
     const box = nowBox.current;
-    const mark = box?.querySelector("mark");
+    const mark = box?.querySelector("mark") ?? paragraph.current;
     if (!box || !mark) return;
     box.scrollTo({
       top:
@@ -210,16 +210,26 @@ export function PlayerView(p: PlayerViewProps) {
             <span aria-hidden className="mb-[0.5lh] hidden @3xl:block">
               {before}
             </span>
-            <span ref={paragraph} className="@3xl:block">
-              <span aria-hidden className="hidden @3xl:inline">
-                {sentences.slice(0, at).join("")}
-              </span>
-              <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
-                {sentences[at]}
-              </mark>
-              <span aria-hidden className="hidden @3xl:inline">
-                {sentences.slice(at + 1).join("")}
-              </span>
+            {/* No sentence (a guessed paragraph): all of it, none marked as the one read. */}
+            <span
+              ref={paragraph}
+              className="scroll-mt-3 @3xl:block @3xl:scroll-mt-[calc(2lh+0.75rem)]"
+            >
+              {at < 0 ? (
+                text
+              ) : (
+                <>
+                  <span aria-hidden className="hidden @3xl:inline">
+                    {sentences.slice(0, at).join("")}
+                  </span>
+                  <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
+                    {sentences[at]}
+                  </mark>
+                  <span aria-hidden className="hidden @3xl:inline">
+                    {sentences.slice(at + 1).join("")}
+                  </span>
+                </>
+              )}
             </span>
             <span aria-hidden className="mt-[0.5lh] hidden @3xl:block">
               {after}
