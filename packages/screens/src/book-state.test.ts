@@ -117,15 +117,16 @@ test("book pages are estimated from the open chapter", () => {
 
 test("the sentence being read now", () => {
   const text = "Mole had been working. Spring was moving! Up we go.";
-  expect(sentences(text)).toEqual([
+  const all = sentences(text);
+  expect(all).toEqual([
     "Mole had been working. ",
     "Spring was moving! ",
     "Up we go.",
   ]);
-  expect(sentenceAt(text, 0)).toBe(0);
-  expect(sentenceAt(text, 0.5)).toBe(1);
-  expect(sentenceAt(text, 1)).toBe(2);
-  expect(sentenceAt("", 0.5)).toBe(-1);
+  expect(sentenceAt(all, 0)).toBe(0);
+  expect(sentenceAt(all, 0.5)).toBe(1);
+  expect(sentenceAt(all, 1)).toBe(2);
+  expect(sentenceAt([], 0.5)).toBe(-1);
 });
 
 test("Listen says in a line why it can't start", () => {

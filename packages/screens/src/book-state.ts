@@ -49,14 +49,14 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
 export const sentences = (text: string) =>
   Array.from(segmenter.segment(text), (s) => s.segment);
 
-/** Which of `sentences(text)` is `through` (0–1) of the way into `text`, at an even pace: the narrator's. */
-export function sentenceAt(text: string, through: number) {
-  let i = -1;
-  for (const s of segmenter.segment(text)) {
-    i++;
-    if (s.index + s.segment.length > through * text.length) break;
+/** Which of a paragraph's `sentences` is `through` (0–1) of the way in, at an even pace: the narrator's; -1 with none. */
+export function sentenceAt(sentences: string[], through: number) {
+  let left = through * sentences.join("").length;
+  for (const [i, s] of sentences.entries()) {
+    left -= s.length;
+    if (left < 0) return i;
   }
-  return i;
+  return sentences.length - 1;
 }
 
 /** A front-matter heading, the whole of it: "Contents", "Title Page", not "Cover Story". */

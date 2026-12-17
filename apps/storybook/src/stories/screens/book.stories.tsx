@@ -1014,7 +1014,7 @@ export const ListenLongSentence: Story = {
     await expect(now.scrollHeight).toBeLessThanOrEqual(now.clientHeight + 1);
     const play = canvas.getByRole("button", { name: /^(Play|Pause)$/ });
     await expect(play.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      canvasElement.getBoundingClientRect().top + 844,
+      canvasElement.firstElementChild?.getBoundingClientRect().bottom ?? 0,
     );
   },
 };

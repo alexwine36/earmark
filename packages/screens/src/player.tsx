@@ -109,6 +109,7 @@ export function PlayerView(p: PlayerViewProps) {
   const error = usePlayerState(player, (pl) => pl.error);
   const { before, sentences, at, after } = p.now;
   // Each sentence is scrolled to its scroll margin; kept mounted so focus on it isn't lost.
+  // By hand: scrollIntoView would scroll the page too.
   const nowBox = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the sentence changes
   useEffect(() => {
@@ -121,9 +122,6 @@ export function PlayerView(p: PlayerViewProps) {
         mark.getBoundingClientRect().top -
         box.getBoundingClientRect().top -
         Number.parseFloat(getComputedStyle(mark).scrollMarginTop),
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
     });
   }, [at, sentences]);
 
@@ -164,11 +162,11 @@ export function PlayerView(p: PlayerViewProps) {
         </div>
         {/* A box of fixed height, so nothing moves when the sentence changes. On a phone, the
             sentence alone in four lines (at most 35% of the screen), from its top; with room,
-            a column of ten lines in larger type, the paragraphs around it muted, the sentence
-            three lines down. A longer one scrolls between fades. */}
+            a column of up to ten lines in larger type, the paragraphs around it muted, the
+            sentence two lines down, gliding there. A longer one scrolls between fades. */}
         <div
           ref={nowBox}
-          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading text-(length:--now) leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] @3xl:h-[min(calc(10lh+1.5rem),40dvh)] @3xl:text-[length:calc(var(--now)*1.2)]"
+          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading text-(length:--now) leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] @3xl:h-[min(calc(10lh+1.5rem),40dvh)] @3xl:motion-safe:scroll-smooth @3xl:text-[length:calc(var(--now)*1.2)]"
           style={{ "--now": `${p.fontSize * 1.25}px` } as CSSProperties}
         >
           <button
@@ -179,13 +177,11 @@ export function PlayerView(p: PlayerViewProps) {
           >
             <span className="mb-[0.5lh] hidden @3xl:block">{before}</span>
             <span className="hidden @3xl:inline">
-              {sentences.slice(0, Math.max(0, at)).join("")}
+              {sentences.slice(0, at).join("")}
             </span>
-            {at >= 0 && (
-              <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
-                {sentences[at]}
-              </mark>
-            )}
+            <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
+              {sentences[at]}
+            </mark>
             <span className="hidden @3xl:inline">
               {sentences.slice(at + 1).join("")}
             </span>

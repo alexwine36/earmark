@@ -449,18 +449,20 @@ function Book({
   const lost = map?.blocks[nowIndex + 1]?.state === "unresolved";
   // Before the player's early return (hooks); none while reading, so reading doesn't segment.
   const listening = mode === "listen" && !lost;
-  const nowText = listening ? (blocks[nowIndex]?.text ?? "") : "";
-  const sentence = usePlayerState(player, (p) =>
-    sentenceAt(nowText, through(map, nowIndex, p.ms)),
-  );
   // The narrator's paragraph, between the ones around it: the player's read-along column.
   const column = useMemo(
-    () => ({
-      before: (listening && blocks[nowIndex - 1]?.text) || "",
-      sentences: sentences(nowText),
-      after: (listening && blocks[nowIndex + 1]?.text) || "",
-    }),
-    [blocks, nowIndex, nowText, listening],
+    () =>
+      listening
+        ? {
+            before: blocks[nowIndex - 1]?.text ?? "",
+            sentences: sentences(blocks[nowIndex]?.text ?? ""),
+            after: blocks[nowIndex + 1]?.text ?? "",
+          }
+        : { before: "", sentences: [], after: "" },
+    [blocks, nowIndex, listening],
+  );
+  const sentence = usePlayerState(player, (p) =>
+    listening ? sentenceAt(column.sentences, through(map, nowIndex, p.ms)) : -1,
   );
 
   const barEl = bar && (
