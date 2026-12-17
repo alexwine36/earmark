@@ -2,7 +2,8 @@ use anyhow::{Result, bail};
 use audio::Timeline;
 use clap::{Args, Parser, Subcommand};
 use engine::Engine;
-use pipeline::{CachedBook, ChunkResult, Outcome};
+use index::Index;
+use pipeline::{CachedBook, ChunkResult, Narration, Outcome};
 use resolver::{BlockMap, Params, Policy, Progress, Resolution, Sample, State};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -34,6 +35,10 @@ enum Cmd {
         /// Random held-out checks after syncing.
         #[arg(long, default_value_t = 20)]
         validate: usize,
+        /// Continuous 10-minute stretches to transcribe in full after syncing, checking the
+        /// map's time for every Whisper segment in them (`--dense` alone: 3).
+        #[arg(long, default_value_t = 0, num_args = 0..=1, default_missing_value = "3")]
+        dense: usize,
         #[arg(long, default_value = "block-map.json")]
         out: PathBuf,
     },
@@ -97,6 +102,7 @@ fn main() -> Result<()> {
             spacing_secs,
             budget,
             validate,
+            dense,
             out,
         } => {
             let mut clock = Clock::default();
@@ -106,7 +112,7 @@ fn main() -> Result<()> {
             let mut eng = clock.time("engine load", || {
                 engine::load(&engine, &common.model, ctx.book.book.language())
             })?;
-            sync(&ctx, eng.as_mut(), validate, &out, &mut clock)?;
+            sync(&ctx, eng.as_mut(), (validate, dense), &out, &mut clock)?;
             println!("\nwall time per stage:");
             for (s, d) in &clock.0 {
                 println!("  {s:<16} {:>8.1} s", d.as_secs_f64());
@@ -185,7 +191,7 @@ fn sample(
 fn sync(
     ctx: &Ctx,
     eng: &mut dyn Engine,
-    n_validate: usize,
+    (n_validate, n_dense): (usize, usize),
     out: &PathBuf,
     clock: &mut Clock,
 ) -> Result<()> {
@@ -258,6 +264,10 @@ fn sync(
         // Its decode/transcribe time lands in those stages; the clock is shared.
         validation = validate(ctx, eng, res, &sampled_at, n_validate, clock)?;
     }
+    let mut drift = serde_json::Value::Null;
+    if n_dense > 0 {
+        drift = dense(ctx, eng, res, n_dense, clock)?;
+    }
     write_map(
         &round.map,
         out,
@@ -267,6 +277,7 @@ fn sync(
             "audio_transcribed_pct": transcribed_pct,
             "blocks": { "total": res.states.len(), "anchored": anch, "guessed": gues, "unresolved": unres },
             "validation": validation,
+            "dense": drift,
         }),
     )?;
     println!("wrote {}", out.display());
@@ -357,10 +368,9 @@ fn validate(
             }
             (Some(h), (Some(a), Some(b))) => {
                 // Where it's narrated: a note is heard at its reference.
-                let offset = narration.offset(h.offset);
-                let heard = narration.block_at(offset);
-                if let Some(pt) = res.char_to_time(offset) {
-                    errors_s.push((pt as f64 - start as f64).abs() / 1000.0);
+                let heard = narration.block_at(narration.offset(h.offset));
+                if let Some(e) = time_error_ms(res, narration, h.offset, start) {
+                    errors_s.push(e.unsigned_abs() as f64 / 1000.0);
                 }
                 if heard + 1 >= a && heard <= b + 1 {
                     ok += 1;
@@ -385,11 +395,7 @@ fn validate(
         0.0
     };
     errors_s.sort_by(f64::total_cmp);
-    let median = errors_s
-        .get(errors_s.len() / 2)
-        .copied()
-        .unwrap_or(f64::NAN);
-    let max = errors_s.last().copied().unwrap_or(f64::NAN);
+    let (median, max) = (percentile(&errors_s, 0.5), percentile(&errors_s, 1.0));
     println!(
         "accuracy: {acc:.0}% ({ok}/{checked} within ±1 block); {unpredicted} in unresolved regions; {unverifiable} unverifiable; time error median {median:.1} s, max {max:.1} s"
     );
@@ -397,6 +403,159 @@ fn validate(
         "accuracy_pct": acc, "ok": ok, "wrong": wrong, "unpredicted": unpredicted,
         "unverifiable": unverifiable, "time_error_median_s": median, "time_error_max_s": max,
     }))
+}
+
+/// The map's time for the text at the index's char `offset` minus when it's heard, in ms:
+/// negative when the map is early (the highlight runs ahead of the narrator). `None` where
+/// the map has no time.
+fn time_error_ms(
+    res: &Resolution,
+    narration: &Narration,
+    offset: u32,
+    heard_ms: u64,
+) -> Option<i64> {
+    let predicted = res.char_to_time(narration.offset(offset))?;
+    Some(predicted as i64 - heard_ms as i64)
+}
+
+/// A Whisper segment heard at `heard_ms`, checked against the map: its time error (see
+/// `time_error_ms`) and how far it is from the nearest anchor, in ms. `None` unless its text
+/// is confidently found in the book and the map has a time there.
+fn segment_drift(
+    index: &Index,
+    narration: &Narration,
+    res: &Resolution,
+    min_score: f32,
+    heard_ms: u64,
+    text: &str,
+) -> Option<(i64, u64)> {
+    let hit = index
+        .search(text, 1)
+        .into_iter()
+        .find(|h| h.score >= min_score)?;
+    let error = time_error_ms(res, narration, hit.offset, heard_ms)?;
+    let nearest = res.anchors.iter().map(|a| a.0.abs_diff(heard_ms)).min()?;
+    Some((error, nearest))
+}
+
+/// Nearest-rank `p`-th quantile (0..=1) of `sorted`; NaN when empty.
+fn percentile(sorted: &[f64], p: f64) -> f64 {
+    let i = ((sorted.len() as f64 * p) as usize).min(sorted.len().saturating_sub(1));
+    sorted.get(i).copied().unwrap_or(f64::NAN)
+}
+
+/// Upper bounds (s) of the distance-from-anchor buckets the dense check reports.
+const ANCHOR_BUCKETS_S: [u64; 4] = [30, 60, 120, u64::MAX];
+
+/// Error stats over `(signed error ms, ms from nearest anchor)` points, overall and by
+/// distance from the nearest anchor.
+fn drift_summary(points: &[(i64, u64)]) -> serde_json::Value {
+    let stats = |pts: Vec<&(i64, u64)>| {
+        let mut abs: Vec<f64> = pts
+            .iter()
+            .map(|p| p.0.unsigned_abs() as f64 / 1000.0)
+            .collect();
+        abs.sort_by(f64::total_cmp);
+        let mean = pts.iter().map(|p| p.0 as f64).sum::<f64>() / pts.len().max(1) as f64 / 1000.0;
+        serde_json::json!({
+            "segments": pts.len(), "p50_s": percentile(&abs, 0.5), "p90_s": percentile(&abs, 0.9),
+            "max_s": percentile(&abs, 1.0), "signed_mean_s": mean,
+        })
+    };
+    let mut out = stats(points.iter().collect());
+    let mut low = 0;
+    out["by_anchor_distance"] = ANCHOR_BUCKETS_S
+        .iter()
+        .map(|&high| {
+            let label = if high == u64::MAX {
+                format!(">{low}s")
+            } else {
+                format!("{low}-{high}s")
+            };
+            let pts = points
+                .iter()
+                .filter(|p| p.1 >= low * 1000 && p.1 < high.saturating_mul(1000))
+                .collect();
+            low = high;
+            serde_json::json!({ "within": label, "stats": stats(pts) })
+        })
+        .collect();
+    out
+}
+
+/// Dense check: transcribes `n` continuous 10-minute stretches spread over the book in full
+/// and checks the map's time for every Whisper segment in them, so drift between anchors
+/// shows, not only at a few spots.
+fn dense(
+    ctx: &Ctx,
+    eng: &mut dyn Engine,
+    res: &Resolution,
+    n: usize,
+    clock: &mut Clock,
+) -> Result<serde_json::Value> {
+    const STRETCH_MS: u64 = 600_000;
+    const PIECE_MS: u64 = 28_000; // with pick_chunk's slack, inside Whisper's 30 s window
+    let total = ctx.tl.total_ms();
+    let mut points = Vec::new();
+    // Centred in n even slots: the first is past chapter 1's front matter in any real book.
+    for centre in resolver::spread(0, total, n) {
+        let mut t = centre.saturating_sub(STRETCH_MS / 2);
+        let end = (t + STRETCH_MS).min(total);
+        println!("\ndense stretch {}..{}:", fmt_ms(t), fmt_ms(end));
+        while t < end {
+            let Some(chunk) = clock.time("decode", || audio::pick_chunk(&ctx.tl, t, PIECE_MS))?
+            else {
+                t += PIECE_MS;
+                continue;
+            };
+            for s in clock.time("transcribe", || eng.transcribe(&chunk.samples))? {
+                let heard = chunk.start_ms + u64::from(s.start_ms);
+                let p = segment_drift(
+                    &ctx.book.index,
+                    &ctx.book.narration,
+                    res,
+                    ctx.params.min_score,
+                    heard,
+                    &s.text,
+                );
+                if ctx.verbose {
+                    let e = p.map_or("-".into(), |(e, d)| {
+                        format!("{:+.1} s ({} s from anchor)", e as f64 / 1000.0, d / 1000)
+                    });
+                    println!("  {} {e} {}", fmt_ms(heard), s.text.trim());
+                }
+                points.extend(p);
+            }
+            // Never stuck: pick_chunk pulls a start near the end back.
+            t = (chunk.start_ms + chunk.dur_ms()).max(t + 1_000);
+        }
+    }
+    let summary = drift_summary(&points);
+    let s = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+    println!(
+        "dense: {} segments; time error p50 {:.1} s, p90 {:.1} s, max {:.1} s, signed mean {:+.1} s (negative: map early)",
+        summary["segments"],
+        s(&summary, "p50_s"),
+        s(&summary, "p90_s"),
+        s(&summary, "max_s"),
+        s(&summary, "signed_mean_s")
+    );
+    for b in summary["by_anchor_distance"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let st = &b["stats"];
+        println!(
+            "  {:>9} from an anchor: {:>4} segments, p50 {:.1} s, p90 {:.1} s, mean {:+.1} s",
+            b["within"].as_str().unwrap_or(""),
+            st["segments"],
+            s(st, "p50_s"),
+            s(st, "p90_s"),
+            s(st, "signed_mean_s")
+        );
+    }
+    Ok(summary)
 }
 
 fn write_map(map: &BlockMap, out: &PathBuf, summary: serde_json::Value) -> Result<()> {
@@ -444,4 +603,77 @@ fn bench(ctx: &Ctx, model: &str, n: usize) -> Result<()> {
 fn fmt_ms(ms: u64) -> String {
     let s = ms / 1000;
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segments_are_checked_against_the_map_and_summarized() {
+        // Ten blocks of 99 random letters (and a space), read at 10 chars/s; an anchor
+        // every 200 chars puts char `o` at `o * 100` ms on the map.
+        let mut rng = 0x2545_F491_4F6C_DD1Du64;
+        let blocks: Vec<String> = (0..10)
+            .map(|_| {
+                (0..99)
+                    .map(|_| {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 7;
+                        rng ^= rng << 17;
+                        char::from(b'a' + (rng % 26) as u8)
+                    })
+                    .collect()
+            })
+            .collect();
+        let index = Index::new(blocks.iter().map(String::as_str));
+        let narration = Narration::new(index.block_starts(), &[None; 10]);
+        let samples: Vec<Sample> = (0..1000)
+            .step_by(200)
+            .map(|o| Sample {
+                time_ms: o * 100,
+                offset: Some(o as u32),
+                score: 1.0,
+            })
+            .collect();
+        let res = narration.resolve(&samples, &Params::default());
+        let book: String = blocks.join(" ");
+        // Chars 250..290 are on the map at 25 s; heard at 28 s, the map is 3 s early, and
+        // the nearest anchor (20 s) is 8 s away.
+        let text = &book[250..290];
+        let check = |heard, text| segment_drift(&index, &narration, &res, 0.4, heard, text);
+        assert_eq!(check(28_000, text), Some((-3_000, 8_000)));
+        assert_eq!(check(28_000, "quantum chromodynamics lattice"), None);
+
+        let s = drift_summary(&[
+            (-3_000, 8_000),
+            (1_000, 40_000),
+            (2_000, 70_000),
+            (-10_000, 200_000),
+        ]);
+        assert_eq!(
+            (&s["p50_s"], &s["p90_s"], &s["max_s"], &s["signed_mean_s"]),
+            (&3.0.into(), &10.0.into(), &10.0.into(), &(-2.5).into())
+        );
+        let buckets: Vec<_> = s["by_anchor_distance"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| {
+                (
+                    b["within"].as_str().unwrap(),
+                    b["stats"]["max_s"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            buckets,
+            [
+                ("0-30s", 3.0),
+                ("30-60s", 1.0),
+                ("60-120s", 2.0),
+                (">120s", 10.0)
+            ]
+        );
+    }
 }
