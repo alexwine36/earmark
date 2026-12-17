@@ -436,7 +436,7 @@ export function LibraryMatches({
                         ))}
                         {/* The book page's Chapters fold, smaller. */}
                         <details className="group">
-                          <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
                             Files
                             <ChevronDown
                               aria-hidden
