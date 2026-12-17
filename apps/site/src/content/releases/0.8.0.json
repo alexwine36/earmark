@@ -1,0 +1,41 @@
+{
+  "title": "[0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Connect the iPhone app by scanning a QR code: Settings › Devices › Connect a phone shows a code that works once, for three minutes, and stays hidden until you tap Show code. The app (or the iPhone's camera) scans it, asks \"Connect to <server> as <you>?\", and is signed in with no typing. The app can also sign in with the browser. Making and using a code are in the activity log, and a user can make only a few codes at a time.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1797560000-qr-pairing.md",
+            "changeset_path": ".changeset/1797560000-qr-pairing.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #104",
+              "url": "https://github.com/alexwine36/earmark/pull/104"
+            },
+            "introduced_commit": {
+              "label": "4aaa0c4",
+              "url": "https://github.com/alexwine36/earmark/commit/4aaa0c4159e3a40a74e14c6562c1e9f2a9d68195"
+            },
+            "closed_issues": [
+              {
+                "label": "#99",
+                "url": "https://github.com/alexwine36/earmark/issues/99"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
