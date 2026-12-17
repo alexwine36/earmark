@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)
+
+### Features
+
+#### When an audiobook is abridged, the book page says so under Sync: "This audiobook is abridged, so the sync follows it loosely."
+
+Earmark notices this while syncing, when the narrator skips a lot of the text. A book synced before this release gets the line after **Sync again**.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #126](https://github.com/alexwine36/earmark/pull/126) · _Closed issues:_ [#119](https://github.com/alexwine36/earmark/issues/119) · _Related issues:_ [#120](https://github.com/alexwine36/earmark/issues/120)
+
+### Fixes
+
+- **When the narrator reads a footnote aloud where it's referenced, the sync now stays on that paragraph, though the ebook prints the note at the back.** It used to lose its place for a moment, or jump towards the notes. Books with EPUB 3 footnotes (Mythos, for one) follow the narration more closely after **Sync again**; other books are unchanged.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #127](https://github.com/alexwine36/earmark/pull/127)
+
 ## [0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)
 
 ### Features
