@@ -65,6 +65,9 @@ const topIn = (box: Element, el: Element) =>
   box.getBoundingClientRect().top;
 
 /** The strong button on the tint (docs/ux.md, "Cover tint"). */
+/** Where the sentence (or a paragraph without one) scrolls to in the "now" box. */
+const NOW_MARGIN = "scroll-mt-3 @3xl:scroll-mt-[calc(2lh+0.75rem)]";
+
 const TINT_BUTTON =
   "bg-tint-button text-tint-button-foreground hover:bg-tint-button/90";
 
@@ -211,10 +214,7 @@ export function PlayerView(p: PlayerViewProps) {
               {before}
             </span>
             {/* No sentence (a guessed paragraph): all of it, none marked as the one read. */}
-            <span
-              ref={paragraph}
-              className="scroll-mt-3 @3xl:block @3xl:scroll-mt-[calc(2lh+0.75rem)]"
-            >
+            <span ref={paragraph} className={cn(NOW_MARGIN, "@3xl:block")}>
               {at < 0 ? (
                 text
               ) : (
@@ -222,7 +222,12 @@ export function PlayerView(p: PlayerViewProps) {
                   <span aria-hidden className="hidden @3xl:inline">
                     {sentences.slice(0, at).join("")}
                   </span>
-                  <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
+                  <mark
+                    className={cn(
+                      NOW_MARGIN,
+                      "bg-transparent text-tint-foreground",
+                    )}
+                  >
                     {sentences[at]}
                   </mark>
                   <span aria-hidden className="hidden @3xl:inline">

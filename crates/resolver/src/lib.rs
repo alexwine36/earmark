@@ -24,8 +24,9 @@ pub struct Params {
     pub max_chars_per_sec: f64,
     pub slack_chars: u32,
     /// Faster than any narrator, chars per second: two anchors further apart in the text
-    /// than this allows skip text between them (an abridged reading), so they don't vouch
-    /// for the blocks between them either.
+    /// than this allows skip text between them (an abridged reading). Unlike
+    /// `max_chars_per_sec`, which rejects an anchor, this keeps both: their stretch is
+    /// sampled further, and the guessed blocks in it are marked `skipped`.
     pub max_speech_chars_per_sec: f64,
 }
 
@@ -215,6 +216,12 @@ impl Resolution {
         }
     }
 
+    /// Whether the narrator skips text between anchors `a` and `b`: it runs faster than
+    /// speech.
+    fn skips(&self, a: (u64, u32), b: (u64, u32)) -> bool {
+        f64::from(b.1 - a.1) > self.max_speech_chars_per_sec * (b.0 - a.0) as f64 / 1000.0
+    }
+
     /// Anchors bracketing a value, if both exist and are close enough to trust.
     fn bracket(
         &self,
@@ -272,6 +279,7 @@ impl Resolution {
                         start_ms: start_ms.map(ms),
                         early_ms: around.map(|(a, _)| ms(a.0)),
                         between: around.map(|(a, b)| (index(block_at(a.1)), index(block_at(b.1)))),
+                        skipped: around.is_some_and(|(a, b)| self.skips(a, b)),
                     }
                 })
                 .collect(),
@@ -289,8 +297,8 @@ impl Resolution {
 
     /// Time ranges worth sampling next, largest first: the biggest not-yet-sampled stretch
     /// inside each untrusted region (before the first anchor, after the last, and between
-    /// anchors further apart than `max_gap_ms` or than speech covers in the time between). Stretches shorter than `min_spacing_ms`
-    /// count as done, which stops the loop on audio that isn't in the book.
+    /// anchors further apart than `max_gap_ms` or than speech covers in the time between).
+    /// Stretches shorter than `min_spacing_ms` count as done, which stops the loop on audio that isn't in the book.
     pub fn needs_samples(
         &self,
         sampled: &[u64],
@@ -299,16 +307,13 @@ impl Resolution {
     ) -> Vec<(u64, u64)> {
         let mut regions = Vec::new();
         let mut last = (0, 0);
-        for (i, &(t, off)) in self.anchors.iter().enumerate() {
-            let skips = f64::from(off - last.1)
-                > self.max_speech_chars_per_sec * (t - last.0) as f64 / 1000.0;
-            if i == 0 || t - last.0 > self.max_gap_ms || skips {
-                regions.push((last.0, t));
+        for (i, &a) in self.anchors.iter().enumerate() {
+            if i == 0 || a.0 - last.0 > self.max_gap_ms || self.skips(last, a) {
+                regions.push((last.0, a.0));
             }
-            last = (t, off);
+            last = a;
         }
-        let last = last.0;
-        regions.push((last, total_ms));
+        regions.push((last.0, total_ms));
         let mut out = Vec::new();
         for (a, b) in regions {
             let mut pts: Vec<u64> = sampled
@@ -427,20 +432,36 @@ mod tests {
 
     #[test]
     fn anchors_whose_text_runs_faster_than_speech_ask_for_samples() {
-        // Abridged audio: two minutes between anchors cover 4800 chars (40 chars/s), within
+        // Abridged audio: two minutes between anchors cover 5100 chars (42 chars/s), within
         // the chain's speed limit and `max_gap_ms`, but no narrator reads that fast.
-        let starts = [0, 1000, 5000, 6000];
+        let starts = [0, 1000, 2000, 5000, 6000, 6500, 7000];
         let r = resolve(
-            &[s(0, 0), s(120_000, 4800), s(240_000, 6600)],
+            &[s(0, 0), s(120_000, 5100), s(240_000, 6600)],
             &starts,
             &Params::default(),
         );
         assert_eq!(r.anchors.len(), 3);
         let sampled = [0, 120_000, 240_000];
-        // The skipping stretch asks for a sample; the one read at speech pace (15/s) doesn't.
+        // The skipping stretch asks for a sample; the one read at speech pace (12/s) doesn't.
         assert_eq!(
             r.needs_samples(&sampled, 240_000, 30_000),
             vec![(0, 120_000)]
+        );
+        // Its guessed blocks are marked skipped, so no one shows where in them the narrator is.
+        let map = r.block_map((0..6).map(|i: u32| i.to_string()), |o| {
+            starts.partition_point(|&s| s <= o) - 1
+        });
+        let skipped: Vec<_> = map.blocks.iter().map(|b| (b.state, b.skipped)).collect();
+        assert_eq!(
+            skipped,
+            [
+                (State::Anchored, false),
+                (State::Guessed, true),
+                (State::Guessed, true),
+                (State::Anchored, false),
+                (State::Guessed, false),
+                (State::Anchored, false),
+            ]
         );
     }
 

@@ -306,6 +306,12 @@ export type MappedBlock = {
 	 *  somewhere between them.
 	 */
 	between?: [number, number] | null,
+	/**
+	 *  Guessed blocks: the anchors around it are further apart in the text than speech
+	 *  covers in the time between, so the narrator skips some of it (an abridged reading)
+	 *  and where in it they are isn't known.
+	 */
+	skipped?: boolean,
 };
 
 /**  How the library scan put a book together from the files on disk. */
