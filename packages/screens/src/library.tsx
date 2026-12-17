@@ -8,10 +8,17 @@ import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { cn } from "@repo/ui/lib/utils";
 import { BookOpen, Headphones, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { isAdmin, useAuth } from "./account";
+import { errorMessage, isAdmin, useAuth } from "./account";
 import { tintStyle, useAppearance, useTint } from "./appearance";
 import { placeWords } from "./chapters";
-import { cover, type DataClient, type LibraryBook, statusLine } from "./client";
+import {
+  cover,
+  type DataClient,
+  type Failure,
+  failure,
+  type LibraryBook,
+  statusLine,
+} from "./client";
 import {
   continueBook,
   coverProgress,
@@ -38,6 +45,8 @@ type Props = {
   /** The filter chip that's on ("" for none), kept by the app: the web's is in the URL. */
   filter: Filter | "";
   onFilter: (filter: Filter | "") => void;
+  /** The server's name (its host), to say which one can't be reached. */
+  server?: string;
 };
 
 export function LibraryScreen({
@@ -48,10 +57,13 @@ export function LibraryScreen({
   onReview,
   filter,
   onFilter,
+  server,
 }: Props) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
-  const [error, setError] = useState<string>();
+  // Why the last try failed, and which try it was (0: the first), for the backoff.
+  const [failed, setFailed] = useState<{ error: unknown; tries: number }>();
+  const [tries, setTries] = useState(0);
   const [sort, setSort] = useState<Sort>("recent");
   const [search, setSearch] = useState("");
   const [{ librarySize: size }] = useAppearance();
@@ -60,8 +72,12 @@ export function LibraryScreen({
   useEffect(() => {
     let live = true;
     client.listBooks().then(
-      (b) => live && setBooks(b),
-      (e: unknown) => live && setError(String(e)),
+      (b) => {
+        if (!live) return;
+        setBooks(b);
+        setFailed(undefined);
+      },
+      (error: unknown) => live && setFailed({ error, tries }),
     );
     // Health only explains an empty or stale library; failing to get it changes nothing.
     client.health().then(
@@ -71,7 +87,23 @@ export function LibraryScreen({
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, tries]);
+
+  // Tries again on its own: after 2, 4, 8… seconds (at most a minute), and at once when the
+  // app comes back to the front or the network comes back. Signed out is for sign-in to fix.
+  useEffect(() => {
+    if (!failed || failure(failed.error) === "signedOut") return;
+    const again = () => setTries(failed.tries + 1);
+    const timer = setTimeout(again, Math.min(2000 * 2 ** failed.tries, 60_000));
+    const shown = () => document.visibilityState === "visible" && again();
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [failed]);
 
   const frame = (
     body: ReactNode,
@@ -89,11 +121,15 @@ export function LibraryScreen({
     </Frame>
   );
 
-  if (error)
+  if (failed)
     return frame(
-      <p role="alert" className="text-destructive">
-        Couldn't load your library: {error}
-      </p>,
+      <LoadFailed
+        error={failed.error}
+        server={server}
+        trying={tries > failed.tries}
+        onRetry={() => setTries(failed.tries + 1)}
+        onSettings={onSettings}
+      />,
     );
   if (!books) return frame(<p className="text-muted-foreground">Loading…</p>);
   const notice = <ScanNotice scan={scan} />;
@@ -474,5 +510,67 @@ function ScanNotice({ scan }: { scan?: ScanStatus }) {
     <p role="status" className="text-muted-foreground">
       Scanning your library…
     </p>
+  );
+}
+
+/** What each failure says, and what the reader can do about it. */
+const FAILED: Record<
+  Failure,
+  { title: (server: string) => string; hint: string }
+> = {
+  unreachable: {
+    title: (server) => `Can't reach ${server}`,
+    hint: "Check that you're on the same network or VPN as the server, and that it's running. Earmark keeps trying. In Settings you can check the server's address.",
+  },
+  signedOut: {
+    title: () => "You're signed out",
+    hint: "Sign in again to see your library.",
+  },
+  server: {
+    title: () => "The server ran into a problem",
+    hint: "Earmark keeps trying. If it doesn't pass, an admin can check the server's log.",
+  },
+};
+
+/** The library couldn't load: why, in plain words, what to do, and the error itself. */
+function LoadFailed({
+  error,
+  server,
+  trying,
+  onRetry,
+  onSettings,
+}: {
+  error: unknown;
+  server?: string;
+  /** A try is on its way. */
+  trying: boolean;
+  onRetry: () => void;
+  onSettings: () => void;
+}) {
+  const kind = failure(error);
+  const { title, hint } = FAILED[kind];
+  return (
+    <div role="alert" className="rounded-lg border bg-muted p-3.5">
+      <StatusLine dot="bg-destructive" className="font-medium text-foreground">
+        {title(server ?? "the server")}
+      </StatusLine>
+      <p className="mt-1 text-sm text-muted-foreground">{hint}</p>
+      <div className="mt-3 flex gap-2">
+        {kind !== "signedOut" && (
+          <Button onClick={onRetry} disabled={trying}>
+            {trying ? "Trying again…" : "Try again"}
+          </Button>
+        )}
+        <Button variant="secondary" onClick={onSettings}>
+          Settings
+        </Button>
+      </div>
+      <details className="mt-3 text-sm text-muted-foreground">
+        <summary className="cursor-pointer">Details</summary>
+        <p className="mt-1 font-mono text-xs break-words">
+          {errorMessage(error)}
+        </p>
+      </details>
+    </div>
   );
 }

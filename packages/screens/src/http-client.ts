@@ -1,4 +1,4 @@
-import type { DataClient, Me } from "./client";
+import { type DataClient, isSignedOut, type Me } from "./client";
 import { webPlayer } from "./web-player";
 
 const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
@@ -13,15 +13,18 @@ const user = (id: string) => `/api/admin/users/${encodeURIComponent(id)}`;
 export function httpClient(base: string, onSignedOut: () => void) {
   /**
    * Rejects unless the server answers 2xx, with its message for the screen when it gives one
-   * (a wrong password); a session that ran out calls `onSignedOut` first.
+   * (a wrong password), and its `code` and `status` for `failure` (client.ts); a session that
+   * ran out calls `onSignedOut` first.
    */
   async function check(res: Response) {
     if (res.ok) return res;
     const failure = await res.json().catch(() => null);
-    // bad_key: an API key (the mobile app's) revoked or expired, its way of being signed out.
-    if (failure?.code === "signed_out" || failure?.code === "bad_key")
-      onSignedOut();
-    throw new Error(failure?.message ?? `the server answered ${res.status}`);
+    if (isSignedOut(failure?.code)) onSignedOut();
+    const message = failure?.message ?? `the server answered ${res.status}`;
+    throw Object.assign(new Error(message), {
+      code: failure?.code,
+      status: res.status,
+    });
   }
 
   async function get<T>(url: string, missing?: T): Promise<T> {

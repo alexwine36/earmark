@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { failure } from "./client";
 import { httpClient } from "./http-client";
 
 const realFetch = globalThis.fetch;
@@ -55,4 +56,53 @@ test("revoking a device that's already gone is done, not an error", async () => 
   await client.revokeDevice("2");
   status = 500;
   await expect(client.revokeDevice("2")).rejects.toThrow();
+});
+
+/** Why `listBooks` failed, as the library screen tells it, with `fetch` doing `answer`. */
+async function failedWith(answer: () => Promise<Response>) {
+  globalThis.fetch = answer as unknown as typeof fetch;
+  const { client } = httpClient(base, () => {});
+  return client.listBooks().then(
+    () => "loaded",
+    (e) => failure(e),
+  );
+}
+
+test.each([
+  // No answer at all: fetch's own TypeError (the web app, the server down).
+  [
+    "fetch failed",
+    () => Promise.reject(new TypeError("Load failed")),
+    "unreachable",
+  ],
+  // The mobile app's proxy, its refresh unanswered (the first launch on iOS, #133).
+  [
+    "the app's unreachable",
+    async () =>
+      Response.json(
+        { code: "unreachable", message: "The server can't be reached: …" },
+        { status: 502 },
+      ),
+    "unreachable",
+  ],
+  // A reverse proxy in front of a stopped server: no code of the server's.
+  [
+    "a proxy's 502",
+    async () => new Response("<html>", { status: 502 }),
+    "unreachable",
+  ],
+  [
+    "signed out",
+    async () =>
+      Response.json({ code: "signed_out", message: "x" }, { status: 401 }),
+    "signedOut",
+  ],
+  [
+    "the server's own failure",
+    async () =>
+      Response.json({ code: "internal", message: "x" }, { status: 500 }),
+    "server",
+  ],
+] as const)("%s is told apart", async (_, answer, kind) => {
+  expect(await failedWith(answer)).toBe(kind);
 });

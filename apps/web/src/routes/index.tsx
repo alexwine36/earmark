@@ -26,6 +26,7 @@ function Library() {
       filter={Route.useSearch().filter ?? ""}
       onFilter={(filter) => navigate({ search: filter ? { filter } : {} })}
       client={httpClient}
+      server={location.host}
       onOpen={(id, mode) =>
         navigate({
           to: "/books/$id/read",

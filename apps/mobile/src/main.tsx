@@ -172,6 +172,7 @@ function App() {
         return (
           <LibraryScreen
             client={client}
+            server={new URL(server as string).host}
             onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
             onBook={(id) => go({ to: "book", id })}
             onSettings={() => go({ to: "settings" })}
