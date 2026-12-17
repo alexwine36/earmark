@@ -146,6 +146,9 @@ export function PlayerView(p: PlayerViewProps) {
   const [shown, setShown] = useState<string>();
   const showing = on && picture !== undefined && shown === picture.src;
   const [open, setOpen] = useState<number | null>(null);
+  // A new chapter, a new list: the open one's index would point at another picture.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the list changes
+  useEffect(() => setOpen(null), [list]);
   const card = useRef<HTMLDivElement>(null);
   const shownButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);

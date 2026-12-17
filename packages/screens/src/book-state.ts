@@ -458,15 +458,19 @@ export function pictureName(blocks: ContentBlock[], k: number) {
   return NAMELESS.test(alt) ? undefined : alt;
 }
 
-/** The pictures in chapter `key` (`keys`: each block's chapter), as block indexes. */
+/**
+ * The pictures in chapter `key` (`keys`: each block's chapter), as block indexes; not an
+ * `<img>` without a `src`, which the reader skips too.
+ */
 export const chapterPictures = (
   blocks: ContentBlock[],
   keys: number[],
   key: number | undefined,
 ) =>
-  [...blocks.keys()].filter(
-    (k) => keys[k] === key && blocks[k]?.kind === "image",
-  );
+  [...blocks.keys()].filter((k) => {
+    const b = blocks[k];
+    return keys[k] === key && b?.kind === "image" && b.href !== "";
+  });
 
 /**
  * Where the narrator at block `i` is among the chapter's pictures `list`: `last`, the last one

@@ -276,8 +276,10 @@ test("a picture shows from when the narrator reaches it through the paragraph af
     b("image"),
     b("heading", "Two", 1),
     b("paragraph", "y", 1),
+    // An <img> without a src: not a picture.
+    { id: "z", spine: 1, kind: "image", href: "", text: "" } as ContentBlock,
   ];
-  const keys = [0, 0, 0, 0, 0, 0, 0, 7, 7];
+  const keys = [0, 0, 0, 0, 0, 0, 0, 7, 7, 7];
   const at = (i: number) =>
     pictureAt(book, chapterPictures(book, keys, keys[i]), i);
   expect(chapterPictures(book, keys, 0)).toEqual([2, 6]);
@@ -286,5 +288,6 @@ test("a picture shows from when the narrator reaches it through the paragraph af
   expect(at(5)).toMatchObject({ last: 0, on: false });
   expect(at(6)).toMatchObject({ last: 1, on: true });
   // The next chapter has none.
+  expect(chapterPictures(book, keys, 7)).toEqual([]);
   expect(at(8)).toEqual({ last: -1, on: false });
 });
