@@ -25,6 +25,8 @@ import {
   charStarts,
   type Finishing,
   narratedEnd,
+  pictureName,
+  picturesAt,
   savedMs,
   sentenceNow,
   sentences,
@@ -459,12 +461,27 @@ function Book({
       listening
         ? {
             before: prose(blocks[nowIndex - 1]),
-            sentences: sentences(blocks[nowIndex]?.text ?? ""),
+            sentences: sentences(prose(blocks[nowIndex])),
             after: prose(blocks[nowIndex + 1]),
           }
         : { before: "", sentences: [], after: "" },
     [blocks, nowIndex, listening],
   );
+  // The narrator's chapter's pictures, and which it's at.
+  const pictures = useMemo(() => {
+    const { list, last, on } = picturesAt(blocks, keys, nowIndex);
+    return {
+      list: list.map((k, n) => {
+        const b = blocks[k];
+        return {
+          src: b?.kind === "image" ? assetUrl(b.href) : "",
+          name: pictureName(blocks, k) ?? `Picture ${n + 1}`,
+        };
+      }),
+      last,
+      on: on && listening,
+    };
+  }, [blocks, keys, nowIndex, listening, assetUrl]);
   const sentence = usePlayerState(player, (p) =>
     listening ? sentenceNow(map, nowIndex, column.sentences, p.ms) : -1,
   );
@@ -529,6 +546,9 @@ function Book({
           onRead={hasText ? toRead : undefined}
           onSettings={() => setSettingsOpen(true)}
           bookmark={bookmark}
+          pictures={pictures}
+          onPrev={paragraph(-1)}
+          onNext={paragraph(1)}
           notice={
             barEl ??
             (formats(book).ebook && !hasText && (

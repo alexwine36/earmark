@@ -1110,6 +1110,145 @@ export const ListenSkipped: Story = {
   },
 };
 
+/**
+ * Chapter II with two pictures (docs/ux.md, "Pictures while listening"): 11, captioned by 12
+ * ("Fig. 1. …"), shows through 13; 15, alt text "Image", is named by its caption 16.
+ */
+const withPictures = (b: MockBook): MockBook => ({
+  ...b,
+  content: b.content.map((c, i): ContentBlock => {
+    if (i === 12)
+      return { ...c, text: "Fig. 1. The river bank, from the meadow." };
+    if (i === 15)
+      return { ...c, kind: "image", href: "img/mole.svg", text: "Image" };
+    if (i === 16) return { ...c, text: "Plate II. The Mole by the river." };
+    return c;
+  }),
+});
+const pictures = (index: number) =>
+  client(withPictures(book({ index, mode: "listen" })));
+
+/**
+ * The narrator reaches a picture: a card under the title, named by its caption, which never
+ * covers the controls. Show puts the picture in the cover's place, the cover by the title.
+ */
+export const ListenPicture: Story = {
+  args: { mode: "listen", client: pictures(11) },
+  decorators: phone,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const show = await canvas.findByRole("button", { name: "Show" });
+    const card = show.parentElement as HTMLElement;
+    // Once it has slid in.
+    await waitFor(() =>
+      expect(
+        within(card).getByText("Fig. 1. The river bank, from the meadow."),
+      ).toBeVisible(),
+    );
+    const play = canvas.getByRole("button", { name: /^(Play|Pause)$/ });
+    await expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas.getByTitle("Read from here").getBoundingClientRect().top,
+    );
+    await expect(play).toBeVisible();
+    // Said once, politely.
+    await expect(
+      canvasElement.querySelector("[aria-live=polite]"),
+    ).toHaveTextContent("Picture: Fig. 1. The river bank, from the meadow.");
+    await userEvent.click(show);
+    await expect(
+      canvas.getByRole("button", {
+        name: "Open the picture full screen: Fig. 1. The river bank, from the meadow.",
+      }),
+    ).toHaveFocus();
+    await expect(canvas.queryByRole("button", { name: "Show" })).toBeNull();
+  },
+};
+
+/** Without a tap on Show, the picture takes the cover's place after a few seconds. */
+export const ListenPictureOnItsOwn: Story = {
+  args: { mode: "listen", client: pictures(11) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("button", { name: "Show" });
+    await canvas.findByRole(
+      "button",
+      { name: /^Open the picture full screen/ },
+      { timeout: 6000 },
+    );
+  },
+};
+
+/** Big window: the card under the title, in the wide column. */
+export const ListenPictureWide: Story = {
+  args: { mode: "listen", client: pictures(11) },
+  decorators: bigWindow,
+};
+
+/**
+ * Past the picture, the cover is back with a Picture button until the chapter ends. It opens
+ * the picture full screen: the chapter's others a step away, the mini player below, Esc
+ * closes it and the audio plays on.
+ */
+export const ListenPicturePassed: Story = {
+  args: { mode: "listen", client: pictures(14) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(canvas.queryByRole("button", { name: "Show" })).toBeNull();
+    const button = await canvas.findByRole("button", { name: "Picture" });
+    await userEvent.click(button);
+    const view = within(
+      await body.findByRole("dialog", {
+        name: "Picture 1 of 2 in this chapter",
+      }),
+    );
+    await expect(
+      view.getByText("Fig. 1. The river bank, from the meadow."),
+    ).toBeVisible();
+    await expect(
+      view.getByRole("button", { name: /^Open the player/ }),
+    ).toBeVisible();
+    const pause = view.getByRole("button", { name: /^(Play|Pause)$/ });
+    const playing = pause.getAttribute("aria-label");
+    await userEvent.click(view.getByRole("button", { name: "Zoom in" }));
+    await expect(view.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+    await userEvent.click(view.getByRole("button", { name: "Next picture" }));
+    await body.findByRole("dialog", { name: "Picture 2 of 2 in this chapter" });
+    await expect(view.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    await expect(
+      body.getByText("Plate II. The Mole by the river."),
+    ).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
+    // The picture didn't stop or start the narrator.
+    await expect(
+      canvas.getByRole("button", { name: /^(Play|Pause)$/ }),
+    ).toHaveAttribute("aria-label", playing);
+  },
+};
+
+/** A swipe down on the full-screen picture closes it. */
+export const ListenPictureSwipeDown: Story = {
+  args: { mode: "listen", client: pictures(14) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Picture" }),
+    );
+    const picture = await body.findByRole("application");
+    const r = picture.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    await userEvent.pointer([
+      { keys: "[TouchA>]", target: picture, coords: { x, y: r.top + 20 } },
+      { pointerName: "TouchA", target: picture, coords: { x, y: r.top + 200 } },
+      { keys: "[/TouchA]", target: picture, coords: { x, y: r.top + 200 } },
+    ]);
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+  },
+};
+
 /** A guessed paragraph that isn't skipped (most of a fully narrated book) keeps its sentence. */
 export const ListenGuessed: Story = {
   args: {

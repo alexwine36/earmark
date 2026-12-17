@@ -9,6 +9,8 @@ import {
   charsPerPage,
   narratedEnd,
   pageAt,
+  pictureName,
+  picturesAt,
   savedMs,
   sentenceAt,
   sentenceNow,
@@ -223,4 +225,63 @@ test("a book finishes at its end; one finished before stays so until the reader 
   // Listening moves on by time, the block aside.
   s = afterSave({ finished: true, from: at("", 0) }, at("", 2000), false);
   expect(s.finished).toBe(false);
+});
+
+test("a picture is named by its caption, else alt text that says something", () => {
+  const img = (id: string, text: string): ContentBlock => ({
+    id,
+    spine: 0,
+    kind: "image",
+    href: `${id}.jpg`,
+    text,
+  });
+  const para = (id: string, text: string): ContentBlock => ({
+    id,
+    spine: 0,
+    kind: "paragraph",
+    text,
+  });
+  const book = [
+    img("a", "Image"),
+    para("b", "Fig. 21. Machine for pushing away ladders."),
+    img("c", "A horse"),
+    para("d", "Leonardo drew it."),
+    img("e", "img3"),
+    img("f", ""),
+    para("0:/html[1]/body[1]/figure[1]/figcaption[1]:0-9", "Two studies"),
+    img("g", ""),
+    para("h", "Figures of speech aside, he drew."),
+  ];
+  expect(pictureName(book, 0)).toBe(
+    "Fig. 21. Machine for pushing away ladders.",
+  );
+  expect(pictureName(book, 2)).toBe("A horse");
+  // Two pictures share the caption after them.
+  expect(pictureName(book, 4)).toBe("Two studies");
+  expect(pictureName(book, 5)).toBe("Two studies");
+  expect(pictureName(book, 7)).toBeUndefined();
+});
+
+test("a picture shows from when the narrator reaches it through the paragraph after it", () => {
+  const b = (kind: ContentBlock["kind"], text = "x", spine = 0) =>
+    ({ id: text, spine, kind, href: "p.jpg", text }) as ContentBlock;
+  const book = [
+    b("heading", "One"),
+    b("paragraph"),
+    b("image"),
+    b("paragraph", "Fig. 1. A wing."),
+    b("paragraph"),
+    b("paragraph"),
+    b("image"),
+    b("heading", "Two", 1),
+    b("paragraph", "y", 1),
+  ];
+  const keys = [0, 0, 0, 0, 0, 0, 0, 7, 7];
+  const at = (i: number) => picturesAt(book, keys, i);
+  expect(at(1)).toEqual({ list: [2, 6], last: -1, on: false });
+  for (const i of [2, 3, 4]) expect(at(i)).toMatchObject({ last: 0, on: true });
+  expect(at(5)).toMatchObject({ last: 0, on: false });
+  expect(at(6)).toMatchObject({ last: 1, on: true });
+  // The next chapter has none.
+  expect(at(8)).toEqual({ list: [], last: -1, on: false });
 });

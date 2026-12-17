@@ -439,3 +439,37 @@ export function blockAtPage(
   while (i + 2 < starts.length && (starts[i + 1] ?? 0) <= at) i++;
   return i;
 }
+
+/** A caption: a `figcaption`, or a paragraph that starts "Fig.", "Figure" or "Plate". */
+const isCaption = (b: ContentBlock | undefined) =>
+  b?.kind === "paragraph" &&
+  (b.id.includes("/figcaption") || /^(fig\.|figure|plate)\s/i.test(b.text));
+
+/** Alt text that names nothing: "Image", "img3", none. */
+const NAMELESS = /^(image|img|picture|figure|illustration|photo)?[\s\d._-]*$/i;
+
+/** What picture `k` is called: the caption after it, else its alt text if that says anything. */
+export function pictureName(blocks: ContentBlock[], k: number) {
+  let j = k + 1;
+  while (blocks[j]?.kind === "image") j++;
+  const caption = blocks[j];
+  if (caption && isCaption(caption)) return caption.text;
+  const alt = blocks[k]?.text ?? "";
+  return NAMELESS.test(alt) ? undefined : alt;
+}
+
+/**
+ * The pictures in chapter `key` (`keys`: each block's chapter), as block indexes, and where
+ * the narrator at block `i` is among them: `last`, the last one reached (-1: none); `on`,
+ * whether it's still showing: the narrator is on it, its caption or the paragraph after it.
+ */
+export function picturesAt(blocks: ContentBlock[], keys: number[], i: number) {
+  const list = [...blocks.keys()].filter(
+    (k) => keys[k] === keys[i] && blocks[k]?.kind === "image",
+  );
+  const last = list.filter((k) => k <= i).length - 1;
+  const passed = blocks
+    .slice((list[last] ?? i) + 1, i + 1)
+    .filter((b) => b.kind !== "image" && !isCaption(b)).length;
+  return { list, last, on: last >= 0 && passed <= 1 };
+}
