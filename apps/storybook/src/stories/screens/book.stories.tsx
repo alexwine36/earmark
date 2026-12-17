@@ -1073,6 +1073,67 @@ export const ListenWideDark: Story = {
   globals: { theme: "dark" },
 };
 
+/** Block `i` of `b`'s map marked skipped: the narrator leaves out some of it (abridged). */
+const skipped = (b: MockBook, i: number): MockBook => ({
+  ...b,
+  map: b.map && {
+    ...b.map,
+    blocks: b.map.blocks.map((x, j) => (j === i ? { ...x, skipped: true } : x)),
+  },
+});
+
+/**
+ * In a skipped paragraph (12, guessed between anchors 10 and 16), where the narrator is isn't
+ * known, so no sentence is marked as the one read: a phone shows the paragraph from its opening.
+ */
+export const ListenSkipped: Story = {
+  args: {
+    mode: "listen",
+    client: client(
+      skipped(book({ index: 12, ms: start(12) + 2000, mode: "listen" }), 12),
+    ),
+  },
+  decorators: phone,
+  play: async ({ canvasElement }) => {
+    const now = await within(canvasElement).findByTitle("Read from here");
+    await expect(now.querySelector("mark")).toBeNull();
+    const text = mockBook.content[12]?.text ?? "";
+    await expect(now).toHaveAccessibleName(text.trim());
+    // Its opening is in view, at the top of the box.
+    const box = now.parentElement?.getBoundingClientRect();
+    const opening = now.querySelector("span:not([aria-hidden])");
+    await waitFor(() =>
+      expect(opening?.getBoundingClientRect().top).toBeLessThan(
+        (box?.top ?? 0) + 40,
+      ),
+    );
+  },
+};
+
+/** A guessed paragraph that isn't skipped (most of a fully narrated book) keeps its sentence. */
+export const ListenGuessed: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 12, ms: start(12) + 2000, mode: "listen" })),
+  },
+  decorators: phone,
+  play: async ({ canvasElement }) => {
+    const now = await within(canvasElement).findByTitle("Read from here");
+    await expect(now.querySelector("mark")).toBeVisible();
+  },
+};
+
+/** The same on a big window: the whole paragraph in the column, none of it marked. */
+export const ListenWideSkipped: Story = {
+  ...ListenSkipped,
+  decorators: bigWindow,
+  play: async ({ canvasElement }) => {
+    const now = await within(canvasElement).findByTitle("Read from here");
+    await expect(now.querySelector("mark")).toBeNull();
+    await expect(now).toHaveTextContent(mockBook.content[12]?.text ?? "");
+  },
+};
+
 /** On a big window too, the box and the controls stay put as the sentence moves. */
 export const ListenWideSteady: Story = {
   ...ListenSteady,

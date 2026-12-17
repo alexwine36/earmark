@@ -80,7 +80,7 @@ All crates live in `crates/` in one Cargo workspace.
 - Rejects hits that break the order of the book (longest increasing run, or RANSAC if needed), fills gaps by time, and gives each block a confidence.
 - Decides which time range needs more chunks next. That's the work queue's input.
 - `Policy` is the sampling policy: first-pass spacing (120 s), refinement at the midpoints of the stretches the resolver distrusts (at most 32 a round), and a budget per book (1,000 chunks).
-- Builds the `BlockMap` (defined in `types`, so the TS apps get it too): each block's id, state and start time, plus the anchors. A guessed block also carries its bound: `earlyMs`, the time of the trusted anchor before it, and `between`, the anchored blocks around it. The clients keep only UX policy (the lead-in, how early a guess may start, what to wash).
+- Builds the `BlockMap` (defined in `types`, so the TS apps get it too): each block's id, state and start time, plus the anchors. A guessed block also carries its bound: `earlyMs`, the time of the trusted anchor before it, and `between`, the anchored blocks around it. `skipped` marks a guessed block whose anchors are further apart in the text than speech covers in the time between (an abridged reading): where in it the narrator is isn't known, so the player marks no sentence as the one read. The resolver samples such stretches further, down to the 30 s floor. The clients keep only UX policy (the lead-in, how early a guess may start, what to wash).
 
 ### `library`
 - Which files are which book, and the pairing of ebooks with audiobooks: pure functions over the files the server finds and the metadata it reads (see "Library scan"), with table-driven tests over the cases below.

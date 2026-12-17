@@ -11,6 +11,7 @@ import {
   pageAt,
   savedMs,
   sentenceAt,
+  sentenceNow,
   sentences,
   spineRanges,
   startIndex,
@@ -50,6 +51,24 @@ test("reading without a map keeps the saved listening time", () => {
   expect(savedMs("read", null, 1, 0, null)).toBe(0);
   expect(savedMs("read", map, 1, 0, saved)).toBe(10_000);
   expect(savedMs("listen", map, 1, 12_345, saved)).toBe(12_345);
+});
+
+test("a skipped paragraph has no sentence being read now", () => {
+  const all = sentences(
+    "Packing up, he left. The list was long. Milan was big.",
+  );
+  const as = (b: Partial<BlockMap["blocks"][number]>): BlockMap => ({
+    ...map,
+    blocks: map.blocks.map((x, i) => (i === 1 ? { ...x, ...b } : x)),
+  });
+  // At an even pace, a quarter of the way into block 1 is its first sentence: so too in a
+  // guessed block that isn't skipped (most of a fully narrated book).
+  expect(sentenceNow(map, 1, all, 15_000)).toBe(0);
+  expect(sentenceNow(map, 1, all, 25_000)).toBe(2);
+  expect(sentenceNow(as({ state: "guessed" }), 1, all, 15_000)).toBe(0);
+  // Skipped: an abridged reading may leave out any of it, so none is marked as read.
+  const skipped = as({ state: "guessed", skipped: true });
+  expect(sentenceNow(skipped, 1, all, 15_000)).toBe(-1);
 });
 
 test("chapter, progress and place", () => {

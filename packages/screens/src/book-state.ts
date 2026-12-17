@@ -59,6 +59,18 @@ export function sentenceAt(sentences: string[], through: number) {
   return sentences.length - 1;
 }
 
+/**
+ * Which of block `i`'s `sentences` the narrator reads at `ms`; -1 for a skipped block, where
+ * that isn't known: an abridged reading leaves out sentences an even pace would point at.
+ */
+export const sentenceNow = (
+  map: BlockMap | null,
+  i: number,
+  sentences: string[],
+  ms: number,
+) =>
+  map?.blocks[i]?.skipped ? -1 : sentenceAt(sentences, through(map, i, ms));
+
 /** A front-matter heading, the whole of it: "Contents", "Title Page", not "Cover Story". */
 const FRONT =
   /^(cover|half[- ]title( page)?|title( page)?|copyright( page)?|(table of )?contents|dedication|epigraph|praise( for .+)?|maps?|cast of characters|dramatis personae)\.?$/i;

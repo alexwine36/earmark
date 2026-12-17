@@ -26,11 +26,10 @@ import {
   type Finishing,
   narratedEnd,
   savedMs,
-  sentenceAt,
+  sentenceNow,
   sentences,
   spineRanges,
   startIndex,
-  through,
   toc,
   tocAt,
   unavailable,
@@ -467,7 +466,7 @@ function Book({
     [blocks, nowIndex, listening],
   );
   const sentence = usePlayerState(player, (p) =>
-    listening ? sentenceAt(column.sentences, through(map, nowIndex, p.ms)) : -1,
+    listening ? sentenceNow(map, nowIndex, column.sentences, p.ms) : -1,
   );
 
   const barEl = bar && (

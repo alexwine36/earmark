@@ -900,6 +900,7 @@ mod tests {
                     start_ms: None,
                     early_ms: None,
                     between: None,
+                    skipped: false,
                 })
                 .collect(),
             anchors: Vec::new(),
