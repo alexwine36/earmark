@@ -10,7 +10,14 @@ import {
 import { httpClient } from "@repo/screens/http-client";
 import { LibraryScreen } from "@repo/screens/library";
 import { handled, isNewLink, readConnectLink } from "@repo/screens/pairing";
-import { AppearanceSettings } from "@repo/screens/settings";
+import {
+  AccountSettings,
+  AppearanceSettings,
+  LibrarySettings,
+  ServerSettings,
+  type SettingsPage,
+  SettingsScreen,
+} from "@repo/screens/settings";
 import { ConfirmConnect, ConnectScreen } from "@repo/screens/sign-in";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import {
@@ -32,7 +39,8 @@ const base = convertFileSrc("", "earmark-server").replace(/\/$/, "");
 
 type Screen =
   | { to: "library" }
-  | { to: "settings" }
+  | { to: "settings"; page?: SettingsPage }
+  | { to: "library-settings"; review?: boolean }
   | { to: "book"; id: string }
   | ({ to: "read"; id: string } & Opening);
 
@@ -73,7 +81,8 @@ const loadPreferences = () =>
   client.auth().then((a) => a.user && syncPreferences(client, a.user));
 
 function App() {
-  const [connected, setConnected] = useState<boolean>();
+  // The server's address, `null` before the first run is done.
+  const [server, setServer] = useState<string | null>();
   const [asked, setAsked] = useState<Asked>();
   const [error, setError] = useState<string>();
   const [screen, go] = useState<Screen>({ to: "library" });
@@ -88,7 +97,7 @@ function App() {
   }, []);
   useEffect(() => {
     invoke<string | null>("server").then((url) => {
-      setConnected(url !== null);
+      setServer(url);
       if (url !== null) loadPreferences();
     });
     // The link that launched the app, once, then each one opened while it runs.
@@ -109,7 +118,7 @@ function App() {
     };
   }, [open]);
 
-  if (connected === undefined) return null;
+  if (server === undefined) return null;
   if (asked)
     return (
       <ConfirmConnect
@@ -124,7 +133,7 @@ function App() {
         }
       />
     );
-  if (!connected)
+  if (server === null)
     return (
       <ConnectScreen
         error={error}
@@ -163,10 +172,19 @@ function App() {
             onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
             onBook={(id) => go({ to: "book", id })}
             onSettings={() => go({ to: "settings" })}
+            onReview={() => go({ to: "library-settings", review: true })}
           />
         );
       case "settings":
-        return <AppearanceSettings onBack={() => go({ to: "library" })} />;
+        return settings(screen.page);
+      case "library-settings":
+        return (
+          <LibrarySettings
+            client={client}
+            review={screen.review}
+            onBack={() => go({ to: "settings", page: "server" })}
+          />
+        );
       case "book":
         return (
           <BookPage
@@ -192,6 +210,47 @@ function App() {
             ms={screen.ms}
             onOpened={() => go({ to: "read", id: screen.id, ...spent(screen) })}
             onBack={() => go({ to: "book", id: screen.id })}
+          />
+        );
+    }
+  }
+
+  /** Settings' list, or one of its pages, which go back to it. */
+  function settings(at: SettingsPage | undefined) {
+    const list = () => go({ to: "settings" });
+    // What a device's token may not do opens on the web, at the server the app is on.
+    const app = {
+      server: server as string,
+      onWeb: (path: string) => invoke("web", { path }).catch(console.warn),
+    };
+    switch (at) {
+      case undefined:
+        return (
+          <SettingsScreen
+            client={client}
+            onBack={() => go({ to: "library" })}
+            onOpen={(page) => go({ to: "settings", page })}
+          />
+        );
+      case "appearance":
+        return <AppearanceSettings onBack={list} />;
+      case "account":
+        return (
+          <AccountSettings
+            client={client}
+            app={app}
+            onBack={list}
+            // The device is revoked on the server already; this forgets its tokens.
+            onSignedOut={forget}
+          />
+        );
+      case "server":
+        return (
+          <ServerSettings
+            client={client}
+            app={app}
+            onBack={list}
+            onLibrary={() => go({ to: "library-settings" })}
           />
         );
     }

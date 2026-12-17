@@ -9,7 +9,7 @@ import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
 import { Devices } from "./devices";
 import { LibraryMatches } from "./matches";
-import { Section } from "./section";
+import { type App, OnTheWeb, Section } from "./section";
 import { signInError } from "./sign-in";
 import { Activity, Users } from "./users";
 
@@ -130,19 +130,27 @@ export function AccountSettings({
   onSignedOut,
   onConnect,
   error,
+  app,
 }: {
   client: DataClient;
   onBack: () => void;
   /** `logoutUrl`: where to end the provider's session too. */
   onSignedOut: (logoutUrl?: string | null) => void;
-  /** Goes to the provider to connect it to this account. */
-  onConnect: () => void;
+  /** Goes to the provider to connect it to this account (not in the `app`, which links to the web). */
+  onConnect?: () => void;
   /** Why connecting the provider failed: the server's `?error=` and `?detail=`. */
   error?: { code: string; detail?: string };
+  /** In the app: the server it's connected to, and what only the web can do. */
+  app?: App;
 }) {
   const auth = useAuth(client);
   return (
     <Page title={PAGES.account} onBack={onBack}>
+      {app && (
+        <p className="text-sm break-all text-muted-foreground">
+          Connected to {app.server}
+        </p>
+      )}
       {auth && (
         <>
           {auth.disabled ? (
@@ -175,6 +183,10 @@ export function AccountSettings({
               <p className="text-sm text-muted-foreground">
                 The sign-in provider is connected to this account.
               </p>
+            ) : app ? (
+              <OnTheWeb app={app} path="/settings/account">
+                Connect {auth.oidc.buttonText} on the web.
+              </OnTheWeb>
             ) : (
               <Button variant="outline" onClick={onConnect}>
                 Connect {auth.oidc.buttonText}
@@ -190,10 +202,16 @@ export function AccountSettings({
       {auth?.user && !auth.disabled && (
         <>
           <Section id="devices" title="Devices">
-            <Devices client={client} />
+            <Devices client={client} app={app} />
           </Section>
           <Section id="api-keys" title="API keys">
-            <ApiKeys client={client} />
+            {app ? (
+              <OnTheWeb app={app} path="/settings/account#api-keys">
+                API keys are made and revoked on the web.
+              </OnTheWeb>
+            ) : (
+              <ApiKeys client={client} />
+            )}
           </Section>
         </>
       )}
@@ -209,11 +227,14 @@ export function ServerSettings({
   client,
   onBack,
   onLibrary,
+  app,
 }: {
   client: DataClient;
   onBack: () => void;
   /** Opens Settings › Server › Library. */
   onLibrary: () => void;
+  /** In the app, Activity is on the web only. */
+  app?: App;
 }) {
   const auth = useAuth(client);
   return (
@@ -233,7 +254,13 @@ export function ServerSettings({
                 <Users client={client} />
               </Section>
               <Section id="activity" title="Activity">
-                <Activity client={client} />
+                {app ? (
+                  <OnTheWeb app={app} path="/settings/server#activity">
+                    The audit log is on the web.
+                  </OnTheWeb>
+                ) : (
+                  <Activity client={client} />
+                )}
               </Section>
             </>
           )}

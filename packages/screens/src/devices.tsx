@@ -6,19 +6,28 @@ import { RevokeList } from "./api-keys";
 import type { DataClient } from "./client";
 import { connectLink } from "./pairing";
 import { clock } from "./player";
+import { type App, OnTheWeb } from "./section";
 
 /**
  * Settings › Account › Devices: where the app is signed in, by the name it gave, with when
  * and where from it last signed in or got new tokens. Revoking one signs it out at once.
+ * `app`: shown in the app, which can't make the code to connect a phone.
  */
-export function Devices({ client }: { client: DataClient }) {
+export function Devices({ client, app }: { client: DataClient; app?: App }) {
   const [devices, reload] = useLoaded(
     useCallback(() => client.devices(), [client]),
   );
   const [act, error] = useAct(reload);
   return (
     <div className="space-y-4">
-      <ConnectPhone client={client} onConnected={reload} />
+      {app ? (
+        // A device mustn't make more devices: the server asks for a browser's session.
+        <OnTheWeb app={app} path="/settings/account#devices">
+          To connect another phone, show its code on the web.
+        </OnTheWeb>
+      ) : (
+        <ConnectPhone client={client} onConnected={reload} />
+      )}
       {devices?.length === 0 && (
         <p className="text-sm text-muted-foreground">
           The app isn't signed in on any device.
@@ -31,6 +40,18 @@ export function Devices({ client }: { client: DataClient }) {
       )}
       <RevokeList
         items={devices}
+        title={(d) =>
+          d.current ? (
+            <>
+              {d.name}{" "}
+              <span className="font-normal text-muted-foreground">
+                · This device
+              </span>
+            </>
+          ) : (
+            d.name
+          )
+        }
         facts={(d) =>
           [
             `Signed in ${dateTime(d.createdAt)}`,

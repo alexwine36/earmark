@@ -1,6 +1,7 @@
 import { APPEARANCE_KEY } from "@repo/screens/appearance";
 import {
   mockClient,
+  mockDevices,
   mockReader,
   mockSignedIn,
 } from "@repo/screens/mock-client";
@@ -165,5 +166,51 @@ export const Connect: Story = {
       canvas.getByRole("button", { name: "Connect Sign in with Authentik" }),
     );
     await expect(args.onConnect).toHaveBeenCalled();
+  },
+};
+
+/**
+ * In the app: the server it's connected to. Connecting a phone, API keys and the sign-in
+ * provider need a browser's session, so each opens on the web instead.
+ */
+export const InTheApp: Story = {
+  args: {
+    client: {
+      ...mockSignedIn({
+        user: mockReader,
+        oidc: { buttonText: "Sign in with Authentik", autoLaunch: false },
+      }),
+      // The phone asking is the first.
+      devices: async () =>
+        mockDevices().map((d, i) => ({ ...d, current: i === 0 })),
+    },
+    app: { server: "https://earmark.example.com", onWeb: fn() },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Connected to https://earmark.example.com"),
+    ).toBeInTheDocument();
+    // Only the phone asking is marked.
+    const mark = await canvas.findByText("· This device");
+    await expect(mark).toBeVisible();
+    await expect(mark.parentElement).toHaveTextContent("Ada's iPhone");
+    await expect(canvas.getAllByText("· This device")).toHaveLength(1);
+    await expect(
+      canvas.queryByRole("button", { name: "Show code" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Create key" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: /^Connect Sign in/ }),
+    ).toBeNull();
+    const keys = within(canvas.getByRole("region", { name: "API keys" }));
+    await userEvent.click(
+      keys.getByRole("button", { name: "Open on the web" }),
+    );
+    await expect(args.app?.onWeb).toHaveBeenCalledWith(
+      "/settings/account#api-keys",
+    );
   },
 };
