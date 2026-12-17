@@ -1111,17 +1111,22 @@ export const ListenSkipped: Story = {
 };
 
 /**
- * Chapter II with two pictures (docs/ux.md, "Pictures while listening"): 11, captioned by 12
- * ("Fig. 1. …"), shows through 13; 15, alt text "Image", is named by its caption 16.
+ * Chapter II with two pictures (docs/ux.md, "Pictures while listening"): 11, named by its
+ * caption 12 ("Fig. 1. …"), shows from 10; 13, named by its alt text, from 12
+ * through 15; at 16 the narrator is past both.
  */
 const withPictures = (b: MockBook): MockBook => ({
   ...b,
   content: b.content.map((c, i): ContentBlock => {
     if (i === 12)
       return { ...c, text: "Fig. 1. The river bank, from the meadow." };
-    if (i === 15)
-      return { ...c, kind: "image", href: "img/mole.svg", text: "Image" };
-    if (i === 16) return { ...c, text: "Plate II. The Mole by the river." };
+    if (i === 13)
+      return {
+        ...c,
+        kind: "image",
+        href: "img/mole.svg",
+        text: "The Mole by the river.",
+      };
     return c;
   }),
 });
@@ -1190,7 +1195,7 @@ export const ListenPictureWide: Story = {
  * closes it and the audio plays on.
  */
 export const ListenPicturePassed: Story = {
-  args: { mode: "listen", client: pictures(14) },
+  args: { mode: "listen", client: pictures(16) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -1199,12 +1204,15 @@ export const ListenPicturePassed: Story = {
     await userEvent.click(button);
     const view = within(
       await body.findByRole("dialog", {
-        name: "Picture 1 of 2 in this chapter",
+        name: "Picture 2 of 2 in this chapter",
       }),
     );
-    await expect(
-      view.getByText("Fig. 1. The river bank, from the meadow."),
-    ).toBeVisible();
+    await expect(view.getByText("The Mole by the river.")).toBeVisible();
+    // The keys work at once: the picture has focus, and ← goes to the one before.
+    await waitFor(() => expect(view.getByRole("application")).toHaveFocus());
+    await userEvent.keyboard("{ArrowLeft}");
+    await body.findByRole("dialog", { name: "Picture 1 of 2 in this chapter" });
+    await expect(view.getByRole("application")).toHaveFocus();
     await expect(
       view.getByRole("button", { name: /^Open the player/ }),
     ).toBeVisible();
@@ -1215,9 +1223,6 @@ export const ListenPicturePassed: Story = {
     await userEvent.click(view.getByRole("button", { name: "Next picture" }));
     await body.findByRole("dialog", { name: "Picture 2 of 2 in this chapter" });
     await expect(view.getByRole("button", { name: "Zoom out" })).toBeDisabled();
-    await expect(
-      body.getByText("Plate II. The Mole by the river."),
-    ).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(button).toHaveFocus());
@@ -1236,7 +1241,7 @@ export const ListenPictureLockScreen: Story = {
     const artwork = () => navigator.mediaSession.metadata?.artwork[0]?.src;
     const picture = mockClient().assetUrl("willows", "img/river.svg");
     await waitFor(() => expect(artwork()).toBe(picture));
-    current?.player.seek(start(14));
+    current?.player.seek(start(16));
     await waitFor(() => expect(artwork()).not.toBe(picture));
     await expect(artwork()).toBe(mockClient().coverUrl("willows", "c", "grid"));
   },
@@ -1244,7 +1249,7 @@ export const ListenPictureLockScreen: Story = {
 
 /** A swipe down on the full-screen picture closes it. */
 export const ListenPictureSwipeDown: Story = {
-  args: { mode: "listen", client: pictures(14) },
+  args: { mode: "listen", client: pictures(16) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -1260,6 +1265,68 @@ export const ListenPictureSwipeDown: Story = {
       { keys: "[/TouchA]", target: picture, coords: { x, y: r.top + 200 } },
     ]);
     await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+  },
+};
+
+/** After a pinch, the finger left on the picture pans or rests: it doesn't swipe it closed. */
+export const ListenPicturePinch: Story = {
+  args: { mode: "listen", client: pictures(16) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Picture" }),
+    );
+    const picture = await body.findByRole("application");
+    const r = picture.getBoundingClientRect();
+    const y = r.top + 40;
+    const [a, b] = [r.left + r.width / 2 - 60, r.left + r.width / 2 + 60];
+    await userEvent.pointer([
+      { keys: "[TouchA>]", target: picture, coords: { x: a, y } },
+      { keys: "[TouchB>]", target: picture, coords: { x: b, y } },
+      // Pinched in: as small as it goes, still fitted.
+      { pointerName: "TouchB", target: picture, coords: { x: b - 40, y } },
+      { keys: "[/TouchB]", target: picture, coords: { x: b - 40, y } },
+      { pointerName: "TouchA", target: picture, coords: { x: a, y: y + 200 } },
+      { keys: "[/TouchA]", target: picture, coords: { x: a, y: y + 200 } },
+    ]);
+    // Still open (a closing one stays a moment, to animate out).
+    await expect(body.getByRole("dialog")).toHaveAttribute(
+      "data-state",
+      "open",
+    );
+  },
+};
+
+/**
+ * Seen, closed when the narrator moves on and back: the card comes first again. And focus
+ * whose opener is gone (the picture went back to the cover while open) goes to Play/Pause.
+ */
+export const ListenPictureAgain: Story = {
+  args: { mode: "listen", client: pictures(11) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByRole("button", { name: "Show" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Open the picture full screen/ }),
+    );
+    await body.findByRole("dialog");
+    current?.player.seek(start(16));
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole("button", { name: /^Open the picture full screen/ }),
+      ).toBeNull(),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(body.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: /^(Play|Pause)$/ }),
+      ).toHaveFocus(),
+    );
+    current?.player.seek(start(11));
+    await canvas.findByRole("button", { name: "Show" });
   },
 };
 

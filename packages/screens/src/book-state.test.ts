@@ -263,31 +263,93 @@ test("a picture is named by its caption, else alt text that says something", () 
   expect(pictureName(book, 7)).toBeUndefined();
 });
 
-test("a picture shows from when the narrator reaches it through the paragraph after it", () => {
-  const b = (kind: ContentBlock["kind"], text = "x", spine = 0) =>
-    ({ id: text, spine, kind, href: "p.jpg", text }) as ContentBlock;
+const pic = (kind: ContentBlock["kind"], text = "x", spine = 0) =>
+  ({ id: text, spine, kind, href: "p.jpg", text }) as ContentBlock;
+/** Whether a picture shows at each block of `book` (one chapter), and which. */
+const windowOf = (book: ContentBlock[], map: BlockMap | null = null) => {
+  const keys = book.map(() => 0);
+  const list = chapterPictures(book, keys, 0);
+  return book.map((_, i) => {
+    const { last, on } = pictureAt(book, keys, list, i, map);
+    return on ? last : "-";
+  });
+};
+
+test("a picture shows from the paragraph that mentions its label, through two after it", () => {
   const book = [
-    b("heading", "One"),
-    b("paragraph"),
-    b("image"),
-    b("paragraph", "Fig. 1. A wing."),
-    b("paragraph"),
-    b("paragraph"),
-    b("image"),
-    b("heading", "Two", 1),
-    b("paragraph", "y", 1),
-    // An <img> without a src: not a picture.
-    { id: "z", spine: 1, kind: "image", href: "", text: "" } as ContentBlock,
+    pic("heading", "One"),
+    pic("paragraph", "Fig. 2 comes later; nothing here."),
+    pic("paragraph", "The machine (see FIG. 21) pushed the ladders away."),
+    pic("paragraph"),
+    pic("image"),
+    pic("paragraph", "Fig. 21. Machine for pushing away ladders."),
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("paragraph"),
   ];
-  const keys = [0, 0, 0, 0, 0, 0, 0, 7, 7, 7];
-  const at = (i: number) =>
-    pictureAt(book, chapterPictures(book, keys, keys[i]), i);
-  expect(chapterPictures(book, keys, 0)).toEqual([2, 6]);
-  expect(at(1)).toEqual({ last: -1, on: false });
-  for (const i of [2, 3, 4]) expect(at(i)).toMatchObject({ last: 0, on: true });
-  expect(at(5)).toMatchObject({ last: 0, on: false });
-  expect(at(6)).toMatchObject({ last: 1, on: true });
-  // The next chapter has none.
-  expect(chapterPictures(book, keys, 7)).toEqual([]);
-  expect(at(8)).toEqual({ last: -1, on: false });
+  expect(windowOf(book)).toEqual(["-", "-", 0, 0, 0, 0, 0, 0, "-"]);
+});
+
+test("a picture no paragraph mentions shows from the text just before it", () => {
+  const book = [
+    pic("heading", "One"),
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("image"),
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("paragraph"),
+  ];
+  expect(windowOf(book)).toEqual(["-", "-", 0, 0, 0, 0, "-"]);
+  // Past it, the last one reached, for the Picture button; none before the first.
+  const keys = book.map(() => 0);
+  expect(pictureAt(book, keys, [3], 6, null)).toEqual({ last: 0, on: false });
+  expect(pictureAt(book, keys, [3], 1, null)).toEqual({ last: -1, on: false });
+});
+
+test("where two pictures' windows overlap, the one the narration heads for shows", () => {
+  const book = [
+    pic("paragraph"),
+    pic("image"),
+    pic("paragraph", "The river is in plate II."),
+    pic("paragraph"),
+    pic("image"),
+    pic("paragraph", "Plate II. The river."),
+    pic("paragraph"),
+  ];
+  expect(windowOf(book)).toEqual([0, 0, 1, 1, 1, 1, 1]);
+});
+
+test("a picture in a stretch the narrator skips shows once the narration is past it", () => {
+  const book = [
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("image"),
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("paragraph"),
+    pic("paragraph"),
+  ];
+  const skips = [2, 3, 4, 5];
+  const map = {
+    blocks: book.map((_, j) => ({
+      id: "",
+      state: "guessed",
+      skipped: skips.includes(j),
+    })),
+  } as unknown as BlockMap;
+  // Unskipped, it would be gone by block 6.
+  expect(windowOf(book)).toEqual(["-", "-", 0, 0, 0, 0, "-", "-"]);
+  expect(windowOf(book, map)).toEqual(["-", "-", 0, 0, 0, 0, 0, 0]);
+});
+
+test("an img without a src is no picture", () => {
+  const book = [
+    pic("paragraph"),
+    { id: "z", spine: 0, kind: "image", href: "", text: "" } as ContentBlock,
+    pic("paragraph"),
+  ];
+  expect(chapterPictures(book, [7, 7, 7], 7)).toEqual([]);
+  expect(windowOf(book)).toEqual(["-", "-", "-"]);
 });

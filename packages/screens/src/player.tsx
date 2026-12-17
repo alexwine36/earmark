@@ -19,6 +19,7 @@ import {
 import {
   type CSSProperties,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -77,11 +78,20 @@ const SHOW_AFTER_MS = 4000;
 const TINT_BUTTON =
   "bg-tint-button text-tint-button-foreground hover:bg-tint-button/90";
 
-function PlayPause({ player, big }: { player: Player; big?: boolean }) {
+function PlayPause({
+  player,
+  big,
+  ref,
+}: {
+  player: Player;
+  big?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+}) {
   const playing = usePlayerState(player, (p) => p.playing);
   const Icon = playing ? Pause : Play;
   return (
     <Button
+      ref={ref}
       variant={big ? "pill" : "ghost"}
       size="icon-lg"
       aria-label={playing ? "Pause" : "Play"}
@@ -151,6 +161,7 @@ export function PlayerView(p: PlayerViewProps) {
   useEffect(() => setOpen(null), [list]);
   const card = useRef<HTMLDivElement>(null);
   const shownButton = useRef<HTMLButtonElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   const show = useCallback((src: string) => {
     // Focus in the card goes on to the picture that replaces it.
@@ -160,7 +171,11 @@ export function PlayerView(p: PlayerViewProps) {
   // By src, and only while the narrator is at it.
   const src = on ? picture?.src : undefined;
   useEffect(() => {
-    if (!src) return;
+    // Out of its window it's forgotten: back at it, the card comes first again.
+    if (!src) {
+      setShown(undefined);
+      return;
+    }
     const t = setTimeout(() => show(src), SHOW_AFTER_MS);
     return () => clearTimeout(t);
   }, [src, show]);
@@ -368,7 +383,7 @@ export function PlayerView(p: PlayerViewProps) {
           >
             <RotateCcw className="size-5" />
           </Button>
-          <PlayPause player={player} big />
+          <PlayPause player={player} big ref={playButton} />
           <Button
             variant="ghost"
             size="icon-lg"
@@ -395,7 +410,7 @@ export function PlayerView(p: PlayerViewProps) {
         // Above the home indicator on a phone (0 on a desktop).
         className="absolute inset-x-0 bottom-[env(safe-area-inset-bottom)] h-1 rounded-none"
       />
-      <PictureViewer pictures={list} at={open} onAt={setOpen}>
+      <PictureViewer pictures={list} at={open} onAt={setOpen} back={playButton}>
         {p.mini(() => setOpen(null))}
       </PictureViewer>
     </div>

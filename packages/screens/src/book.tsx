@@ -485,7 +485,7 @@ function Book({
       }),
     [pictureBlocks, blocks, assetUrl],
   );
-  const { last, on } = pictureAt(blocks, pictureBlocks, nowIndex);
+  const { last, on } = pictureAt(blocks, keys, pictureBlocks, nowIndex, map);
   const pictures = { list: pictureList, last, on: on && listening };
   const sentence = usePlayerState(player, (p) =>
     listening ? sentenceNow(map, nowIndex, column.sentences, p.ms) : -1,

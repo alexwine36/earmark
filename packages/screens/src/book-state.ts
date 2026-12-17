@@ -440,20 +440,28 @@ export function blockAtPage(
   return i;
 }
 
+/** A caption's label: "Fig. 21." → fig, 21; "Plate IV" → plate, IV. */
+const LABEL = /^(fig\.|figure|plate)\s+([\divxlc]+\b)?/i;
+
 /** A caption: a `figcaption`, or a paragraph that starts "Fig.", "Figure" or "Plate". */
 const isCaption = (b: ContentBlock | undefined) =>
   b?.kind === "paragraph" &&
-  (b.id.includes("/figcaption") || /^(fig\.|figure|plate)\s/i.test(b.text));
+  (b.id.includes("/figcaption") || LABEL.test(b.text));
 
 /** Alt text that names nothing: "Image", "img3", none. */
 const NAMELESS = /^(image|img|picture|figure|illustration|photo)?[\s\d._-]*$/i;
 
-/** What picture `k` is called: the caption after it, else its alt text if that says anything. */
-export function pictureName(blocks: ContentBlock[], k: number) {
+/** The caption of picture `k`: the block after it (and the pictures right after it). */
+function captionOf(blocks: ContentBlock[], k: number) {
   let j = k + 1;
   while (blocks[j]?.kind === "image") j++;
-  const caption = blocks[j];
-  if (caption && isCaption(caption)) return caption.text;
+  return isCaption(blocks[j]) ? blocks[j] : undefined;
+}
+
+/** What picture `k` is called: its caption, else its alt text if that says anything. */
+export function pictureName(blocks: ContentBlock[], k: number) {
+  const caption = captionOf(blocks, k);
+  if (caption) return caption.text;
   const alt = blocks[k]?.text ?? "";
   return NAMELESS.test(alt) ? undefined : alt;
 }
@@ -473,14 +481,51 @@ export const chapterPictures = (
   });
 
 /**
- * Where the narrator at block `i` is among the chapter's pictures `list`: `last`, the last one
- * reached (-1: none); `on`, whether it's still showing: the narrator is on it, its caption or
- * the paragraph after it.
+ * Where the narrator at block `i` is among the chapter's pictures `list` (docs/ux.md,
+ * "Pictures while listening"). A picture shows from the paragraph that mentions its caption's
+ * label ("see fig. 21"), the nearest one before it in its chapter, else from the text just
+ * before it; through the second text paragraph after it. Captions don't count, nor paragraphs
+ * the narrator skips (`map`): a picture in a skipped stretch shows once the narration is past
+ * it. `last`: the one showing, else the last one reached (-1: none); `on`: one is showing.
  */
-export function pictureAt(blocks: ContentBlock[], list: number[], i: number) {
-  const last = list.filter((k) => k <= i).length - 1;
-  let passed = 0;
-  for (let j = (list[last] ?? i) + 1; j <= i && passed < 2; j++)
-    if (blocks[j]?.kind !== "image" && !isCaption(blocks[j])) passed++;
-  return { last, on: last >= 0 && passed <= 1 };
+export function pictureAt(
+  blocks: ContentBlock[],
+  keys: number[],
+  list: number[],
+  i: number,
+  map: BlockMap | null,
+) {
+  const inChapter = (j: number, k: number) => j >= 0 && keys[j] === keys[k];
+  const from = (k: number) => {
+    let j = k;
+    while (blocks[j - 1]?.kind === "image" && inChapter(j - 1, k)) j--;
+    const [, word, n] = captionOf(blocks, k)?.text.match(LABEL) ?? [];
+    if (word && n) {
+      const said = new RegExp(
+        `\\b${/plate/i.test(word) ? "plate" : "fig(\\.|ure)?"}\\s*${n}\\b`,
+        "i",
+      );
+      for (let m = j - 1; inChapter(m, k); m--)
+        if (said.test(blocks[m]?.text ?? "")) return m;
+    }
+    return inChapter(j - 1, k) ? j - 1 : j;
+  };
+  const past = (k: number) => {
+    let n = 0;
+    for (let j = k + 1; j <= i && n < 3; j++) {
+      const b = blocks[j];
+      if (b?.kind !== "image" && !isCaption(b) && !map?.blocks[j]?.skipped) n++;
+    }
+    return n;
+  };
+  // Where windows overlap, the one that started latest: the narration is heading for it.
+  let last = -1;
+  let start = -1;
+  list.forEach((k, n) => {
+    const s = from(k);
+    if (s > start && s <= i && past(k) <= 2) [last, start] = [n, s];
+  });
+  return last >= 0
+    ? { last, on: true }
+    : { last: list.filter((k) => k <= i).length - 1, on: false };
 }

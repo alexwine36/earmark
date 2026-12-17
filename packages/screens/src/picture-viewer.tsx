@@ -8,7 +8,7 @@ import {
 } from "@repo/ui/components/sheet";
 import { cn } from "@repo/ui/lib/utils";
 import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 
 export type Picture = { src: string; name: string };
 
@@ -19,23 +19,26 @@ const CLOSE_PX = 100;
 /**
  * One of the chapter's pictures full screen (docs/ux.md, "Pictures while listening"): zoom,
  * pan, the others in the chapter, swipe down or Esc to close. `children`: the mini player, so
- * the audio carries on in view.
+ * the audio carries on in view. `back`: where focus goes on close if what opened it is gone.
  */
 export function PictureViewer({
   pictures,
   at,
   onAt,
+  back,
   children,
 }: {
   pictures: Picture[];
   /** The one open; null: closed. */
   at: number | null;
   onAt: (at: number | null) => void;
+  back: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const picture = at === null ? undefined : pictures[at];
   // Without a trigger, the dialog hands focus back to nothing: back to what opened it.
   const opener = useRef<Element | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const step = (by: 1 | -1) =>
     at !== null && pictures[at + by] ? () => onAt(at + by) : undefined;
   return (
@@ -43,12 +46,18 @@ export function PictureViewer({
       <SheetContent
         side="bottom"
         showCloseButton={false}
-        onOpenAutoFocus={() => {
+        onOpenAutoFocus={(e) => {
           opener.current = document.activeElement;
+          // On the picture, so the keys zoom and step at once.
+          e.preventDefault();
+          box.current?.focus();
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          if (opener.current instanceof HTMLElement) opener.current.focus();
+          const to = opener.current?.isConnected
+            ? opener.current
+            : back.current;
+          if (to instanceof HTMLElement) to.focus();
         }}
         className="h-dvh gap-0 border-0 bg-neutral-950 px-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-neutral-50 motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none"
       >
@@ -71,7 +80,8 @@ export function PictureViewer({
               <PrevNext step={step} />
             </header>
             <Zoomable
-              key={at}
+              box={box}
+              at={at}
               picture={picture}
               onClose={() => onAt(null)}
               step={step}
@@ -124,21 +134,32 @@ const FIT: View = { zoom: 1, x: 0, y: 0 };
  * while zoomed, and unzoomed, a swipe down closes and ←/→ go to the others.
  */
 function Zoomable({
+  box,
+  at,
   picture,
   onClose,
   step,
 }: {
+  box: RefObject<HTMLDivElement | null>;
+  at: number;
   picture: Picture;
   onClose: () => void;
   step: (by: 1 | -1) => (() => void) | undefined;
 }) {
   const [view, setView] = useState(FIT);
+  // Each picture opens fitted; the box stays, so focus on it does too.
+  const [viewed, setViewed] = useState(at);
+  if (viewed !== at) {
+    setViewed(at);
+    setView(FIT);
+  }
   // How far an unzoomed swipe down has gone.
   const [drag, setDrag] = useState(0);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
-  const down = useRef(0);
-  const box = useRef<HTMLDivElement>(null);
+  // Where a one-finger swipe started; null after a pinch until every finger lifts, so the
+  // finger left on the glass doesn't close the view.
+  const down = useRef<number | null>(null);
 
   /** Zoomed by `zoom`, panned by (dx, dy), kept within the picture's overflow. */
   const to = (zoom: number, dx = 0, dy = 0) =>
@@ -178,7 +199,7 @@ function Zoomable({
         className="flex min-w-0 flex-1 touch-none items-center justify-center overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
         onPointerDown={(e) => {
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-          down.current = e.clientY;
+          down.current = pointers.current.size === 1 ? e.clientY : null;
           pinch.current =
             pointers.current.size === 2
               ? { dist: spread(), zoom: view.zoom }
@@ -192,7 +213,8 @@ function Zoomable({
             to((pinch.current.zoom * spread()) / pinch.current.dist);
           else if (view.zoom > 1)
             to(view.zoom, e.clientX - last.x, e.clientY - last.y);
-          else setDrag(Math.max(0, e.clientY - down.current));
+          else if (down.current !== null)
+            setDrag(Math.max(0, e.clientY - down.current));
         }}
         onPointerUp={end}
         onPointerCancel={end}
