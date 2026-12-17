@@ -63,6 +63,21 @@ export function syncOf(list: Chapter[], totalMs: number) {
   return { bar, line, note };
 }
 
+/**
+ * Share of the synced blocks the narrator skips (`MappedBlock.skipped`) above which the
+ * audiobook is abridged. Measured (#119): abridged Leonardo da Vinci skips 26%; unabridged
+ * Unruly 7%, Mythos 3%, Franklin 0%. Of all blocks it would be 11% against 4%: unsynced
+ * text says nothing about the narrator.
+ */
+const ABRIDGED_SKIPPED = 0.15;
+
+/** Whether the audiobook is abridged: the map has it skip enough of the synced text. */
+export function abridged(map: BlockMap | null) {
+  const synced = map?.blocks.filter((b) => b.startMs != null) ?? [];
+  const skipped = synced.filter((b) => b.skipped).length;
+  return skipped > ABRIDGED_SKIPPED * synced.length;
+}
+
 /** The audio chapter playing at `ms`: its index, -1 before the first. */
 export const audioChapterAt = (list: AudioChapter[], ms: number) =>
   list.filter((c) => c.startMs <= ms).length - 1;
