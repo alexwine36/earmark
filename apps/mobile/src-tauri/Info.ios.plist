@@ -13,5 +13,8 @@
 	<!-- Asked before the first scan of the QR code from Settings › Devices. -->
 	<key>NSCameraUsageDescription</key>
 	<string>Earmark scans the code from Settings › Devices to connect to the server.</string>
+	<!-- Only HTTPS/TLS from the system: exempt, so TestFlight builds don't wait on the export question. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
