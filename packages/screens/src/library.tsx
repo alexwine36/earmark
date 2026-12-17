@@ -47,6 +47,9 @@ type Props = {
   onFilter: (filter: Filter | "") => void;
   /** The server's name (its host), to say which one can't be reached. */
   server?: string;
+  /** In the iPhone app, where a denied Local Network permission looks like an unreachable
+   * server and no retry fixes it. */
+  iPhone?: boolean;
 };
 
 export function LibraryScreen({
@@ -58,6 +61,7 @@ export function LibraryScreen({
   filter,
   onFilter,
   server,
+  iPhone,
 }: Props) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [scan, setScan] = useState<ScanStatus>();
@@ -130,6 +134,7 @@ export function LibraryScreen({
       <LoadFailed
         error={failed.error}
         server={server}
+        iPhone={iPhone}
         trying={tries > failed.tries}
         onRetry={() => setTries(failed.tries + 1)}
         onSettings={onSettings}
@@ -550,12 +555,14 @@ const FAILED: Record<Failure, { title: string; hint: string }> = {
 function LoadFailed({
   error,
   server,
+  iPhone,
   trying,
   onRetry,
   onSettings,
 }: {
   error: unknown;
   server?: string;
+  iPhone?: boolean;
   /** A try is on its way. */
   trying: boolean;
   onRetry: () => void;
@@ -566,7 +573,11 @@ function LoadFailed({
   return (
     <Alert
       title={kind === "unreachable" && server ? `Can't reach ${server}` : title}
-      hint={hint}
+      hint={
+        kind === "unreachable" && iPhone
+          ? `${hint} If the server is on your home network, allow Earmark in the iPhone's Settings › Privacy & Security › Local Network.`
+          : hint
+      }
     >
       <div className="mt-3 flex gap-2">
         {kind !== "signedOut" && (

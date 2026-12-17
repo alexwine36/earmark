@@ -427,6 +427,7 @@ export const Unreachable: Story = {
     const alert = await canvas.findByRole("alert");
     await expect(alert).toHaveTextContent("Can't reach earmark.example.com");
     await expect(alert).toHaveTextContent("same network or VPN");
+    await expect(alert).not.toHaveTextContent("Local Network");
     await expect(canvas.getByText(/No route to host/)).not.toBeVisible();
     await userEvent.click(canvas.getByText("Details"));
     await expect(canvas.getByText(/No route to host/)).toBeVisible();
@@ -435,9 +436,10 @@ export const Unreachable: Story = {
   },
 };
 
-/** Narrow, the details wrap instead of running off the screen. */
+/** In the iPhone app, narrow: the Local Network step too, and the details wrap instead of
+ * running off the screen. */
 export const UnreachableNarrow: Story = {
-  args: { server: "earmark.example.com", client: unreachable() },
+  args: { server: "earmark.example.com", client: unreachable(), iPhone: true },
   decorators: [
     (Story) => (
       <div style={{ width: 320 }}>
@@ -449,6 +451,7 @@ export const UnreachableNarrow: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByText("Details"));
     const alert = canvas.getByRole("alert");
+    await expect(alert).toHaveTextContent("Local Network");
     await expect(alert.scrollWidth).toBeLessThanOrEqual(alert.clientWidth);
   },
 };
