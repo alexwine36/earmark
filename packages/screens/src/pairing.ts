@@ -4,6 +4,26 @@
  * or the deep link.
  */
 
+/** Where the app remembers the last link it handled, in session storage. */
+const LAST_LINK = "earmark:last-link";
+
+/** Storage as the app uses it: session storage, which outlives a reload, not a launch. */
+type Remembers = Pick<Storage, "getItem" | "setItem">;
+
+/** Notes that the app handled `link` (opened, scanned, or from the browser). */
+export function handled(link: string, storage: Remembers) {
+  storage.setItem(LAST_LINK, link);
+}
+
+/**
+ * Whether the link the deep-link plugin gives at start (`getCurrent`) is new. The plugin
+ * gives the most recent link, the one handled before a reload included (Connect reloads),
+ * and a code works once: handling it again would only fail.
+ */
+export function isNewLink(link: string, storage: Remembers) {
+  return storage.getItem(LAST_LINK) !== link;
+}
+
 /** The link the QR code holds: the server to connect to, and the one-time pairing code. */
 export const connectLink = (server: string, code: string) =>
   `earmark://connect?${new URLSearchParams({ server, pair: code })}`;

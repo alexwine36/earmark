@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import {
   connectLink,
+  handled,
   inTheClear,
+  isNewLink,
   readConnectLink,
   serverHost,
 } from "./pairing";
@@ -68,4 +70,19 @@ test("the user is shown the host, as the DNS sees it, and nothing that passes fo
     "ftp://earmark.example.com",
   ])
     expect(serverHost(lookalike)).toBeUndefined();
+});
+
+test("a link handled before a reload isn't handled again", () => {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+  };
+  const auth = "earmark://auth?code=c&state=s";
+  // Opened while the app ran (the browser's sign-in), then Connect reloaded the page,
+  // and the plugin gives the same link as the current one.
+  expect(isNewLink(auth, storage)).toBe(true);
+  handled(auth, storage);
+  expect(isNewLink(auth, storage)).toBe(false);
+  expect(isNewLink(connectLink("https://x.example", "p"), storage)).toBe(true);
 });

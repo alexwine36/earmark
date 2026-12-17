@@ -810,11 +810,15 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn refreshing_rotates_and_an_old_refresh_token_signs_the_device_out() {
         let (s, app) = server(on());
-        set_up(&s, &app).await;
+        let ada = set_up(&s, &app).await;
         let first = tokens(&app).await;
+        let listed = || call(&app, "GET", "/api/me/devices", Some(&ada), None);
+        let id = listed().await.body[0]["id"].clone();
         let a = grant(&app, refresh(&first)).await;
         assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
         let second = a.body;
+        // The device keeps its id: Settings revokes what it listed before the refresh.
+        assert_eq!(listed().await.body[0]["id"], id);
         assert_ne!(second["refreshToken"], first["refreshToken"]);
         assert_eq!(
             status(&app, "/api/library", &first).await,

@@ -9,7 +9,7 @@ import {
 } from "@repo/screens/book-page";
 import { httpClient } from "@repo/screens/http-client";
 import { LibraryScreen } from "@repo/screens/library";
-import { readConnectLink } from "@repo/screens/pairing";
+import { handled, isNewLink, readConnectLink } from "@repo/screens/pairing";
 import { AppearanceSettings } from "@repo/screens/settings";
 import { ConfirmConnect, ConnectScreen } from "@repo/screens/sign-in";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -43,13 +43,6 @@ const { client, createPlayer } = httpClient(base, forget);
 
 /** Signed in, waiting for "Connect to <server> as <username>?". */
 type Asked = { server: string; username: string };
-
-/**
- * Where the link that launched the app is remembered once handled: the plugin gives it again
- * after every reload (StrictMode's second effect, Connect, a sign-out), and a code works once.
- * Session storage outlives a reload, not a fresh launch.
- */
-const LAUNCH_LINK = "earmark:launch-link";
 
 /**
  * Signs in with what a link brings: a QR code's `earmark://connect` (the camera or the
@@ -99,16 +92,18 @@ function App() {
       if (url !== null) loadPreferences();
     });
     // The link that launched the app, once, then each one opened while it runs.
+    // The current link, unless it was handled before a reload (StrictMode's second
+    // effect, Connect, a sign-out); then each one opened while the app runs.
+    const opened = (link: string | undefined) => {
+      if (!link) return;
+      handled(link, sessionStorage);
+      open(async () => link);
+    };
     getCurrent().then((urls) => {
       const link = urls?.[0];
-      if (!link || sessionStorage.getItem(LAUNCH_LINK) === link) return;
-      sessionStorage.setItem(LAUNCH_LINK, link);
-      open(async () => link);
+      if (link && isNewLink(link, sessionStorage)) opened(link);
     });
-    const off = onOpenUrl((urls) => {
-      const link = urls[0];
-      if (link) open(async () => link);
-    });
+    const off = onOpenUrl((urls) => opened(urls[0]));
     return () => {
       off.then((stop) => stop());
     };

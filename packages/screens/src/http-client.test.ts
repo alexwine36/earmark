@@ -43,3 +43,16 @@ test.each(["signed_out", "bad_key"])(
     expect(out).toBe(1);
   },
 );
+
+test("revoking a device that's already gone is done, not an error", async () => {
+  let status = 404;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { code: "not_found", message: "no such device" },
+      { status },
+    )) as unknown as typeof fetch;
+  const { client } = httpClient(base, () => {});
+  await client.revokeDevice("2");
+  status = 500;
+  await expect(client.revokeDevice("2")).rejects.toThrow();
+});
