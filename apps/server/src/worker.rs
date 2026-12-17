@@ -213,6 +213,98 @@ mod tests {
     use super::*;
     use crate::tests::Lock;
 
+    fn worker(conn: Connection) -> Worker {
+        Worker {
+            state: AppState::new(conn, PathBuf::new(), crate::auth::Config::off()),
+            cfg: Arc::new(Config {
+                engine: "whisper-cpp".into(),
+                model: "tiny.en".into(),
+                workers: 1,
+            }),
+            policy: Policy::default(),
+            runner: Runner::default(),
+        }
+    }
+
+    /// A spec as `worker()` plans it: one audio file of `ms`.
+    fn spec(epub: &str, mp3: &str, ms: u64) -> BookSpec {
+        BookSpec {
+            engine: "whisper-cpp".into(),
+            model: "tiny.en".into(),
+            language: "en".into(),
+            epub: epub.into(),
+            audio: vec![AudioFile {
+                path: mp3.into(),
+                ms,
+            }],
+        }
+    }
+
+    fn status(w: &Worker, id: db::BookId) -> LibraryStatus {
+        db::book(&w.db(), db::FIRST_ADMIN, id)
+            .unwrap()
+            .unwrap()
+            .book
+            .status
+    }
+
+    /// #27: the step that ends a book's last round asks for no idle, and the next step
+    /// plans the queued book, so it starts at once.
+    #[test]
+    fn the_step_after_a_ready_round_plans_the_next_queued_book() {
+        let dir = std::env::temp_dir().join(format!("earmark-next-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |name: &str| dir.join(name).to_str().unwrap().to_string();
+        for name in ["a.epub", "b.epub"] {
+            crate::tests::tiny_epub(&dir.join(name), "First words.", b"PNG");
+        }
+        audio::ffmpeg(|c| {
+            c.args([
+                "-f",
+                "lavfi",
+                "-t",
+                "0.1",
+                "-i",
+                "anullsrc=r=8000:cl=mono",
+                "-y",
+            ])
+            .arg(dir.join("b.mp3"))
+        })
+        .unwrap();
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        let books = [
+            db::test_book("a", &[&p("a.epub")], &[&p("a.mp3")]),
+            db::test_book("b", &[&p("b.epub")], &[&p("b.mp3")]),
+        ];
+        db::replace_library(&mut conn, &books).unwrap();
+        // a is planned and its only chunk heard the book's words: its round ends Ready.
+        let a = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
+        let spec = spec(&p("a.epub"), &p("a.mp3"), 1_000);
+        db::save_plan(&mut conn, &a, &spec, &[0], 1_000).unwrap();
+        let l = db::lease_job(&conn, now(), LEASE_SECS).unwrap().unwrap();
+        let heard = pipeline::ChunkResult {
+            start_ms: 0,
+            dur_ms: 1_000,
+            text: "First words.".into(),
+            hit: Some(index::Hit {
+                block: 1,
+                offset: 0,
+                score: 1.0,
+            }),
+            decode_ms: 0,
+            transcribe_ms: 0,
+        };
+        db::finish_job(&conn, l.id, Ok(Some(heard))).unwrap();
+        let mut w = worker(conn);
+        assert!(w.step().unwrap(), "busy: no idle after a's last round");
+        assert_eq!(status(&w, a.id), LibraryStatus::Ready);
+        assert!(w.step().unwrap());
+        let b = db::lease_job(&w.db(), now(), LEASE_SECS)
+            .unwrap()
+            .expect("b's first pass");
+        assert_eq!(b.job.book.audio[0].path, p("b.mp3"));
+    }
+
     /// An unwritable model cache without the model: after its tries, the book stops once,
     /// needing attention with a reason that names the cache, and no other chunk is tried.
     #[test]
@@ -229,37 +321,12 @@ mod tests {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
         let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
-        let spec = BookSpec {
-            engine: "whisper-cpp".into(),
-            model: "tiny.en".into(),
-            language: "en".into(),
-            epub: "/a.epub".into(),
-            audio: vec![AudioFile {
-                path: "/a.mp3".into(),
-                ms: 60_000,
-            }],
-        };
+        let spec = spec("/a.epub", "/a.mp3", 60_000);
         db::save_plan(&mut conn, &c, &spec, &[0, 20_000, 40_000], 20_000).unwrap();
-        let mut w = Worker {
-            state: AppState::new(conn, PathBuf::new(), crate::auth::Config::off()),
-            cfg: Arc::new(Config {
-                engine: spec.engine.clone(),
-                model: spec.model.clone(),
-                workers: 1,
-            }),
-            policy: Policy::default(),
-            runner: Runner::default(),
-        };
-        let status = |w: &Worker| {
-            db::book(&w.db(), db::FIRST_ADMIN, c.id)
-                .unwrap()
-                .unwrap()
-                .book
-                .status
-        };
+        let mut w = worker(conn);
         for _ in 0..2 {
             w.step().unwrap();
-            assert_eq!(status(&w), LibraryStatus::Processing, "tried again");
+            assert_eq!(status(&w, c.id), LibraryStatus::Processing, "tried again");
         }
         w.step().unwrap();
         assert!(
