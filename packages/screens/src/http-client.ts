@@ -85,8 +85,13 @@ export function httpClient(base: string, onSignedOut: () => void) {
     },
     devices: () => get("/api/me/devices"),
     revokeDevice: async (id) => {
-      await send("DELETE", `/api/me/devices/${encodeURIComponent(id)}`, null);
+      const url = `/api/me/devices/${encodeURIComponent(id)}`;
+      const res = await fetch(base + url, { method: "DELETE" });
+      // Already signed out (revoked elsewhere, or replaced by a new sign-in) is revoked.
+      if (res.status !== 404) await check(res);
     },
+    pairingCode: async () =>
+      (await send("POST", "/api/me/devices/pair", null)).json(),
     users: () => get("/api/admin/users"),
     createUser: async (u) => (await send("POST", "/api/admin/users", u)).json(),
     changeUser: async (id, change) =>

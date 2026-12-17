@@ -46,5 +46,18 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Earmark connects to the server on this network.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Earmark scans the code from Settings › Devices to connect to the server.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>earmark</string>
+			</array>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).earmark</string>
+		</dict>
+	</array>
 </dict>
 </plist>

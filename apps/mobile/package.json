@@ -13,6 +13,8 @@
     "@repo/screens": "workspace:*",
     "@repo/ui": "workspace:*",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-barcode-scanner": "^2",
+    "@tauri-apps/plugin-deep-link": "^2",
     "react": "^19",
     "react-dom": "^19"
   },

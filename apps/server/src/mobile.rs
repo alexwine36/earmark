@@ -6,6 +6,9 @@
 //! Anyone can start a sign-in and send someone the link, so no code is made until the user
 //! has said yes to it on the page, in that browser (`confirm`): its cookie is then needed to
 //! sign in with a password, to go to the provider, and for the code.
+//!
+//! A signed-in browser can also pair the app (`pair`): Settings › Devices shows a QR code
+//! with a one-time pairing code, which the app trades for tokens the same way.
 
 use std::time::{Duration, Instant};
 
@@ -19,14 +22,15 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use types::{
-    Device, MobileGrant, MobilePending, MobileSignIn, MobileSignedIn, MobileTokens, SignIn,
+    Device, MobileGrant, MobilePending, MobileSignIn, MobileSignedIn, MobileTokens, PairingCode,
+    SignIn,
 };
 
 use crate::{
     ApiError, Shared,
     auth::{
-        self, APP_PREFIX, ClientIp, Expiring, Outcome, failure, random, same, server_error,
-        token_hash,
+        self, APP_PREFIX, ClientIp, Expiring, Outcome, Session, failure, random, same,
+        server_error, token_hash,
     },
     db::{self, User},
     internal, now,
@@ -38,6 +42,9 @@ pub struct Mobile {
     starts: Expiring<Start>,
     /// One-time codes sent to the app, by their hash.
     codes: Expiring<Code>,
+    /// Pairing codes shown as a QR code, by their hash: the hash of the browser session that
+    /// showed it, so the code ends with that session (sign-out, a password reset).
+    pairs: Expiring<String>,
 }
 
 impl Mobile {
@@ -45,12 +52,16 @@ impl Mobile {
         Self {
             starts: Expiring::new(STARTS_WAIT),
             codes: Expiring::new(Duration::from_secs(60)),
+            pairs: Expiring::new(PAIR_WAIT),
         }
     }
 }
 
 /// How long a sign-in the app started waits for the user.
 const STARTS_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// How long a pairing code works: long enough to find the app and scan it.
+const PAIR_WAIT: Duration = Duration::from_secs(3 * 60);
 
 /// A sign-in the app started: where to return, what it said, and its PKCE challenge.
 struct Start {
@@ -375,24 +386,23 @@ pub async fn token(
             if !same(&challenge, &c.start.challenge) {
                 return Err(refused("the code verifier doesn't match the challenge"));
             }
-            let family = random(32);
-            let new = Tokens::new(&s, now, &family);
-            let made = db::create_device(
-                &s.db(),
-                c.user,
-                &c.start.device,
-                &token_hash(&family),
-                &new.stored(&ip),
-                c.id_token.as_deref(),
-                ages,
-            )
-            .map_err(server_error)?;
-            if !made {
-                return Err(refused("the account was turned off"));
-            }
-            let device = Some(c.start.device.as_str());
-            auth::audit(&s, &ip, db::Who::Id(c.user), "device_signed_in", device);
-            Ok(new.answer(&s))
+            let device = (c.user, c.start.device.as_str());
+            new_device(&s, &ip, device, c.id_token.as_deref(), "device_signed_in")
+        }
+        MobileGrant::Pair { code, device } => {
+            let device = auth::valid_name(&device, "device", "the device")?;
+            let session = s
+                .auth
+                .mobile
+                .pairs
+                .take(&token_hash(&code), Instant::now())
+                .ok_or_else(|| refused("the pairing code is unknown, used or expired"))?;
+            let max_age = s.auth.config.max_age();
+            let shown_by = db::session_user(&s.db(), &session, now, max_age);
+            let (user, _) = shown_by
+                .map_err(server_error)?
+                .ok_or_else(|| refused("the browser that showed the pairing code signed out"))?;
+            new_device(&s, &ip, (user.id, &device), None, "device_paired")
         }
         MobileGrant::Refresh { refresh_token } => {
             let Some((family, _)) = refresh_token.split_once('.') else {
@@ -416,6 +426,64 @@ pub async fn token(
             }
         }
     }
+}
+
+/// Signs the app in for `user` on a device it named, with its first tokens, unless the user
+/// was turned off meanwhile. `event`: how, for the audit log.
+fn new_device(
+    s: &Shared,
+    ip: &ClientIp,
+    (user, name): (i64, &str),
+    id_token: Option<&str>,
+    event: &str,
+) -> Result<Json<MobileTokens>, Response> {
+    let now = now();
+    let family = random(32);
+    let new = Tokens::new(s, now, &family);
+    let ages = (now, s.auth.config.refresh_secs);
+    let made = db::create_device(
+        &s.db(),
+        user,
+        name,
+        &token_hash(&family),
+        &new.stored(ip),
+        id_token,
+        ages,
+    )
+    .map_err(server_error)?;
+    if !made {
+        return Err(refused("the account was turned off"));
+    }
+    auth::audit(s, ip, db::Who::Id(user), event, Some(name));
+    Ok(new.answer(s))
+}
+
+/// A pairing code for the app, for Settings › Devices to show as a QR code. Only from a
+/// browser's session: a device or an API key mustn't make more devices.
+pub async fn pair(
+    Session(session): Session,
+    State(s): State<Shared>,
+    ip: ClientIp,
+    axum::Extension(user): axum::Extension<User>,
+) -> Result<Json<PairingCode>, Response> {
+    let now = Instant::now();
+    if let Err((wait, count)) = s.auth.pair_limit.attempt(&user.id.to_string(), now) {
+        eprintln!(
+            "pairing code refused: user {} made {count} in 15 minutes",
+            user.id
+        );
+        return Err(auth::rate_limited(wait));
+    }
+    let code = random(32);
+    if !s.auth.mobile.pairs.put(token_hash(&code), session, now) {
+        return Err(busy());
+    }
+    auth::audit(&s, &ip, db::Who::Id(user.id), "pair_code_created", None);
+    Ok(Json(PairingCode {
+        code,
+        server: s.auth.config.origin.clone(),
+        expires_in: PAIR_WAIT.as_secs(),
+    }))
 }
 
 /// The devices the caller is signed in on.
@@ -456,7 +524,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::auth::tests::{Answer, call, on, request, send, server, set_up, with_key};
+    use crate::auth::tests::{Answer, call, on, request, send, server, set_up, sign_in, with_key};
 
     pub(crate) const VERIFIER: &str = "a-verifier-the-app-keeps-to-itself-0123456789";
 
@@ -742,11 +810,15 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn refreshing_rotates_and_an_old_refresh_token_signs_the_device_out() {
         let (s, app) = server(on());
-        set_up(&s, &app).await;
+        let ada = set_up(&s, &app).await;
         let first = tokens(&app).await;
+        let listed = || call(&app, "GET", "/api/me/devices", Some(&ada), None);
+        let id = listed().await.body[0]["id"].clone();
         let a = grant(&app, refresh(&first)).await;
         assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
         let second = a.body;
+        // The device keeps its id: Settings revokes what it listed before the refresh.
+        assert_eq!(listed().await.body[0]["id"], id);
         assert_ne!(second["refreshToken"], first["refreshToken"]);
         assert_eq!(
             status(&app, "/api/library", &first).await,
@@ -895,6 +967,168 @@ pub(crate) mod tests {
         assert_eq!(
             status(&app, "/api/library", &ada_phone).await,
             StatusCode::UNAUTHORIZED
+        );
+    }
+
+    /// Bob, a reader Ada (`ada`: her cookie) adds, signed in: his id and cookie.
+    async fn bob(app: &Router, ada: &str) -> (String, String) {
+        let bob = json!({ "username": "bob", "email": null, "password": "bobs password", "role": "user" });
+        let made = call(app, "POST", "/api/admin/users", Some(ada), Some(bob)).await;
+        let cookie = sign_in(app, "bob", "bobs password").await.cookie();
+        (made.body["id"].as_str().unwrap().to_owned(), cookie)
+    }
+
+    /// A pairing code from `cookie`'s session, as Settings › Devices makes one.
+    async fn pairing(app: &Router, cookie: &str) -> Answer {
+        call(app, "POST", "/api/me/devices/pair", Some(cookie), None).await
+    }
+
+    fn pair(code: &Value) -> Value {
+        json!({ "grant": "pair", "code": code, "device": "Ada's iPhone" })
+    }
+
+    /// The QR code's pairing code signs the app in once, as the user who made it, and only
+    /// within three minutes.
+    #[tokio::test]
+    async fn a_pairing_code_works_once_for_its_user_and_expires() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        let (_, bob) = bob(&app, &ada).await;
+
+        let made = pairing(&app, &bob).await;
+        assert_eq!(made.status, StatusCode::OK, "{:?}", made.body);
+        assert_eq!(made.body["expiresIn"], 180);
+        assert_eq!(made.body["server"], Value::Null, "no PUBLIC_URL");
+        let a = grant(&app, pair(&made.body["code"])).await;
+        assert_eq!(a.status, StatusCode::OK, "{:?}", a.body);
+        // Bob's code is Bob's device, whoever's browser is around.
+        let me = with_token(&app, "GET", "/api/auth", &a.body).await.body;
+        assert_eq!(me["user"]["username"], "bob");
+        let again = grant(&app, pair(&made.body["code"])).await;
+        assert_eq!(
+            (again.status, again.code()),
+            (StatusCode::UNAUTHORIZED, "signed_out")
+        );
+        let made_up = grant(&app, pair(&json!("made-up"))).await;
+        assert_eq!(made_up.status, StatusCode::UNAUTHORIZED);
+        let log = events(&s);
+        assert!(log.contains(&("pair_code_created".into(), None)));
+        assert!(log.contains(&("device_paired".into(), Some("Ada's iPhone".into()))));
+
+        // Three minutes, then it's gone.
+        let code = pairing(&app, &ada).await.body["code"].clone();
+        let hash = token_hash(code.as_str().unwrap());
+        let late = Instant::now() + PAIR_WAIT;
+        assert_eq!(s.auth.mobile.pairs.take(&hash, late), None);
+
+        // The device's name is checked as at a sign-in's start.
+        let code = pairing(&app, &ada).await.body["code"].clone();
+        let unnamed = json!({ "grant": "pair", "code": code, "device": " " });
+        assert_eq!(grant(&app, unnamed).await.code(), "device");
+    }
+
+    #[tokio::test]
+    async fn a_turned_off_users_pairing_code_fails() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        let (id, bob) = bob(&app, &ada).await;
+        let code = pairing(&app, &bob).await.body["code"].clone();
+        let uri = format!("/api/admin/users/{id}");
+        let off = json!({ "role": null, "disabled": true });
+        call(&app, "PATCH", &uri, Some(&ada), Some(off)).await;
+        let a = grant(&app, pair(&code)).await;
+        assert_eq!(
+            (a.status, a.code()),
+            (StatusCode::UNAUTHORIZED, "signed_out")
+        );
+        assert!(!events(&s).iter().any(|(e, _)| e == "device_paired"));
+    }
+
+    /// A code ends with the browser session that showed it: at its sign-out, and when the
+    /// user's password is reset (which signs them out everywhere).
+    #[tokio::test]
+    async fn a_pairing_code_ends_with_the_session_that_showed_it() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        let (id, bob) = bob(&app, &ada).await;
+        let code = pairing(&app, &bob).await.body["code"].clone();
+        call(&app, "POST", "/api/auth/sign-out", Some(&bob), None).await;
+        let a = grant(&app, pair(&code)).await;
+        assert_eq!(
+            (a.status, a.code()),
+            (StatusCode::UNAUTHORIZED, "signed_out")
+        );
+
+        let bob = sign_in(&app, "bob", "bobs password").await.cookie();
+        let code = pairing(&app, &bob).await.body["code"].clone();
+        let reset = json!({ "password": "a new password" });
+        let uri = format!("/api/admin/users/{id}/password");
+        let a = call(&app, "PUT", &uri, Some(&ada), Some(reset)).await;
+        assert!(a.status.is_success(), "{:?}", a.body);
+        assert_eq!(
+            grant(&app, pair(&code)).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(!events(&s).iter().any(|(e, _)| e == "device_paired"));
+    }
+
+    /// A device or an API key can't make more devices, another site can't make a code, and
+    /// a user makes a few at most before waiting.
+    #[tokio::test]
+    async fn only_the_users_own_browser_makes_a_few_pairing_codes() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        let phone = tokens(&app).await;
+        let by_phone = with_token(&app, "POST", "/api/me/devices/pair", &phone).await;
+        assert_eq!(
+            (by_phone.status, by_phone.code()),
+            (StatusCode::FORBIDDEN, "session_required")
+        );
+        let key = json!({ "name": "script", "expiresAt": null });
+        let key = call(&app, "POST", "/api/me/keys", Some(&ada), Some(key)).await;
+        let by_key = send(
+            &app,
+            with_key(
+                "POST",
+                "/api/me/devices/pair",
+                key.body["key"].as_str().unwrap(),
+            ),
+        )
+        .await;
+        assert_eq!(by_key.code(), "session_required");
+        let mut req = request("POST", "/api/me/devices/pair", Some(&ada), None);
+        req.headers_mut()
+            .insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        assert_eq!(send(&app, req).await.status, StatusCode::FORBIDDEN);
+
+        for _ in 0..5 {
+            assert_eq!(pairing(&app, &ada).await.status, StatusCode::OK);
+        }
+        let a = pairing(&app, &ada).await;
+        assert_eq!(
+            (a.status, a.code()),
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+        );
+    }
+
+    /// When the codes waiting are at the cap, a new one is refused, not dropped later.
+    #[tokio::test]
+    async fn a_pairing_code_past_the_cap_is_refused() {
+        let (s, app) = server(on());
+        let ada = set_up(&s, &app).await;
+        for n in 0..auth::MAX_TRACKED {
+            let session = String::new();
+            assert!(
+                s.auth
+                    .mobile
+                    .pairs
+                    .put(n.to_string(), session, Instant::now())
+            );
+        }
+        let a = pairing(&app, &ada).await;
+        assert_eq!(
+            (a.status, a.code()),
+            (StatusCode::SERVICE_UNAVAILABLE, "oidc_busy")
         );
     }
 }

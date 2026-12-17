@@ -228,6 +228,7 @@ fn router(state: Shared) -> Router {
         .route("/api/me/oidc/connect", get(oidc::connect))
         .route("/api/me/devices", get(mobile::devices))
         .route("/api/me/devices/{id}", delete(mobile::revoke_device))
+        .route("/api/me/devices/pair", post(mobile::pair))
         .route("/api/admin/audit", get(admin::audit_log))
         .route(
             "/api/admin/users",

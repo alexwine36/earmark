@@ -1,4 +1,4 @@
-import { syncPreferences } from "@repo/screens/account";
+import { errorMessage, syncPreferences } from "@repo/screens/account";
 import { APPEARANCE_KEY, watchTheme } from "@repo/screens/appearance";
 import { BookScreen } from "@repo/screens/book";
 import {
@@ -9,10 +9,17 @@ import {
 } from "@repo/screens/book-page";
 import { httpClient } from "@repo/screens/http-client";
 import { LibraryScreen } from "@repo/screens/library";
+import { handled, isNewLink, readConnectLink } from "@repo/screens/pairing";
 import { AppearanceSettings } from "@repo/screens/settings";
-import { ConnectScreen } from "@repo/screens/sign-in";
+import { ConfirmConnect, ConnectScreen } from "@repo/screens/sign-in";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { StrictMode, useEffect, useState } from "react";
+import {
+  Format,
+  requestPermissions,
+  scan,
+} from "@tauri-apps/plugin-barcode-scanner";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -20,7 +27,7 @@ import "./styles.css";
 watchTheme(APPEARANCE_KEY);
 
 /** Where requests go: the app's own protocol, which forwards them to the server with the
- * API key (src-tauri/src/lib.rs). */
+ * access token (src-tauri/src/lib.rs). */
 const base = convertFileSrc("", "earmark-server").replace(/\/$/, "");
 
 type Screen =
@@ -29,22 +36,36 @@ type Screen =
   | { to: "book"; id: string }
   | ({ to: "read"; id: string } & Opening);
 
-/** A key that stops working (revoked, expired) sends the app back to the first run. */
+/** Signed out (the device revoked, its tokens refused): back to the first run. */
 const forget = () => invoke("disconnect").then(() => location.reload());
 
 const { client, createPlayer } = httpClient(base, forget);
 
-/** Saves the server and key, and keeps them only if the server lets the key in. */
-async function connect(url: string, key: string) {
-  await invoke("connect", { url, key });
-  try {
-    const { user } = await client.auth();
-    if (!user) throw new Error("The server didn't accept that API key.");
-    syncPreferences(client, user);
-  } catch (e) {
-    await invoke("disconnect");
-    throw e;
-  }
+/** Signed in, waiting for "Connect to <server> as <username>?". */
+type Asked = { server: string; username: string };
+
+/**
+ * Signs in with what a link brings: a QR code's `earmark://connect` (the camera or the
+ * scanner), or the browser's `earmark://auth` back from its sign-in.
+ */
+async function signInWith(link: string): Promise<Asked | undefined> {
+  const pairing = readConnectLink(link);
+  if (pairing) return invoke("pair", pairing);
+  const url = new URL(link);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (url.protocol === "earmark:" && code && state)
+    return invoke("finish", { code, state });
+  throw new Error("That isn't a code from Earmark's Settings › Devices.");
+}
+
+/** Scans the QR code from Settings › Devices with the camera: the link it holds. */
+async function scanCode() {
+  if ((await requestPermissions()) !== "granted")
+    throw new Error(
+      "Earmark needs the camera to scan the code. Allow it in the iPhone's Settings › Earmark.",
+    );
+  return (await scan({ formats: [Format.QRCode] })).content;
 }
 
 /** The signed-in user's settings from the server, as the web app's shell loads them. */
@@ -53,58 +74,127 @@ const loadPreferences = () =>
 
 function App() {
   const [connected, setConnected] = useState<boolean>();
+  const [asked, setAsked] = useState<Asked>();
+  const [error, setError] = useState<string>();
   const [screen, go] = useState<Screen>({ to: "library" });
+  const open = useCallback(async (link: () => Promise<string>) => {
+    setError(undefined);
+    try {
+      const a = await signInWith(await link());
+      if (a) setAsked(a);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
   useEffect(() => {
     invoke<string | null>("server").then((url) => {
       setConnected(url !== null);
       if (url !== null) loadPreferences();
     });
-  }, []);
+    // The link that launched the app, once, then each one opened while it runs.
+    // The current link, unless it was handled before a reload (StrictMode's second
+    // effect, Connect, a sign-out); then each one opened while the app runs.
+    const opened = (link: string | undefined) => {
+      if (!link) return;
+      handled(link, sessionStorage);
+      open(async () => link);
+    };
+    getCurrent().then((urls) => {
+      const link = urls?.[0];
+      if (link && isNewLink(link, sessionStorage)) opened(link);
+    });
+    const off = onOpenUrl((urls) => opened(urls[0]));
+    return () => {
+      off.then((stop) => stop());
+    };
+  }, [open]);
 
   if (connected === undefined) return null;
+  if (asked)
+    return (
+      <ConfirmConnect
+        server={asked.server}
+        username={asked.username}
+        // The library, settings and theme start over for the server just connected to.
+        onConnect={() => invoke("keep").then(() => location.reload())}
+        onCancel={() =>
+          invoke("discard")
+            .catch(console.warn)
+            .finally(() => setAsked(undefined))
+        }
+      />
+    );
   if (!connected)
     return (
-      <ConnectScreen onConnect={connect} onDone={() => setConnected(true)} />
+      <ConnectScreen
+        error={error}
+        onScan={() => open(scanCode)}
+        onBrowser={(server) => invoke("browser", { server })}
+      />
     );
-  switch (screen.to) {
-    case "library":
-      return (
-        <LibraryScreen
-          client={client}
-          onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
-          onBook={(id) => go({ to: "book", id })}
-          onSettings={() => go({ to: "settings" })}
-        />
-      );
-    case "settings":
-      return <AppearanceSettings onBack={() => go({ to: "library" })} />;
-    case "book":
-      return (
-        <BookPage
-          key={screen.id}
-          client={client}
-          bookId={screen.id}
-          onOpen={(mode, at) =>
-            go({ to: "read", id: screen.id, ...opening(mode, at) })
-          }
-          onBook={(id) => go({ to: "book", id })}
-          onBack={() => go({ to: "library" })}
-        />
-      );
-    case "read":
-      return (
-        <BookScreen
-          key={screen.id}
-          client={client}
-          createPlayer={createPlayer}
-          bookId={screen.id}
-          mode={screen.mode}
-          block={screen.block}
-          ms={screen.ms}
-          onOpened={() => go({ to: "read", id: screen.id, ...spent(screen) })}
-          onBack={() => go({ to: "book", id: screen.id })}
-        />
-      );
+  return (
+    <>
+      {error && (
+        // A link that failed while connected: the screens below stay as they were.
+        <div
+          role="alert"
+          className="fixed inset-x-4 top-[calc(env(safe-area-inset-top)+0.5rem)] z-50 flex items-start gap-3 rounded-md bg-destructive p-3 text-sm text-white shadow-lg"
+        >
+          <p className="flex-1">{error}</p>
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => setError(undefined)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {page()}
+    </>
+  );
+
+  function page() {
+    switch (screen.to) {
+      case "library":
+        return (
+          <LibraryScreen
+            client={client}
+            onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
+            onBook={(id) => go({ to: "book", id })}
+            onSettings={() => go({ to: "settings" })}
+          />
+        );
+      case "settings":
+        return <AppearanceSettings onBack={() => go({ to: "library" })} />;
+      case "book":
+        return (
+          <BookPage
+            key={screen.id}
+            client={client}
+            bookId={screen.id}
+            onOpen={(mode, at) =>
+              go({ to: "read", id: screen.id, ...opening(mode, at) })
+            }
+            onBook={(id) => go({ to: "book", id })}
+            onBack={() => go({ to: "library" })}
+          />
+        );
+      case "read":
+        return (
+          <BookScreen
+            key={screen.id}
+            client={client}
+            createPlayer={createPlayer}
+            bookId={screen.id}
+            mode={screen.mode}
+            block={screen.block}
+            ms={screen.ms}
+            onOpened={() => go({ to: "read", id: screen.id, ...spent(screen) })}
+            onBack={() => go({ to: "book", id: screen.id })}
+          />
+        );
+    }
   }
 }
 

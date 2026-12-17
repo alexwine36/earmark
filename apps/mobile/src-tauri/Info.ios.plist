@@ -10,5 +10,8 @@
 	<!-- Shown when the app first reaches a server on the home network. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Earmark connects to the server on this network.</string>
+	<!-- Asked before the first scan of the QR code from Settings › Devices. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Earmark scans the code from Settings › Devices to connect to the server.</string>
 </dict>
 </plist>

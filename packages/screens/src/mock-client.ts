@@ -395,6 +395,7 @@ export function mockClient(
   // The server's rules the screens show: the last admin stays, a username is taken once.
   let keys: ApiKey[] = [];
   let devices = mockDevices();
+  let pairs = 0;
   let users = mockUsers();
   let marks = book.bookmarks ?? [];
   let decisions = mockDecisions;
@@ -458,6 +459,11 @@ export function mockClient(
     revokeDevice: async (id) => {
       devices = devices.filter((d) => d.id !== id);
     },
+    pairingCode: async () => ({
+      code: `mock-pair-${++pairs}`,
+      server: "https://earmark.example.com",
+      expiresIn: 180,
+    }),
     users: async () => ({
       users,
       oidc: {

@@ -230,6 +230,8 @@ const EVENTS: Record<string, string> = {
   sign_out: "signed out",
   key_created: "created an API key",
   key_revoked: "revoked an API key",
+  pair_code_created: "showed a code to connect a phone",
+  device_paired: "connected a phone",
   oidc_linked: "connected the provider",
   oidc_link_failed: "failed to connect the provider",
   oidc_unlinked: "unlinked the provider from",

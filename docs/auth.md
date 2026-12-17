@@ -516,6 +516,14 @@ Every refused grant is `401 {code: "signed_out"}`; the reason is in the server's
 
 **Devices.** Each app sign-in is a session (`device` set; see the v23 data model): Settings › Account › Devices lists them for their user, with the name the app gave, when it signed in, and when and from where (`TRUSTED_PROXIES` applies) it last got tokens. Revoke ends one at once. An admin's Users list shows each user's count with **Sign out N devices**, which asks for a second click. Devices end with the user's other sessions: at a password reset, when the user is turned off (and stay ended when they're turned back on) or deleted, and, for a device signed in through the provider, when the identity is unlinked. Like an API key, an access token can't make or revoke API keys or connect an identity (`403 session_required`). It can list and revoke devices.
 
+**Pairing with a QR code** ([#99](https://github.com/alexwine36/earmark/issues/99)). A signed-in browser's Settings › Devices › Connect a phone makes a pairing code (`POST /api/me/devices/pair` → `PairingCode {code, server, expiresIn}`) and shows `earmark://connect?server=<server>&pair=<code>` as a QR code. `server` is `PUBLIC_URL`'s origin, or `null`: then the page's own origin. The app trades it for tokens with `{"grant": "pair", "code": "…", "device": "<name>"}`, which makes a device like any other sign-in.
+- Only a browser's session makes a code (`403 session_required` for an access token or an API key): a device mustn't make more devices. It is a POST, so `check_origin` guards it.
+- The code is 32 random bytes, kept hashed in memory, and works once within 3 minutes. It is bound to the browser session that showed it, and the device is that session's user's: when the session ends (sign-out, a password reset, the user turned off), so does the code. A restart voids every code. At 10,000 waiting, `503 oidc_busy`.
+- A user makes 5 codes in 15 minutes, then one per 30 seconds (`429 rate_limited`). Not configurable, like the other limits.
+- A turned-off user's code gets no tokens. A refused pairing is `401 signed_out`, as for every grant.
+- No PKCE: the code goes straight from the screen to the camera, never through a redirect another app could catch. Whoever can read the screen within the 3 minutes can pair, which is why the code stays hidden until **Show code**.
+- Audit log: `pair_code_created`, then `device_paired` (the device's name) when it is used.
+
 **What the app must handle** (for the app and QR pairing, #93 and #99):
 - Access tokens start with `ea_`. Anything else sent as `Bearer` is looked up as an API key (`ek_`).
 - `503 {code: "oidc_busy"}`: too many sign-ins are waiting (the start, or the code at the end). Try again in a minute.
@@ -531,7 +539,8 @@ Routes and their shapes (types in `crates/types`, so `@repo/bindings` has them):
 | `GET /api/auth/mobile/pending/{id}` | → `MobilePending {device}`, or `400 mobile_expired` |
 | `POST /api/auth/mobile/pending/{id}` | the user's yes → `204` and the `earmark_app_sign_in` cookie, or `400 mobile_expired` |
 | `POST /api/auth/mobile/sign-in` | `MobileSignIn {mobile, username, password}` → `MobileSignedIn {url}` |
-| `POST /api/auth/mobile/token` | `MobileGrant` (`{grant: "code", code, state, codeVerifier}` or `{grant: "refresh", refreshToken}`) → `MobileTokens {accessToken, refreshToken, expiresIn}` |
+| `POST /api/auth/mobile/token` | `MobileGrant` (`{grant: "code", code, state, codeVerifier}`, `{grant: "refresh", refreshToken}` or `{grant: "pair", code, device}`) → `MobileTokens {accessToken, refreshToken, expiresIn}` |
+| `POST /api/me/devices/pair` | a browser's session → `PairingCode {code, server, expiresIn}` |
 | `GET /api/me/devices` | → `Device[]` `{id, name, createdAt, lastUsedAt, ip}` |
 | `DELETE /api/me/devices/{id}` | → `204`, or `404` |
 | `DELETE /api/admin/users/{id}/devices` | admin → `204` |

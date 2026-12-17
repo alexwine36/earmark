@@ -10,6 +10,7 @@ import {
 } from "react";
 import { errorMessage, useAuth } from "./account";
 import type { DataClient, OidcSignIn } from "./client";
+import { inTheClear, serverHost } from "./pairing";
 
 /** The server's shortest password. */
 export const MIN_PASSWORD = 8;
@@ -244,24 +245,33 @@ export function SetupScreen({
 }
 
 /**
- * The mobile app's first run: the server's address and an API key made in the web app
- * (Settings › API keys). `onConnect` rejects with why it can't connect.
+ * The mobile app's first run: scan the QR code from Settings › Devices › Connect a phone,
+ * or sign in with the browser at the server's address. `error`: why the last try failed.
  */
 export function ConnectScreen({
-  onConnect,
-  onDone,
+  onScan,
+  onBrowser,
+  error,
 }: {
-  onConnect: (server: string, key: string) => Promise<unknown>;
-  onDone: () => void;
+  onScan: () => void;
+  onBrowser: (server: string) => Promise<unknown>;
+  error?: string;
 }) {
+  const [server, setServer] = useState("");
   return (
     <AccountForm
       title="Connect to the server"
-      intro="Enter the address you open Earmark at, and an API key from Settings › API keys there."
-      submit="Connect"
-      onSubmit={(f) => onConnect(f("server"), f("key"))}
-      onDone={onDone}
+      intro="On a computer, open Earmark's Settings › Devices › Connect a phone, and scan the code."
+      submit="Sign in with the browser"
+      error={error}
+      onSubmit={(f) => onBrowser(f("server"))}
     >
+      <Button type="button" size="lg" className="w-full" onClick={onScan}>
+        Scan QR code
+      </Button>
+      <p className="pt-2 text-sm text-muted-foreground">
+        Or sign in with the browser:
+      </p>
       <Field
         name="server"
         label="Server address"
@@ -270,15 +280,57 @@ export function ConnectScreen({
         autoComplete="url"
         autoCapitalize="none"
         placeholder="https://earmark.example.com"
+        value={server}
+        onChange={(e) => setServer(e.target.value)}
       />
-      <Field
-        name="key"
-        label="API key"
-        type="password"
-        autoComplete="off"
-        autoCapitalize="none"
-      />
+      <InTheClear server={server} />
     </AccountForm>
+  );
+}
+
+/**
+ * Before the app keeps tokens for `server`: "Connect to <server> as <user>?". The host is
+ * what to check, so it stands alone, in the ASCII form the DNS sees (no look-alike script).
+ */
+export function ConfirmConnect({
+  server,
+  username,
+  onConnect,
+  onCancel,
+}: {
+  server: string;
+  username: string;
+  onConnect: () => Promise<unknown>;
+  onCancel: () => void;
+}) {
+  return (
+    <AccountForm
+      title="Connect to this server?"
+      submit="Connect"
+      onSubmit={onConnect}
+      after={
+        <Button variant="ghost" className="w-full" onClick={onCancel}>
+          Cancel
+        </Button>
+      }
+    >
+      <p className="text-2xl font-semibold break-all">
+        {serverHost(server) ?? server}
+      </p>
+      <p className="text-muted-foreground">as {username}</p>
+      <InTheClear server={server} />
+    </AccountForm>
+  );
+}
+
+/** The warning for a plain `http://` server past the home network. */
+function InTheClear({ server }: { server: string }) {
+  if (!inTheClear(server)) return null;
+  return (
+    <p className="text-sm text-destructive">
+      This address starts with http://, so your sign-in would cross the internet
+      unencrypted. Use the server's https:// address if it has one.
+    </p>
   );
 }
 
@@ -299,14 +351,15 @@ function AccountForm<T>({
   submit: string;
   /** `field(name)`: what the form's field `name` holds. */
   onSubmit: (field: (name: string) => string) => Promise<T>;
-  onDone: (answer: T) => void;
-  /** Shown until the form is sent. */
+  onDone?: (answer: T) => void;
+  /** Shown until the form is sent; a new one shows again. */
   error?: string;
   /** Below the form: another way in. */
   after?: ReactNode;
   children?: ReactNode;
 }) {
   const [error, setError] = useState(shown);
+  useEffect(() => setError(shown), [shown]);
   const [busy, setBusy] = useState(false);
   const send = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -315,7 +368,10 @@ function AccountForm<T>({
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await onSubmit(field));
+      const answer = await onSubmit(field);
+      // Without `onDone` the screen stays (the browser opened): it can be sent again.
+      if (onDone) onDone(answer);
+      else setBusy(false);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -352,7 +408,7 @@ function Page({
   return (
     <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm flex-col justify-center gap-6 p-5">
       <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">{title}</h1>
+        <h1 className="text-2xl font-semibold break-words">{title}</h1>
         {intro && <p className="text-muted-foreground">{intro}</p>}
       </div>
       {children}

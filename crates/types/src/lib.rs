@@ -745,6 +745,22 @@ pub enum MobileGrant {
         #[serde(rename = "refreshToken")]
         refresh_token: String,
     },
+    /// A pairing code from the QR code in Settings › Devices (`PairingCode`), and the name
+    /// the app gives its device.
+    Pair { code: String, device: String },
+}
+
+/// `POST /api/me/devices/pair`: a one-time code for the app, shown as a QR code
+/// (`earmark://connect?server=<server>&pair=<code>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCode {
+    pub code: String,
+    /// `PUBLIC_URL`'s origin; none without it: the page's own origin is the server's.
+    pub server: Option<String>,
+    /// Seconds the code works.
+    #[specta(type = f64)]
+    pub expires_in: u64,
 }
 
 /// The app's tokens: `access_token` goes in `Authorization: Bearer`; `refresh_token` gets
@@ -981,6 +997,7 @@ mod tests {
             .register::<MobileSignedIn>()
             .register::<MobileGrant>()
             .register::<MobileTokens>()
+            .register::<PairingCode>()
             .register::<Device>()
             .register::<Users>()
             .register::<NewUser>()

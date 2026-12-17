@@ -346,7 +346,12 @@ export type Me = {
  *  `POST /api/auth/mobile/token`: the one-time code (with the `state` and the PKCE verifier
  *  the app started with), or a refresh token, for new tokens.
  */
-export type MobileGrant = { grant: "code"; code: string; state: string; codeVerifier: string } | { grant: "refresh"; refreshToken: string };
+export type MobileGrant = { grant: "code"; code: string; state: string; codeVerifier: string } | { grant: "refresh"; refreshToken: string } | 
+/**
+ *  A pairing code from the QR code in Settings › Devices (`PairingCode`), and the name
+ *  the app gives its device.
+ */
+{ grant: "pair"; code: string; device: string };
 
 /**
  *  `GET /api/auth/mobile/pending/{id}`: the sign-in the app started, for the page to ask
@@ -438,6 +443,18 @@ export type PairedBy =
 "series" | "titleAndAuthor" | 
 /**  The user paired them, or confirmed the pairing. */
 "manual";
+
+/**
+ *  `POST /api/me/devices/pair`: a one-time code for the app, shown as a QR code
+ *  (`earmark://connect?server=<server>&pair=<code>`).
+ */
+export type PairingCode = {
+	code: string,
+	/**  `PUBLIC_URL`'s origin; none without it: the page's own origin is the server's. */
+	server?: string | null,
+	/**  Seconds the code works. */
+	expiresIn: number | null,
+};
 
 /**
  *  Where a position is in its book, worked out by the client when it saves the position

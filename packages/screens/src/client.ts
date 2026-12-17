@@ -20,6 +20,7 @@ import type {
   NewBookmark,
   NewUser,
   OidcSignIn,
+  PairingCode,
   Position,
   Review,
   ReviewAction,
@@ -48,6 +49,7 @@ export type {
   MobilePending,
   Mode,
   OidcSignIn,
+  PairingCode,
   Position,
   Review,
   ReviewAction,
@@ -96,6 +98,8 @@ export interface DataClient {
   devices(): Promise<Device[]>;
   /** Signs one of them out: it stops working at once. */
   revokeDevice(id: string): Promise<void>;
+  /** A one-time code for the app to connect with, shown as a QR code (Connect a phone). */
+  pairingCode(): Promise<PairingCode>;
   /** Admins only, as are the rest: every user, and the URIs to register at the provider. */
   users(): Promise<Users>;
   createUser(user: NewUser): Promise<AdminUser>;
