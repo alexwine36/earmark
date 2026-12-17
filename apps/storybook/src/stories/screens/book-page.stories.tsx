@@ -756,3 +756,38 @@ export const SwitchingBooks: Story = {
     await expect(canvas.queryByText("The Slow Book")).toBeNull();
   },
 };
+
+/**
+ * A book in a series: the library's books of it in order, and the number it lacks as a
+ * quiet line. A book in it opens its page.
+ */
+export const InThisSeries: Story = {
+  args: {
+    client: mockClient(
+      undefined,
+      as(mockBooks.find((b) => b.id === "anne-2") as LibraryBook, false),
+    ),
+    bookId: "anne-2",
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Anne of Green Gables #2"),
+    ).toBeInTheDocument();
+    const row = within(
+      await canvas.findByRole("region", { name: "In this series" }),
+    );
+    const items = row.getAllByRole("listitem").map((li) => li.textContent);
+    await expect(items).toEqual([
+      expect.stringMatching(/#1Anne of Green Gables$/),
+      expect.stringMatching(/#2Anne of Avonlea$/),
+      "#3 not in library",
+      expect.stringMatching(/#4Anne of Windy Poplars$/),
+    ]);
+    await expect(
+      row.getByRole("button", { name: /Anne of Avonlea/ }),
+    ).toHaveAttribute("aria-current", "true");
+    await userEvent.click(row.getByRole("button", { name: /Green Gables/ }));
+    await expect(args.onBook).toHaveBeenCalledWith("anne-1");
+  },
+};

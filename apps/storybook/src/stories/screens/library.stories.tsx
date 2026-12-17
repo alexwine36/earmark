@@ -43,7 +43,7 @@ export const Compact: Story = {
     await expect(args.onOpen).toHaveBeenCalledWith("willows", "listen");
     await userEvent.click(canvas.getByRole("button", { name: /^Middlemarch/ }));
     await expect(args.onBook).toHaveBeenCalledWith("middlemarch");
-    await expect(canvas.getByText("5 books")).toBeInTheDocument();
+    await expect(canvas.getByText("8 books")).toBeInTheDocument();
     await userEvent.click(canvas.getByRole("radio", { name: "Needs review" }));
     await expect(canvas.getByText("1 book")).toBeInTheDocument();
     await expect(
@@ -183,6 +183,56 @@ export const AddedSort: Story = {
   },
 };
 
+/** Series: each series in order of its numbers, then the books in none; the number under the title. */
+export const SeriesSort: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.selectOptions(
+      await canvas.findByRole("combobox", { name: "Sort" }),
+      "series",
+    );
+    const titles = within(canvas.getByRole("list", { name: "Library" }))
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    await expect(titles.slice(0, 3)).toEqual([
+      expect.stringContaining("Anne of Green Gables #1"),
+      expect.stringContaining("Anne of Green Gables #2"),
+      expect.stringContaining("Anne of Green Gables #4"),
+    ]);
+  },
+};
+
+/**
+ * Anne of Green Gables finished, read last as an ebook: Continue offers #2, with Read in the
+ * cover's hue. #4 doesn't follow #2 (the library has no #3).
+ */
+export const UpNext: Story = {
+  args: {
+    client: mockClient(
+      mockBooks.map((b) =>
+        b.id === "anne-1"
+          ? { ...b, openedAt: 9, finishedAt: 9, mode: "read" as const }
+          : b,
+      ),
+    ),
+  },
+  play: async ({ args, canvasElement }) => {
+    const cont = within(
+      await within(canvasElement).findByRole("region", { name: "Continue" }),
+    );
+    await expect(cont.getByText("Up next")).toBeInTheDocument();
+    await expect(
+      cont.getByRole("heading", { name: "Anne of Avonlea" }),
+    ).toBeInTheDocument();
+    await expect(cont.getByText("Anne of Green Gables #2")).toBeInTheDocument();
+    await expect(cont.getByRole("button", { name: "Read" })).toHaveClass(
+      "bg-tint-button",
+    );
+    await userEvent.click(cont.getByRole("button", { name: "Read" }));
+    await expect(args.onOpen).toHaveBeenCalledWith("anne-2", "read");
+  },
+};
+
 export const Dark: Story = { globals: { theme: "dark" } };
 
 /** Nothing opened yet: no Continue, and the header stays moss. */
@@ -194,7 +244,7 @@ export const NothingOpened: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText("5 books");
+    await canvas.findByText("8 books");
     await expect(canvas.queryByRole("region", { name: "Continue" })).toBeNull();
     await userEvent.click(canvas.getByRole("radio", { name: "Reading" }));
     await expect(
