@@ -29,7 +29,8 @@ permissions:
 jobs:
   testflight:
     name: TestFlight
-    runs-on: macos-latest
+    # Xcode 27's iOS SDK: App Store Connect warns on older ones and refuses them from April 2027.
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       # Tauri's names for the key, which it passes to xcodebuild (-allowProvisioningUpdates).
