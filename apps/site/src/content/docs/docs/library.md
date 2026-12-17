@@ -10,9 +10,9 @@ Earmark reads your books straight from folders, in any layout. It never changes 
 
 `LIBRARY_DIRS` holds one or more folders, separated by `:`, searched all the way down. In Docker, `compose.yaml` mounts your folder at `/media/books` and sets `LIBRARY_DIRS` to it.
 
-- Each EPUB is an ebook.
-- Each M4B is an audiobook.
-- A folder's other audio files are one audiobook together: a book in parts, like `Leonardo da Vinci (23).mp3`. An audiobook ripped into `CD1`, `CD2` folders is one book too.
+- Each **EPUB** is an ebook.
+- Each **M4B** is an audiobook.
+- A folder's other audio files, such as MP3s, are one audiobook together: a book in parts, like `Leonardo da Vinci (23).mp3`. An audiobook ripped into `CD1`, `CD2` folders is one book too.
 - Hidden files and NAS housekeeping folders (`@eaDir`, `#recycle`) are skipped.
 
 ### Supported files
