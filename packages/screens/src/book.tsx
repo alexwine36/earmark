@@ -43,6 +43,7 @@ import {
 } from "./bookmarks";
 import { audioChapterAt, audioChapterSpan, placeOf } from "./chapters";
 import {
+  type ContentBlock,
   cover,
   coverSizes,
   type DataClient,
@@ -69,6 +70,10 @@ import {
   timeOf,
 } from "./sync";
 import { type Player, usePlayerState } from "./use-player";
+
+/** A block's text for the player's column; none for a picture (its alt text isn't prose). */
+const prose = (b: ContentBlock | undefined) =>
+  b?.kind === "image" ? "" : (b?.text ?? "");
 
 export { DEFAULT_SETTINGS, SETTINGS_KEY } from "./book-hooks";
 
@@ -454,9 +459,9 @@ function Book({
     () =>
       listening
         ? {
-            before: blocks[nowIndex - 1]?.text ?? "",
+            before: prose(blocks[nowIndex - 1]),
             sentences: sentences(blocks[nowIndex]?.text ?? ""),
-            after: blocks[nowIndex + 1]?.text ?? "",
+            after: prose(blocks[nowIndex + 1]),
           }
         : { before: "", sentences: [], after: "" },
     [blocks, nowIndex, listening],

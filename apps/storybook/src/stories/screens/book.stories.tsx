@@ -1079,6 +1079,42 @@ export const ListenWideSteady: Story = {
   decorators: bigWindow,
 };
 
+/** Into the next paragraph on a big window: it scrolls up into place, it never jumps. */
+export const ListenWideNextParagraph: Story = {
+  args: {
+    mode: "listen",
+    client: client(book({ index: 2, ms: start(3) - 3000, mode: "listen" })),
+  },
+  decorators: bigWindow,
+  play: async ({ canvasElement }) => {
+    const now = await within(canvasElement).findByTitle("Read from here");
+    const next = mockBook.content[3]?.text ?? "";
+    const reading = () => now.querySelector("mark")?.textContent ?? "";
+    // The next paragraph's place on screen: the column's last part, then the middle one.
+    const top = () =>
+      [...now.children]
+        .find((c) => c.textContent === next)
+        ?.getBoundingClientRect().top ?? 0;
+    await waitFor(() => expect(reading()).not.toBe(""));
+    await expect(next.startsWith(reading())).toBe(false);
+    // Where it was on the last frame, and where it is the moment the narrator gets to it.
+    let last = top();
+    let frame = requestAnimationFrame(function sample() {
+      last = top();
+      frame = requestAnimationFrame(sample);
+    });
+    const moved = await new Promise<number>((resolve) =>
+      new MutationObserver((_, o) => {
+        if (!next.startsWith(reading())) return;
+        o.disconnect();
+        resolve(top() - last);
+      }).observe(now, { subtree: true, childList: true, characterData: true }),
+    );
+    cancelAnimationFrame(frame);
+    await expect(Math.abs(moved)).toBeLessThan(2);
+  },
+};
+
 /** The sentence being read now opens the reader at it. */
 export const NowOpensReader: Story = {
   args: {

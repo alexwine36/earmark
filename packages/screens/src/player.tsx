@@ -19,6 +19,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -56,6 +57,12 @@ export function minutes(ms: number) {
 export function leftMs(end: number, ms: number, rate: number) {
   return Math.max(0, (end - ms) / (rate || 1));
 }
+
+/** How far `el` is from the top of `box`'s scrolled content, in px. */
+const topIn = (box: Element, el: Element) =>
+  box.scrollTop +
+  el.getBoundingClientRect().top -
+  box.getBoundingClientRect().top;
 
 /** The strong button on the tint (docs/ux.md, "Cover tint"). */
 const TINT_BUTTON =
@@ -108,9 +115,33 @@ export function PlayerView(p: PlayerViewProps) {
   const { player, span } = p;
   const error = usePlayerState(player, (pl) => pl.error);
   const { before, sentences, at, after } = p.now;
-  // Each sentence is scrolled to its scroll margin; kept mounted so focus on it isn't lost.
-  // By hand: scrollIntoView would scroll the page too.
+  // Kept mounted so focus on it isn't lost. Scrolled by hand: scrollIntoView would scroll the page too.
   const nowBox = useRef<HTMLDivElement>(null);
+  const paragraph = useRef<HTMLSpanElement>(null);
+  // The paragraph read last, and where it was in the box.
+  const last = useRef({ text: "", top: 0 });
+  const text = sentences.join("");
+  // When the narrator moves on, the paragraph read last becomes the one before (or after):
+  // follow it at once, before paint, so the text doesn't jump; then glide to the sentence.
+  // The column's room above and below lets it always scroll that far; the browser's own scroll
+  // anchoring is off, as it holds on to text nodes React rewrites in place.
+  useLayoutEffect(() => {
+    const box = nowBox.current;
+    if (!box || !paragraph.current) return;
+    const was = last.current;
+    const moved =
+      was.text !== text &&
+      [...(paragraph.current.parentElement?.children ?? [])].find(
+        (el) => was.text && el.textContent === was.text && el.checkVisibility(),
+      );
+    if (moved)
+      box.scrollTo({
+        top: box.scrollTop + topIn(box, moved) - was.top,
+        behavior: "instant",
+      });
+    last.current = { text, top: topIn(box, paragraph.current) };
+  });
+  // Each sentence is scrolled to its scroll margin.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the sentence changes
   useEffect(() => {
     const box = nowBox.current;
@@ -118,9 +149,7 @@ export function PlayerView(p: PlayerViewProps) {
     if (!box || !mark) return;
     box.scrollTo({
       top:
-        box.scrollTop +
-        mark.getBoundingClientRect().top -
-        box.getBoundingClientRect().top -
+        topIn(box, mark) -
         Number.parseFloat(getComputedStyle(mark).scrollMarginTop),
     });
   }, [at, sentences]);
@@ -166,26 +195,28 @@ export function PlayerView(p: PlayerViewProps) {
             sentence two lines down, gliding there. A longer one scrolls between fades. */}
         <div
           ref={nowBox}
-          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading text-(length:--now) leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] @3xl:h-[min(calc(10lh+1.5rem),40dvh)] @3xl:motion-safe:scroll-smooth @3xl:text-[length:calc(var(--now)*1.2)]"
+          className="mt-1 h-[min(calc(4lh+1.5rem),35dvh)] shrink-0 overflow-y-auto py-3 font-reading text-(length:--now) leading-snug [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] @3xl:h-[min(calc(10lh+1.5rem),40dvh)] @3xl:motion-safe:scroll-smooth [overflow-anchor:none] @3xl:text-[length:calc(var(--now)*1.2)]"
           style={{ "--now": `${p.fontSize * 1.25}px` } as CSSProperties}
         >
           <button
             type="button"
             title="Read from here"
             onClick={p.onRead}
-            className="w-full text-pretty italic text-tint-muted-foreground @3xl:text-left"
+            className="w-full text-pretty italic text-tint-muted-foreground @3xl:pt-[2lh] @3xl:pb-[10lh] @3xl:text-left"
           >
             <span aria-hidden className="mb-[0.5lh] hidden @3xl:block">
               {before}
             </span>
-            <span aria-hidden className="hidden @3xl:inline">
-              {sentences.slice(0, at).join("")}
-            </span>
-            <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
-              {sentences[at]}
-            </mark>
-            <span aria-hidden className="hidden @3xl:inline">
-              {sentences.slice(at + 1).join("")}
+            <span ref={paragraph} className="@3xl:block">
+              <span aria-hidden className="hidden @3xl:inline">
+                {sentences.slice(0, at).join("")}
+              </span>
+              <mark className="scroll-mt-3 bg-transparent text-tint-foreground @3xl:scroll-mt-[calc(2lh+0.75rem)]">
+                {sentences[at]}
+              </mark>
+              <span aria-hidden className="hidden @3xl:inline">
+                {sentences.slice(at + 1).join("")}
+              </span>
             </span>
             <span aria-hidden className="mt-[0.5lh] hidden @3xl:block">
               {after}

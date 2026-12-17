@@ -127,6 +127,13 @@ test("the sentence being read now", () => {
   expect(sentenceAt(all, 0.5)).toBe(1);
   expect(sentenceAt(all, 1)).toBe(2);
   expect(sentenceAt([], 0.5)).toBe(-1);
+  // Exactly at the end of the first sentence: the narrator is on the next one.
+  expect(sentenceAt(all, "Mole had been working. ".length / text.length)).toBe(
+    1,
+  );
+  // One sentence: it, all the way through.
+  expect(sentenceAt(["Up we go."], 0)).toBe(0);
+  expect(sentenceAt(["Up we go."], 1)).toBe(0);
 });
 
 test("Listen says in a line why it can't start", () => {
