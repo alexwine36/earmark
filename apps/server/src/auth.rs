@@ -548,6 +548,14 @@ enum Bearer<'a> {
     App(&'a str),
 }
 
+/// The app's access token, when it's the caller.
+pub fn app_token(headers: &HeaderMap) -> Option<&str> {
+    match bearer(headers)? {
+        Bearer::App(token) => Some(token),
+        Bearer::Key(_) => None,
+    }
+}
+
 fn bearer(headers: &HeaderMap) -> Option<Bearer<'_>> {
     let token = headers
         .get(header::AUTHORIZATION)?
@@ -987,11 +995,7 @@ pub async fn sign_out(
     ip: ClientIp,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let app = match bearer(&headers) {
-        Some(Bearer::App(token)) => Some(token),
-        _ => None,
-    };
-    let ended = match app.or_else(|| token(&headers)) {
+    let ended = match app_token(&headers).or_else(|| token(&headers)) {
         Some(token) => db::delete_session(&s.db(), &token_hash(token)).map_err(server_error)?,
         None => None,
     };

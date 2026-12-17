@@ -790,6 +790,8 @@ pub struct Device {
     pub last_used_at: u64,
     /// The address it last got them from, as `TRUSTED_PROXIES` lets the server see it.
     pub ip: Option<String>,
+    /// The device asking: the app's own entry in the list.
+    pub current: bool,
 }
 
 /// A user as the admin's Users list shows them.

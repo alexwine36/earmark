@@ -40,6 +40,18 @@ export function Devices({ client, app }: { client: DataClient; app?: App }) {
       )}
       <RevokeList
         items={devices}
+        title={(d) =>
+          d.current ? (
+            <>
+              {d.name}{" "}
+              <span className="font-normal text-muted-foreground">
+                · This device
+              </span>
+            </>
+          ) : (
+            d.name
+          )
+        }
         facts={(d) =>
           [
             `Signed in ${dateTime(d.createdAt)}`,

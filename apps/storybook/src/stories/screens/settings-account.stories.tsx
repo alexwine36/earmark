@@ -1,6 +1,7 @@
 import { APPEARANCE_KEY } from "@repo/screens/appearance";
 import {
   mockClient,
+  mockDevices,
   mockReader,
   mockSignedIn,
 } from "@repo/screens/mock-client";
@@ -174,10 +175,15 @@ export const Connect: Story = {
  */
 export const InTheApp: Story = {
   args: {
-    client: mockSignedIn({
-      user: mockReader,
-      oidc: { buttonText: "Sign in with Authentik", autoLaunch: false },
-    }),
+    client: {
+      ...mockSignedIn({
+        user: mockReader,
+        oidc: { buttonText: "Sign in with Authentik", autoLaunch: false },
+      }),
+      // The phone asking is the first.
+      devices: async () =>
+        mockDevices().map((d, i) => ({ ...d, current: i === 0 })),
+    },
     app: { server: "https://earmark.example.com", onWeb: fn() },
   },
   play: async ({ args, canvasElement }) => {

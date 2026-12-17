@@ -323,6 +323,7 @@ export const mockDevices = (): Device[] => [
     createdAt: 1_765_000_000,
     lastUsedAt: 1_765_800_000,
     ip: "203.0.113.9",
+    current: false,
   },
   {
     id: "2",
@@ -330,6 +331,7 @@ export const mockDevices = (): Device[] => [
     createdAt: 1_765_100_000,
     lastUsedAt: 1_765_400_000,
     ip: null,
+    current: false,
   },
 ];
 

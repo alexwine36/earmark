@@ -2415,18 +2415,23 @@ pub fn refresh_device(
 }
 
 /// The devices `user` is signed in on, last used first.
-pub fn devices(conn: &Connection, user: i64) -> rusqlite::Result<Vec<Device>> {
+pub fn devices(
+    conn: &Connection,
+    user: i64,
+    caller: Option<&str>,
+) -> rusqlite::Result<Vec<Device>> {
     conn.prepare(
-        "SELECT id, device, created_at, seen_at, ip FROM sessions
+        "SELECT id, device, created_at, seen_at, ip, token_hash IS ?2 FROM sessions
          WHERE user_id = ?1 AND device IS NOT NULL ORDER BY seen_at DESC, id DESC",
     )?
-    .query_map([user], |r| {
+    .query_map(params![user, caller], |r| {
         Ok(Device {
             id: r.get::<_, i64>(0)?.to_string(),
             name: r.get(1)?,
             created_at: r.get(2)?,
             last_used_at: r.get(3)?,
             ip: r.get(4)?,
+            current: r.get(5)?,
         })
     })?
     .collect()
@@ -3488,7 +3493,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(id, 1);
-        assert!(devices(&conn, FIRST_ADMIN).unwrap().is_empty());
+        assert!(devices(&conn, FIRST_ADMIN, None).unwrap().is_empty());
         drop(conn);
         remove_db(&path);
     }

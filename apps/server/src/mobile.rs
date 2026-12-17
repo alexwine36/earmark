@@ -490,8 +490,12 @@ pub async fn pair(
 pub async fn devices(
     State(s): State<Shared>,
     axum::Extension(user): axum::Extension<User>,
+    headers: HeaderMap,
 ) -> Result<Json<Vec<Device>>, ApiError> {
-    db::devices(&s.db(), user.id).map(Json).map_err(internal)
+    let caller = auth::app_token(&headers).map(auth::token_hash);
+    db::devices(&s.db(), user.id, caller.as_deref())
+        .map(Json)
+        .map_err(internal)
 }
 
 /// Signs one of the caller's devices out: its access token stops working at once.
@@ -897,6 +901,12 @@ pub(crate) mod tests {
             .await
             .body;
         assert_eq!(listed[0]["name"], "Ada's iPhone");
+        // Only the device asking is "this device": not to the browser, but to the phone.
+        assert_eq!(listed[0]["current"], false);
+        let own = with_token(&app, "GET", "/api/me/devices", &phone)
+            .await
+            .body;
+        assert_eq!(own[0]["current"], true);
         let id = listed[0]["id"].as_str().unwrap();
         let uri = format!("/api/me/devices/{id}");
         let a = call(&app, "DELETE", &uri, Some(&ada), None).await;

@@ -199,6 +199,8 @@ export type Device = {
 	lastUsedAt: number | null,
 	/**  The address it last got them from, as `TRUSTED_PROXIES` lets the server see it. */
 	ip?: string | null,
+	/**  The device asking: the app's own entry in the list. */
+	current: boolean,
 };
 
 /**  A book's format. */
