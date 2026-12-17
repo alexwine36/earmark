@@ -177,20 +177,8 @@ pub fn resolve(
         max_gap_ms: p.max_gap_ms,
         max_speech_chars_per_sec: p.max_speech_chars_per_sec,
     };
-    let rate = r.mean_rate();
     for b in 0..n_blocks {
-        let (s, e) = (block_starts[b], block_starts[b + 1]);
-        // Anchors are strictly increasing in offset.
-        let k = r.anchors.partition_point(|a| a.1 < s);
-        let anchored = r.anchors.get(k).filter(|a| a.1 < e).copied();
-        r.times[b] = r.char_to_time(s);
-        if let Some((t, off)) = anchored {
-            r.states[b] = State::Anchored;
-            // First anchored block has no anchor before it; back off at the mean rate.
-            r.times[b].get_or_insert(t.saturating_sub(((off - s) as f64 / rate) as u64));
-        } else if r.times[b].is_some() {
-            r.states[b] = State::Guessed;
-        }
+        r.place(b, block_starts[b], block_starts[b + 1]);
     }
     r
 }
@@ -261,6 +249,25 @@ impl Resolution {
     fn paused_by(&self, off: u32) -> u64 {
         let k = self.pauses.partition_point(|p| p.0 <= off);
         k.checked_sub(1).map_or(0, |k| self.pauses[k].1)
+    }
+
+    /// Sets block `b`'s time and state from where it's read, chars `s..e`.
+    pub fn place(&mut self, b: usize, s: u32, e: u32) {
+        // Anchors are strictly increasing in offset.
+        let k = self.anchors.partition_point(|a| a.1 < s);
+        let anchored = self.anchors.get(k).filter(|a| a.1 < e).copied();
+        let mut time = self.char_to_time(s);
+        self.states[b] = if let Some((t, off)) = anchored {
+            // First anchored block has no anchor before it; back off at the mean rate.
+            let rate = self.mean_rate();
+            time.get_or_insert(t.saturating_sub(((off - s) as f64 / rate) as u64));
+            State::Anchored
+        } else if time.is_some() {
+            State::Guessed
+        } else {
+            State::Unresolved
+        };
+        self.times[b] = time;
     }
 
     pub fn char_to_time(&self, off: u32) -> Option<u64> {

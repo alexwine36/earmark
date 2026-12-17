@@ -204,6 +204,8 @@ pub struct Narration {
     starts: Vec<u32>,
     /// (index offset, narrated offset) where each stretch read in book order starts, sorted.
     runs: Vec<(u32, u32)>,
+    /// (block, narrated start, narrated end) of each note read at its reference.
+    notes: Vec<(usize, u32, u32)>,
 }
 
 /// The narrator's pause before a paragraph and before a heading, fitted to the dense check
@@ -223,7 +225,8 @@ impl Narration {
                 notes[r].push((at, k));
             }
         }
-        let (mut starts, mut runs, mut pos) = (Vec::new(), Vec::new(), 0);
+        let (mut starts, mut runs, mut read_notes, mut pos) =
+            (Vec::new(), Vec::new(), Vec::new(), 0);
         let mut read = |from: u32, to: u32, pos: &mut u32| {
             if to > from {
                 runs.push((from, *pos));
@@ -240,14 +243,20 @@ impl Narration {
             for &(at, k) in notes.iter() {
                 let at = (s[b] + at).min(s[b + 1]);
                 read(from, at, &mut pos);
+                let note_at = pos;
                 read(s[k], s[k + 1], &mut pos);
+                read_notes.push((k, note_at, pos));
                 from = at;
             }
             read(from, s[b + 1], &mut pos);
         }
         starts.push(pos);
         runs.sort_unstable();
-        Self { starts, runs }
+        Self {
+            starts,
+            runs,
+            notes: read_notes,
+        }
     }
 
     /// The narrated offset of the index's char `offset`.
@@ -263,7 +272,8 @@ impl Narration {
     }
 
     /// Resolves `samples`, whose offsets are the index's, in narrated order. `pauses`: the
-    /// narrator's pause before each block (`resolver::resolve`).
+    /// narrator's pause before each block (`resolver::resolve`). A note takes the time of
+    /// where it's read.
     #[must_use]
     pub fn resolve(&self, samples: &[Sample], pauses: &[u32], params: &Params) -> Resolution {
         let samples: Vec<Sample> = samples
@@ -273,7 +283,11 @@ impl Narration {
                 ..*s
             })
             .collect();
-        resolver::resolve(&samples, &self.starts, pauses, params)
+        let mut res = resolver::resolve(&samples, &self.starts, pauses, params);
+        for &(b, s, e) in &self.notes {
+            res.place(b, s, e);
+        }
+        res
     }
 
     /// The block narrated at `offset`: for a note's text, the block that refers to it.
@@ -441,6 +455,7 @@ pub fn round(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use resolver::State;
 
     #[test]
     fn a_note_read_aloud_at_its_reference_keeps_the_chain() {
@@ -463,6 +478,11 @@ mod tests {
         assert_eq!(res.char_to_time(n.offset(350)), Some(20_000));
         assert_eq!(n.block_at(n.offset(350)), 1);
         assert_eq!(res.block_to_time(2), Some(30_000));
+        // The note, printed after the last anchor, takes the time it's read: 15 s in.
+        assert_eq!(
+            (res.block_to_time(3), res.states[3]),
+            (Some(15_000), State::Anchored)
+        );
         // A note referred to from a note stays where it's printed; no text is lost.
         let nested = Narration::new(&[0, 100, 200, 300], &[None, Some((0, 10)), Some((1, 5))]);
         assert_eq!(
