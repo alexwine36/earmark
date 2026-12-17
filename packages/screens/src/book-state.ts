@@ -220,13 +220,15 @@ export function toc(blocks: ContentBlock[]) {
 }
 
 /**
- * The book's chapters by their headings. Front matter (by its heading, or a contents page of links) runs to its last item before the
- * first chapter's. After it, a spine item with a
- * heading is a chapter (unless it's copyright or the author's note). When most
- * items have a heading, an untitled item continues the chapter before it; else headings
- * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
- * leaving out image-only ones. The sections after a Notes heading at the back are nested
- * in it, up to the next back matter (Index, Acknowledgements).
+ * The book's chapters by their headings. Front matter runs to its last item before the
+ * first chapter's: known by its heading, or a contents page of links under any name
+ * ("Questions") that reaches past the next titled links page or into the last quarter of
+ * the book; a part's opener ("Volume I", "The Shire") lists only its own chapters. After
+ * it, a spine item with a heading is a chapter (unless it's copyright or the author's
+ * note). When most items have a heading, an untitled item continues the chapter before it;
+ * else headings are only a few (a Prologue, the Acknowledgements) and untitled items are
+ * numbered, leaving out image-only ones. The sections after a Notes heading at the back
+ * are nested in it, up to the next back matter (Index, Acknowledgements).
  */
 function headingToc(blocks: ContentBlock[]) {
   const index = new Map(blocks.map((b, i) => [b.id, i]));
@@ -247,24 +249,17 @@ function headingToc(blocks: ContentBlock[]) {
           : undefined,
     };
   });
-  const lastQuarter =
-    spine[Math.floor(spine.length * 0.75)]?.first ?? Number.POSITIVE_INFINITY;
-  // Front matter by its heading, or a links page that's the book's contents under any name
-  // ("Questions"): it reaches past the next titled links page or into the last quarter of
-  // the book. A part's opener ("Volume I", "The Shire") lists only its own chapters.
-  const items = spine.map((it, i) => {
-    const nextOpener = spine
-      .slice(i + 1)
-      .find((n) => n.title && n.reach !== undefined)?.first;
-    return {
-      ...it,
-      front:
-        (!!it.title && matter(it.title)) ||
-        (it.reach !== undefined &&
-          (it.reach >= lastQuarter ||
-            it.reach > (nextOpener ?? Number.POSITIVE_INFINITY))),
-    };
-  });
+  const lastQuarter = spine[Math.floor(spine.length * 0.75)]?.first ?? Infinity;
+  const items = spine.map((it, i) => ({
+    ...it,
+    front:
+      (!!it.title && matter(it.title)) ||
+      (it.reach !== undefined &&
+        (it.reach >= lastQuarter ||
+          it.reach >
+            (spine.find((n, k) => k > i && n.title && n.reach !== undefined)
+              ?.first ?? Infinity))),
+  }));
   const firstChapter = items.findIndex((it) => it.title && !it.front);
   // Front matter: up to its last heading before the first chapter's. With no chapter
   // headings, only one in the first half counts, so a Copyright at the back cuts nothing.

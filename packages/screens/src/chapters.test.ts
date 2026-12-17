@@ -269,19 +269,18 @@ test("a part's opener listing its chapters is a chapter, the book's contents isn
   const linked = (items: string[], lists: Record<number, number[]>) => {
     const b = book(...items);
     const heading = (k: number) => b.find((x) => x.spine === k)?.id;
-    return b.flatMap((x) =>
-      x.kind === "heading" && lists[x.spine]
-        ? [
-            x,
-            ...(lists[x.spine] ?? []).map((k) => ({
-              ...x,
-              id: `${x.id}:${k}`,
-              kind: "paragraph" as const,
-              link: heading(k),
-            })),
-          ]
-        : [x],
-    );
+    return b.flatMap((x) => {
+      const list = x.kind === "heading" ? lists[x.spine] : undefined;
+      return [
+        x,
+        ...(list ?? []).map((k) => ({
+          ...x,
+          id: `${x.id}:${k}`,
+          kind: "paragraph" as const,
+          link: heading(k),
+        })),
+      ];
+    });
   };
   const titles = (items: string[], lists: Record<number, number[]>) =>
     toc(linked(items, lists)).map((c) => c.title);
