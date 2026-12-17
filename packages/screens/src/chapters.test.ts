@@ -242,7 +242,7 @@ test("a contents page under another name is front matter", () => {
       spine: 0,
       kind: "paragraph" as const,
       text,
-      link: "1:2",
+      link: ["1:2", "2:4"][n],
     })),
   );
   const list = chapters(b, mapOf(b, [0, 1, 2, 3]));
@@ -262,14 +262,41 @@ test("a contents page under another name is front matter", () => {
     const ownList = chapters(own, mapOf(own, [0, 1, 2, 3]));
     expect(ownList).toEqual(list);
   }
-  // So does a part's opener listing its chapters.
-  const part = book("Part One", "Chapter 1", "Chapter 2");
-  part.splice(2, 0, ...b.slice(2, 4));
-  expect(toc(part).map((c) => c.title)).toEqual([
-    "Part One",
-    "Chapter 1",
-    "Chapter 2",
-  ]);
+});
+
+test("a part's opener listing its chapters is a chapter, the book's contents isn't", () => {
+  /** Headed items, each listing (as links) the ones at the indexes `lists` gives it. */
+  const linked = (items: string[], lists: Record<number, number[]>) => {
+    const b = book(...items);
+    const heading = (k: number) => b.find((x) => x.spine === k)?.id;
+    return b.flatMap((x) => {
+      const list = x.kind === "heading" ? lists[x.spine] : undefined;
+      return [
+        x,
+        ...(list ?? []).map((k) => ({
+          ...x,
+          id: `${x.id}:${k}`,
+          kind: "paragraph" as const,
+          link: heading(k),
+        })),
+      ];
+    });
+  };
+  const titles = (items: string[], lists: Record<number, number[]>) =>
+    toc(linked(items, lists)).map((c) => c.title);
+  // Each opener links only to its own part's chapters, whatever it's called.
+  for (const part of ["Volume I", "Act One", "Teil 1", "The Shire"])
+    expect(
+      titles([part, "1", "2", "Second", "3", "4", "5", "6"], {
+        0: [1, 2],
+        3: [4, 5, 6, 7],
+      })[0],
+    ).toBe(part);
+  // A contents page reaching past the next part's opener, or into the last quarter of the
+  // book, is front matter.
+  const parts = ["Overview", "First", "1", "2", "Second", "3", "4", "5", "6"];
+  expect(titles(parts, { 0: [2, 5], 1: [2, 3], 4: [5, 6] })[0]).toBe("First");
+  expect(titles(parts, { 0: [7, 8] })[0]).toBe("First");
 });
 
 test("the share is of the narrated chapters, known by name", () => {

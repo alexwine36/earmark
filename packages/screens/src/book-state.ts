@@ -80,8 +80,6 @@ const matter = (title: string) => FRONT.test(title) || BACK.test(title);
 /** The endnotes' heading. */
 const NOTES =
   /^(((end|reference|source) ?)?notes( (and|on) sources)?|a note on (the )?sources)\.?$/i;
-/** A part of the book: "Part One", "Book II: The Return". */
-const PART = /^(part|book)\s/i;
 /** A section's bare name, as the notes name theirs: "Chapter 12", "Part II". */
 const SECTION = /^(chapter|part)\s+\S+\.?$/i;
 /** Matter that isn't narrated: back matter, which also ends the notes, and the cast. */
@@ -222,33 +220,46 @@ export function toc(blocks: ContentBlock[]) {
 }
 
 /**
- * The book's chapters by their headings. Front matter (by its heading, or a contents page of links) runs to its last item before the
- * first chapter's. After it, a spine item with a
- * heading is a chapter (unless it's copyright or the author's note). When most
- * items have a heading, an untitled item continues the chapter before it; else headings
- * are only a few (a Prologue, the Acknowledgements) and untitled items are numbered,
- * leaving out image-only ones. The sections after a Notes heading at the back are nested
- * in it, up to the next back matter (Index, Acknowledgements).
+ * The book's chapters by their headings. Front matter runs to its last item before the
+ * first chapter's: known by its heading, or a contents page of links under any name
+ * ("Questions") that reaches past the next titled links page or into the last quarter of
+ * the book; a part's opener ("Volume I", "The Shire") lists only its own chapters. After
+ * it, a spine item with a heading is a chapter (unless it's copyright or the author's
+ * note). When most items have a heading, an untitled item continues the chapter before it;
+ * else headings are only a few (a Prologue, the Acknowledgements) and untitled items are
+ * numbered, leaving out image-only ones. The sections after a Notes heading at the back
+ * are nested in it, up to the next back matter (Index, Acknowledgements).
  */
 function headingToc(blocks: ContentBlock[]) {
-  const items = [...spineRanges(blocks).values()].map(([first, last]) => {
+  const index = new Map(blocks.map((b, i) => [b.id, i]));
+  const spine = [...spineRanges(blocks).values()].map(([first, last]) => {
     const own = blocks.slice(first, last + 1);
     const heading = own.find((b) => b.kind === "heading");
     const paragraphs = own.filter((b) => b.kind === "paragraph");
-    const title = heading?.text.replace(/\s+/g, " ").trim();
+    const links = paragraphs.flatMap((b) => (b.link ? [b.link] : []));
     return {
       first,
       last,
-      title,
+      title: heading?.text.replace(/\s+/g, " ").trim(),
       images: own.every((b) => b.kind === "image"),
-      // By its heading, or a contents page under another name ("Questions"), most of
-      // whose paragraphs link into the book; a part's opener may list its chapters too.
-      front:
-        (!!title && matter(title)) ||
-        (!(title && PART.test(title)) &&
-          paragraphs.filter((b) => b.link).length * 2 > paragraphs.length),
+      // A links page (most of its paragraphs link into the book): the furthest block it opens.
+      reach:
+        links.length * 2 > paragraphs.length
+          ? Math.max(...links.map((l) => index.get(l) ?? -1))
+          : undefined,
     };
   });
+  const lastQuarter = spine[Math.floor(spine.length * 0.75)]?.first ?? Infinity;
+  const items = spine.map((it, i) => ({
+    ...it,
+    front:
+      (!!it.title && matter(it.title)) ||
+      (it.reach !== undefined &&
+        (it.reach >= lastQuarter ||
+          it.reach >
+            (spine.find((n, k) => k > i && n.title && n.reach !== undefined)
+              ?.first ?? Infinity))),
+  }));
   const firstChapter = items.findIndex((it) => it.title && !it.front);
   // Front matter: up to its last heading before the first chapter's. With no chapter
   // headings, only one in the first half counts, so a Copyright at the back cuts nothing.
