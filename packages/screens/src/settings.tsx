@@ -136,8 +136,8 @@ export function AccountSettings({
   onBack: () => void;
   /** `logoutUrl`: where to end the provider's session too. */
   onSignedOut: (logoutUrl?: string | null) => void;
-  /** Goes to the provider to connect it to this account. */
-  onConnect: () => void;
+  /** Goes to the provider to connect it to this account (not in the `app`, which links to the web). */
+  onConnect?: () => void;
   /** Why connecting the provider failed: the server's `?error=` and `?detail=`. */
   error?: { code: string; detail?: string };
   /** In the app: the server it's connected to, and what only the web can do. */

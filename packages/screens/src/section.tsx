@@ -22,8 +22,9 @@ export function Section({
 }
 
 /**
- * In the app: what its device token may not do (`session_required` from the server), with
- * a link to the same place in the server's web app. `path`: e.g. `/settings/account`.
+ * In the app: the server it's connected to, and a link to its web app for what stays there:
+ * what a device token may not do (`session_required`), and the audit log, which doesn't fit
+ * a phone. `onWeb`'s `path`: e.g. `/settings/account`.
  */
 export type App = { server: string; onWeb: (path: string) => void };
 

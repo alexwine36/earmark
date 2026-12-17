@@ -242,7 +242,6 @@ function App() {
             onBack={list}
             // The device is revoked on the server already; this forgets its tokens.
             onSignedOut={forget}
-            onConnect={() => app.onWeb("/settings/account")}
           />
         );
       case "server":
