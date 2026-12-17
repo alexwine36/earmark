@@ -66,6 +66,10 @@ pub struct Block {
     /// The block's note references: (href, char of `norm` where each sits).
     #[serde(skip)]
     noterefs: Vec<(String, u32)>,
+    /// The id of the `footnote` this paragraph is part of. Endnotes stay where printed: an
+    /// audiobook may read them as a section of their own.
+    #[serde(skip)]
+    note: Option<String>,
 }
 
 pub struct Book {
@@ -387,11 +391,12 @@ pub fn read_epub(path: &Path) -> Result<Book> {
             else {
                 continue;
             };
-            // The note's later paragraphs hold its id too (see `walk`).
-            let ids = blocks[note].ids.clone();
+            let Some(id) = blocks[note].note.clone() else {
+                continue;
+            };
             for b in blocks[note..]
                 .iter_mut()
-                .take_while(|b| b.ids.iter().any(|i| ids.contains(i)))
+                .take_while(|b| b.note.as_ref() == Some(&id))
             {
                 b.read_at.get_or_insert((r, at));
             }
@@ -804,19 +809,6 @@ fn walk(
                             .filter_map(|d| d.value().as_element()?.id())
                             .map(String::from),
                     );
-                    // Every paragraph of a note answers a link to it, not only its first.
-                    let note = child.ancestors().find_map(|a| {
-                        let e = a.value().as_element()?;
-                        e.id().filter(|_| {
-                            ["footnote", "endnote", "rearnote"]
-                                .iter()
-                                .any(|k| is_a(e, k))
-                        })
-                    });
-                    pending.extend(
-                        note.filter(|id| !pending.iter().any(|p| p == id))
-                            .map(String::from),
-                    );
                     if !norm.trim().is_empty() {
                         let block = Block {
                             id: BlockId {
@@ -833,6 +825,10 @@ fn walk(
                             ids: Vec::new(),
                             read_at: None,
                             noterefs,
+                            note: child.ancestors().find_map(|a| {
+                                let e = a.value().as_element()?;
+                                e.id().filter(|_| is_a(e, "footnote")).map(String::from)
+                            }),
                         };
                         push(out, pending, block);
                     }
@@ -881,6 +877,7 @@ fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
         ids: Vec::new(),
         read_at: None,
         noterefs: Vec::new(),
+        note: None,
     }
 }
 
@@ -1597,11 +1594,11 @@ mod tests {
             ),
             (
                 "OEBPS/ch.xhtml",
-                r#"<html><body><p>Zeus <a epub:type="noteref" href="notes.xhtml#n1">1</a> ruled. Hera<sup><a epub:type="noteref" href="notes.xhtml#n2">2</a></sup> too. See <a href="notes.xhtml#n3">here</a>.</p></body></html>"#,
+                r#"<html><body><p>Zeus <a epub:type="noteref" href="notes.xhtml#n1">1</a> ruled. Hera<sup><a epub:type="noteref" href="notes.xhtml#n2">2</a></sup> too. See <a href="notes.xhtml#n3">here</a> and <a epub:type="noteref" href="notes.xhtml#n4">4</a>.</p></body></html>"#,
             ),
             (
                 "OEBPS/notes.xhtml",
-                r#"<html><body><aside epub:type="footnote" id="n1"><p>One.</p><p>Two.</p></aside><aside role="doc-footnote" id="n2"><p>Three.</p></aside><p id="n3">Not a note.</p></body></html>"#,
+                r#"<html><body><aside epub:type="footnote" id="n1"><p>One.</p><p>Two.</p><p><a href="ch.xhtml">↩</a></p></aside><aside role="doc-footnote" id="n2"><p>Three.</p></aside><aside epub:type="endnote" id="n4"><p>Four.</p></aside><p id="n3">Not a note.</p></body></html>"#,
             ),
         ];
         write_zip(&path, files.map(|(n, b)| (n, b.as_bytes())));
@@ -1615,10 +1612,13 @@ mod tests {
         assert_eq!(
             read_at,
             [
-                ("Zeus 1 ruled. Hera too. See here.", None),
+                ("Zeus 1 ruled. Hera too. See here and 4.", None),
                 ("One.", Some((0, 4))),
                 ("Two.", Some((0, 4))),
+                // After a note ending in a back-link only, at its own reference.
                 ("Three.", Some((0, 19))),
+                // An endnote stays where it's printed.
+                ("Four.", None),
                 ("Not a note.", None),
             ]
         );
