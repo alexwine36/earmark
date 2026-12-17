@@ -279,9 +279,9 @@ fn report_edges(ctx: &Ctx, res: &Resolution, total: u64) {
         println!("no anchors at all: wrong book, or the engine produced nothing usable");
         return;
     };
-    let (index, blocks) = (&ctx.book.index, &ctx.book.book.blocks);
-    let fb = index.block_at(first.1);
-    let lb = index.block_at(last.1);
+    let (narration, blocks) = (&ctx.book.narration, &ctx.book.book.blocks);
+    let fb = narration.block_at(first.1);
+    let lb = narration.block_at(last.1);
     let spine = |b: usize| blocks.get(b).map_or(0, |b| b.id.spine);
     println!(
         "front: first anchor at {} in block {fb} (spine {}); {fb} blocks before it",
@@ -336,6 +336,7 @@ fn validate(
         picks.len(),
         len_ms / 1000
     );
+    let narration = &ctx.book.narration;
     let (mut ok, mut wrong, mut unverifiable, mut unpredicted) = (0, 0, 0, 0);
     let mut errors_s: Vec<f64> = Vec::new();
     for t in picks {
@@ -346,7 +347,7 @@ fn validate(
         let start = tr.start_ms;
         let end = start + tr.dur_ms;
         let hit = tr.hit.filter(|h| h.score >= ctx.params.min_score);
-        let block = |t| res.time_to_char(t).map(|o| ctx.book.index.block_at(o));
+        let block = |t| res.time_to_char(t).map(|o| narration.block_at(o));
         let pred = (block(start), block(end));
         let snippet: String = tr.text.chars().take(60).collect();
         let verdict = match (hit, pred) {
@@ -355,15 +356,18 @@ fn validate(
                 "no confident match (not book text?)".to_string()
             }
             (Some(h), (Some(a), Some(b))) => {
-                if let Some(pt) = res.char_to_time(h.offset) {
+                // Where it's narrated: a note is heard at its reference.
+                let offset = narration.offset(h.offset);
+                let heard = narration.block_at(offset);
+                if let Some(pt) = res.char_to_time(offset) {
                     errors_s.push((pt as f64 - start as f64).abs() / 1000.0);
                 }
-                if h.block + 1 >= a && h.block <= b + 1 {
+                if heard + 1 >= a && heard <= b + 1 {
                     ok += 1;
-                    format!("ok   heard block {} predicted {a}..{b}", h.block)
+                    format!("ok   heard block {heard} predicted {a}..{b}")
                 } else {
                     wrong += 1;
-                    format!("MISS heard block {} predicted {a}..{b}", h.block)
+                    format!("MISS heard block {heard} predicted {a}..{b}")
                 }
             }
             (Some(h), _) => {

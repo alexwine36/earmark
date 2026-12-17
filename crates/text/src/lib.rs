@@ -59,6 +59,13 @@ pub struct Block {
     /// The ids of the block's elements, for links to a `#fragment`.
     #[serde(skip)]
     pub ids: Vec<String>,
+    /// For a note (from `read_epub`): where the narrator reads it, at its reference. The
+    /// block that refers to it, and the char of that block's `norm` where the reference is.
+    #[serde(skip)]
+    pub read_at: Option<(usize, u32)>,
+    /// The block's note references: (href, char of `norm` where each sits).
+    #[serde(skip)]
+    noterefs: Vec<(String, u32)>,
 }
 
 pub struct Book {
@@ -373,6 +380,23 @@ pub fn read_epub(path: &Path) -> Result<Book> {
     for (b, link) in blocks.iter_mut().zip(links) {
         b.link = link;
     }
+    for r in 0..blocks.len() {
+        let here = &spine[blocks[r].id.spine as usize];
+        for (href, at) in std::mem::take(&mut blocks[r].noterefs) {
+            let Some((note, true)) = target(&spine, &blocks, here, &href).filter(|t| t.0 != r)
+            else {
+                continue;
+            };
+            // The note's later paragraphs hold its id too (see `walk`).
+            let ids = blocks[note].ids.clone();
+            for b in blocks[note..]
+                .iter_mut()
+                .take_while(|b| b.ids.iter().any(|i| ids.contains(i)))
+            {
+                b.read_at.get_or_insert((r, at));
+            }
+        }
+    }
     // A table of contents that can't be read is left out: the client names chapters by
     // their headings instead.
     let toc = read_toc(&mut zip, &doc, opf_dir, &spine, &blocks);
@@ -471,14 +495,7 @@ fn nav_xhtml(html: &str) -> Vec<(String, u32, String)> {
         .nodes()
         .filter(|n| n.value().as_element().is_some_and(|e| e.name() == "nav"))
         .collect();
-    let is_toc = |n: &NodeRef| {
-        n.value().as_element().is_some_and(|e| {
-            e.attrs().any(|(k, v)| {
-                (k == "epub:type" && v.split_whitespace().any(|t| t == "toc"))
-                    || (k == "role" && v == "doc-toc")
-            })
-        })
-    };
+    let is_toc = |n: &NodeRef| n.value().as_element().is_some_and(|e| is_a(e, "toc"));
     let Some(nav) = navs.iter().find(|n| is_toc(n)) else {
         return Vec::new();
     };
@@ -489,7 +506,7 @@ fn nav_xhtml(html: &str) -> Vec<(String, u32, String)> {
             let label = li.children().find(|c| is(*c, "a") || is(*c, "span"))?;
             let href = label.value().as_element()?.attr("href").unwrap_or_default();
             let mut text = String::new();
-            spoken_text(label, &mut text);
+            spoken_text(label, &mut text, &mut Vec::new());
             let lis = li.ancestors().take_while(|n| n.id() != nav.id());
             let depth = u32::try_from(lis.filter(|n| is(*n, "li")).count()).ok()?;
             Some((collapse(&text), depth, href.to_string()))
@@ -753,10 +770,17 @@ fn walk(
                         .filter_map(|d| d.value().as_text())
                         .map(|t| t.chars().count() as u32)
                         .sum::<u32>();
-                    let mut raw = String::new();
-                    spoken_text(child, &mut raw);
+                    let (mut raw, mut refs) = (String::new(), Vec::new());
+                    spoken_text(child, &mut raw, &mut refs);
                     let text = collapse(&raw);
                     let (norm, norm_map) = normalize(&text);
+                    let noterefs = refs
+                        .into_iter()
+                        .map(|(href, len)| {
+                            let before = normalize(&collapse(&raw[..len])).0;
+                            (href, before.chars().count() as u32)
+                        })
+                        .collect();
                     let heading = matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
                     // shortcut: only a paragraph that is one link (contents pages); links inside
                     // prose stay text until a book needs them. Not a heading, whose link is
@@ -768,7 +792,7 @@ fn walk(
                     let link = match (links.next(), links.next()) {
                         (Some((a, href)), None) if !heading => {
                             let mut said = String::new();
-                            spoken_text(a, &mut said);
+                            spoken_text(a, &mut said, &mut Vec::new());
                             (collapse(&said) == text).then(|| href.to_string())
                         }
                         _ => None,
@@ -778,6 +802,19 @@ fn walk(
                             .descendants()
                             .skip(1)
                             .filter_map(|d| d.value().as_element()?.id())
+                            .map(String::from),
+                    );
+                    // Every paragraph of a note answers a link to it, not only its first.
+                    let note = child.ancestors().find_map(|a| {
+                        let e = a.value().as_element()?;
+                        ["footnote", "endnote", "rearnote"]
+                            .iter()
+                            .any(|k| is_a(e, k))
+                            .then(|| e.id())
+                            .flatten()
+                    });
+                    pending.extend(
+                        note.filter(|id| !pending.iter().any(|p| p == id))
                             .map(String::from),
                     );
                     if !norm.trim().is_empty() {
@@ -794,6 +831,8 @@ fn walk(
                             norm_map,
                             link,
                             ids: Vec::new(),
+                            read_at: None,
+                            noterefs,
                         };
                         push(out, pending, block);
                     }
@@ -840,6 +879,8 @@ fn image_block(node: NodeRef, path: String, spine: u32, pos: u32) -> Block {
         norm_map: Vec::new(),
         link: None,
         ids: Vec::new(),
+        read_at: None,
+        noterefs: Vec::new(),
     }
 }
 
@@ -854,19 +895,43 @@ fn collapse(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether the element is a `kind` (`toc`, `noteref`) by its `epub:type` or ARIA `role`.
+fn is_a(e: &scraper::node::Element, kind: &str) -> bool {
+    e.attrs().any(|(k, v)| {
+        (k == "epub:type" && v.split_whitespace().any(|t| t == kind))
+            || (k == "role" && v == format!("doc-{kind}"))
+    })
+}
+
+/// The href of a note reference (`epub:type="noteref"`).
+fn noteref(n: NodeRef) -> Option<String> {
+    let e = n.value().as_element()?;
+    is_a(e, "noteref")
+        .then(|| e.attr("href"))
+        .flatten()
+        .map(String::from)
+}
+
 fn is_img(name: &str) -> bool {
     matches!(name, "img" | "image")
 }
 
-fn spoken_text(node: NodeRef, out: &mut String) {
+/// `refs` gets each note reference's href and where it sits in `out`.
+fn spoken_text(node: NodeRef, out: &mut String, refs: &mut Vec<(String, usize)>) {
     for c in node.children() {
         match c.value() {
             Node::Text(t) => out.push_str(t),
-            Node::Element(e) if !SKIP_TAGS.contains(&e.name()) => {
+            Node::Element(e) if SKIP_TAGS.contains(&e.name()) => {
+                // Not said, but a reference inside (`<sup><a>`) still places its note.
+                let at = out.len();
+                refs.extend(c.descendants().filter_map(noteref).map(|h| (h, at)));
+            }
+            Node::Element(e) => {
                 if e.name() == "br" {
                     out.push(' ');
                 }
-                spoken_text(c, out)
+                refs.extend(noteref(c).map(|h| (h, out.len())));
+                spoken_text(c, out, refs)
             }
             _ => {}
         }
@@ -1519,6 +1584,48 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    #[test]
+    fn notes_are_read_at_their_reference() {
+        let dir = std::env::temp_dir().join(format!("earmark-notes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.epub");
+        let files = [
+            ("mimetype", "application/epub+zip"),
+            ("META-INF/container.xml", CONTAINER),
+            (
+                "OEBPS/content.opf",
+                r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="c" href="ch.xhtml" media-type="application/xhtml+xml"/><item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/><itemref idref="n"/></spine></package>"#,
+            ),
+            (
+                "OEBPS/ch.xhtml",
+                r#"<html><body><p>Zeus <a epub:type="noteref" href="notes.xhtml#n1">1</a> ruled. Hera<sup><a epub:type="noteref" href="notes.xhtml#n2">2</a></sup> too. See <a href="notes.xhtml#n3">here</a>.</p></body></html>"#,
+            ),
+            (
+                "OEBPS/notes.xhtml",
+                r#"<html><body><aside epub:type="footnote" id="n1"><p>One.</p><p>Two.</p></aside><aside role="doc-footnote" id="n2"><p>Three.</p></aside><p id="n3">Not a note.</p></body></html>"#,
+            ),
+        ];
+        write_zip(&path, files.map(|(n, b)| (n, b.as_bytes())));
+        let book = read_epub(&path).unwrap();
+        let read_at: Vec<_> = book
+            .blocks
+            .iter()
+            .map(|b| (b.text.as_str(), b.read_at))
+            .collect();
+        // Where each reference sits in the paragraph's norm: after "zeus", after "...hera".
+        assert_eq!(
+            read_at,
+            [
+                ("Zeus 1 ruled. Hera too. See here.", None),
+                ("One.", Some((0, 4))),
+                ("Two.", Some((0, 4))),
+                ("Three.", Some((0, 19))),
+                ("Not a note.", None),
+            ]
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     /// `EARMARK_SAMPLES=/path/to/samples cargo test -p text real_samples -- --nocapture`
     /// reads every `<dir>/*/*.epub`. Skipped (passes) when unset.
     #[test]
@@ -1539,8 +1646,9 @@ mod tests {
                         .iter()
                         .filter(|b| matches!(b.kind, Kind::Image { .. }))
                         .count();
+                    let notes = book.blocks.iter().filter(|b| b.read_at.is_some()).count();
                     println!(
-                        "{}: {} spine, {} blocks, {images} images",
+                        "{}: {} spine, {} blocks, {images} images, {notes} read at a reference",
                         f.path().display(),
                         book.spine.len(),
                         book.blocks.len()

@@ -26,6 +26,15 @@ pub struct Hit {
     pub score: f32,
 }
 
+/// The block holding char `offset`, given where each block starts plus the total length.
+#[must_use]
+pub fn block_at(starts: &[u32], offset: u32) -> usize {
+    starts
+        .partition_point(|&s| s <= offset)
+        .saturating_sub(1)
+        .min(starts.len().saturating_sub(2))
+}
+
 fn key(c: &[char]) -> u64 {
     (c[0] as u64) << 42 | (c[1] as u64) << 21 | c[2] as u64
 }
@@ -60,10 +69,7 @@ impl Index {
     }
 
     pub fn block_at(&self, offset: u32) -> usize {
-        self.block_starts
-            .partition_point(|&s| s <= offset)
-            .saturating_sub(1)
-            .min(self.block_starts.len().saturating_sub(2))
+        block_at(&self.block_starts, offset)
     }
 
     /// Best `k` non-overlapping places the query (raw transcript text) matches, best first.
