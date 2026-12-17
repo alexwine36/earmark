@@ -33,6 +33,17 @@ struct Server {
     refresh: String,
     /// Unix seconds: when the access token stops working.
     expires_at: u64,
+    /// Seconds the access token lasts (`expiresIn`); 0 in what an older build kept.
+    #[serde(default)]
+    lasts: u64,
+}
+
+impl Server {
+    /// Whether to refresh before sending: within a minute of expiry, or half the token's
+    /// life when that is shorter (a 1-minute token refreshes every 30 s, not every request).
+    fn due(&self, now: u64) -> bool {
+        self.expires_at <= now + (self.lasts / 2).min(60)
+    }
 }
 
 /// A sign-in the app started in the browser: where, and what proves its code is ours.
@@ -200,6 +211,7 @@ async fn exchange(c: &Connection, url: &str, grant: Value) -> Result<Server, Opt
         access: t.access_token,
         refresh: t.refresh_token,
         expires_at: now() + t.expires_in,
+        lasts: t.expires_in,
     })
 }
 
@@ -503,7 +515,7 @@ async fn sent_signed_in(
     mut server: Server,
     ask: &Ask,
 ) -> Result<reqwest::Result<reqwest::Response>, Response<Vec<u8>>> {
-    if server.expires_at <= now() + 60 {
+    if server.due(now()) {
         server = refresh(c, &server).await?;
     }
     let sent = ask.send(c, &server).await;
@@ -625,6 +637,24 @@ mod tests {
         ] {
             assert!(server_url(refused).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_token_is_refreshed_early_by_a_minute_or_half_its_life() {
+        let at = |lasts| Server {
+            url: String::new(),
+            access: String::new(),
+            refresh: String::new(),
+            expires_at: 1000 + lasts,
+            lasts,
+        };
+        // An hour's token: in its last minute.
+        assert!(!at(3600).due(1000 + 3600 - 61));
+        assert!(at(3600).due(1000 + 3600 - 60));
+        // A minute's token: after 30 s, not at once.
+        assert!(!at(60).due(1000));
+        assert!(!at(60).due(1029));
+        assert!(at(60).due(1030));
     }
 
     #[test]
