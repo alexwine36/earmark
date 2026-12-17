@@ -39,7 +39,12 @@ pub const SAME_FOLDER: f64 = 0.15;
 /// Words before a book's number in its series: "Dune, Book 1".
 const SERIES: [&str; 4] = ["book", "volume", "vol", "part"];
 
+/// The ebook extension.
+const EBOOK: &str = "epub";
+/// The one-file audiobook extension.
+const M4B: &str = "m4b";
 /// Audio extensions besides M4B. Files of these in one folder are one book, in parts.
+/// The site's library page lists these three: a test fails when it disagrees.
 const AUDIO: [&str; 7] = ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"];
 
 /// A file under a library root.
@@ -256,8 +261,8 @@ pub fn items(files: Vec<File>) -> Vec<Item> {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
         match ext.as_deref() {
-            Some("epub") => items.push(single(f, Format::Ebook)),
-            Some("m4b") => items.push(single(f, Format::Audiobook)),
+            Some(EBOOK) => items.push(single(f, Format::Ebook)),
+            Some(M4B) => items.push(single(f, Format::Audiobook)),
             Some(e) if AUDIO.contains(&e) => {
                 folders.entry(parent(&f.path).into()).or_default().push(f);
             }

@@ -1724,3 +1724,26 @@ fn narrator_editions_and_the_users_choices() {
         format!("The Dark Tower: The Gunslinger | {king} | e:{gun} | a:{guidall} | ")
     );
 }
+
+/// The site's "Supported files" list: the backticked `.ext`s of each `- **Label:**` line.
+#[test]
+fn site_lists_the_supported_extensions() {
+    let page = include_str!("../../../apps/site/src/content/docs/docs/library.md");
+    let section = page
+        .split("### Supported files")
+        .nth(1)
+        .and_then(|s| s.split("\n#").next())
+        .expect("a Supported files section");
+    let listed: Vec<Vec<&str>> = section
+        .lines()
+        .filter(|l| l.starts_with("- **"))
+        .map(|l| {
+            l.split('`')
+                .skip(1)
+                .step_by(2)
+                .filter_map(|c| c.strip_prefix('.'))
+                .collect()
+        })
+        .collect();
+    assert_eq!(listed, [vec![EBOOK], vec![M4B], AUDIO.to_vec()]);
+}
