@@ -4,6 +4,45 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.9.0](https://github.com/alexwine36/earmark/releases/tag/v0.9.0) (2026-12-17)
+
+### Features
+
+#### The iPhone app has Settings › Account and, for admins, Settings › Server.
+
+Account shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked "This device". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)
+
+#### The library shows a book's series and number ("Dune #2") under its title, and a new Series sort puts each series in order ("2" before "2.5" before "10"); Author now orders each author's books by series too.
+
+After you finish a book, Continue offers the next one in its series when the library has it, as "Up next", with the format you used last highlighted. The book page lists the series' books in order, with a quiet "#3 not in library" for a number the library lacks.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #118](https://github.com/alexwine36/earmark/pull/118) · _Closed issues:_ [#69](https://github.com/alexwine36/earmark/issues/69), [#72](https://github.com/alexwine36/earmark/issues/72) · _Related issues:_ [#4](https://github.com/alexwine36/earmark/issues/4)
+
+#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.
+
+The filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's "Fix matches" link shows only when a book needs review.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)
+
+#### The player uses the room on big screens: on a tablet or computer, the cover is smaller and the read-along text is a column of about ten lines in larger type, the sentence being read in full colour between the muted paragraphs around it, scrolling as the narrator goes.
+
+The column's height never changes while you listen. Phones look as before.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #117](https://github.com/alexwine36/earmark/pull/117) · _Closed issues:_ [#112](https://github.com/alexwine36/earmark/issues/112)
+
+#### While you listen, the player shows the book's pictures as the narrator nears them: from the paragraph that mentions one ("see fig. 21"), or the one just before it, through the second paragraph after it.
+
+A card slides up under the title with a preview, the picture's caption ("Fig. 21. …") and **Show**; after a few seconds the picture takes the cover's place. Tap it for full screen: zoom, pan, the chapter's other pictures, and swipe down or Esc to close, with the audio carrying on in the mini player. After that, the cover returns with a **Picture** button until the chapter ends. The lock screen shows the picture as artwork while the narrator is at it. Playback never pauses for a picture.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #124](https://github.com/alexwine36/earmark/pull/124) · _Closed issues:_ [#121](https://github.com/alexwine36/earmark/issues/121)
+
+### Fixes
+
+- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)
+
 ## [0.8.0](https://github.com/alexwine36/earmark/releases/tag/v0.8.0) (2026-12-17)
 
 ### Features

@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.8.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.0) (2026-12-17)
+
+### Features
+
+#### On a wide screen (1024 px and up), the library and every settings page sit beside a sidebar with the library's filters and the settings pages, so a big window no longer shows a narrow column in the middle; phones and narrow windows are unchanged, and the book page, reader and player keep their own layout.
+
+The filter that's on is now in the address (`/?filter=reading`), so it can be bookmarked or opened in a new tab. Settings › Server › Library now says what it's for, says so when nothing needs review, and shows each of your decisions by its book (cover and title), with the file paths folded under Files. The library's "Fix matches" link shows only when a book needs review.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #123](https://github.com/alexwine36/earmark/pull/123) · _Related issues:_ [#113](https://github.com/alexwine36/earmark/issues/113), [#114](https://github.com/alexwine36/earmark/issues/114)
+
 ## web [0.7.1](https://github.com/alexwine36/earmark/releases/tag/web/v0.7.1) (2026-12-17)
 
 ### Changed

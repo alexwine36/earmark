@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## server [0.10.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.10.0) (2026-12-17)
+
+### Features
+
+#### The iPhone app has Settings › Account and, for admins, Settings › Server.
+
+Account shows the server the app is connected to, Sign out (which also signs the phone out on the server and goes back to the connect screen), and your devices, with the phone you're holding marked "This device". Admins get Users and Library: the review queue and Sync again. Connecting another phone, API keys, connecting a sign-in provider and the activity log open on the web, since the app's sign-in can't do them.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #115](https://github.com/alexwine36/earmark/pull/115) · _Closed issues:_ [#106](https://github.com/alexwine36/earmark/issues/106) · _Related issues:_ [#100](https://github.com/alexwine36/earmark/issues/100)
+
+### Other
+
+- **Listening to an abridged audiobook paired with the full ebook no longer shows text the narrator isn't reading.** Where the text between two matches runs faster than anyone reads aloud, processing samples there until it finds where the narrator picks up again, and the paragraphs it still can't place exactly are marked as skipped: the player shows such a paragraph without marking a sentence as the one being read. Re-sync an abridged book to get the closer map.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #122](https://github.com/alexwine36/earmark/pull/122) · _Related issues:_ [#119](https://github.com/alexwine36/earmark/issues/119)
+
 ## server [0.9.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.9.0) (2026-12-17)
 
 ### Features
