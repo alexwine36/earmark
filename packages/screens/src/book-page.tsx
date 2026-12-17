@@ -301,7 +301,11 @@ export function BookPage({
         {library && (
           <InThisSeries
             client={client}
-            row={seriesRow(library, book)}
+            // This book as just loaded: a mark on this page doesn't reload the library.
+            row={seriesRow(
+              library.map((b) => (b.id === book.id ? book : b)),
+              book,
+            )}
             current={book.id}
             onBook={onBook}
           />
