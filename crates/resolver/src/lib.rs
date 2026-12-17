@@ -160,14 +160,13 @@ pub fn resolve(
 ) -> Resolution {
     let anchors = chain(samples, p);
     let n_blocks = block_starts.len() - 1;
-    let mut total = 0;
     let pauses = block_starts
         .windows(2)
         .zip(pauses_ms)
-        .filter(|(w, ms)| w[1] > w[0] && **ms > 0)
-        .map(|(w, &ms)| {
-            total += u64::from(ms);
-            (w[0], total)
+        .filter(|(w, _)| w[1] > w[0])
+        .scan(0, |total, (w, &ms)| {
+            *total += u64::from(ms);
+            Some((w[0], *total))
         })
         .collect();
     let mut r = Resolution {
@@ -293,11 +292,8 @@ impl Resolution {
         }
         let span = (b.0 - a.0) as f64;
         let paused = (self.paused_by(b.1) - self.paused_by(a.1)) as f64;
-        let scale = if paused > 0.0 {
-            (span / 2.0 / paused).min(1.0)
-        } else {
-            0.0
-        };
+        // With no pause this is NaN or infinite, and `min` makes it 1.
+        let scale = (span / 2.0 / paused).min(1.0);
         let before = (self.paused_by(off) - self.paused_by(a.1)) as f64 * scale;
         let reading = span - paused * scale;
         a.0 + ((off - a.1) as f64 / (b.1 - a.1) as f64 * reading + before) as u64

@@ -527,7 +527,12 @@ fn dense(
         .map(|centre| centre.saturating_sub(STRETCH_MS / 2))
         .chain([0]);
     for (k, mut t) in starts.enumerate() {
-        let points = if k < n { &mut points } else { &mut opening };
+        let is_opening = k == n;
+        let points = if is_opening {
+            &mut opening
+        } else {
+            &mut points
+        };
         let end = (t + STRETCH_MS).min(total);
         println!("\ndense stretch {}..{}:", fmt_ms(t), fmt_ms(end));
         while t < end {
@@ -538,7 +543,7 @@ fn dense(
                 continue;
             };
             let segs = clock.time("transcribe", || eng.transcribe(&chunk.samples))?;
-            heard_segments += if k < n { segs.len() } else { 0 };
+            heard_segments += if is_opening { 0 } else { segs.len() };
             for (i, s) in segs.iter().enumerate() {
                 // A short line ("Who are you?") is found all over the book: look it up with
                 // the text after it; the match still starts where it does.
@@ -670,7 +675,7 @@ mod tests {
             })
             .collect();
         let index = Index::new(blocks.iter().map(String::as_str));
-        let narration = Narration::new(index.block_starts(), &[None; 10], vec![]);
+        let narration = Narration::new(index.block_starts(), &[None; 10]);
         let samples: Vec<Sample> = (0..1000)
             .step_by(200)
             .map(|o| Sample {
@@ -679,7 +684,7 @@ mod tests {
                 score: 1.0,
             })
             .collect();
-        let res = narration.resolve(&samples, &Params::default());
+        let res = narration.resolve(&samples, &[], &Params::default());
         let book: String = blocks.join(" ");
         // Chars 250..320 are on the map at 25 s; heard at 28 s, the map is 3 s early, and
         // the nearest anchor (20 s) is 8 s away.
@@ -689,7 +694,7 @@ mod tests {
         assert_eq!(check(28_000, &text[..40]), None, "too short to place");
         // Block 2 printed again at the end: its text could be heard at either.
         let twice = Index::new(blocks.iter().chain([&blocks[2]]).map(String::as_str));
-        let n = Narration::new(twice.block_starts(), &[None; 11], vec![]);
+        let n = Narration::new(twice.block_starts(), &[None; 11]);
         let line = &blocks[2][..70];
         assert!(segment_drift(&index, &narration, &res, 0.4, 28_000, line).is_some());
         assert_eq!(
