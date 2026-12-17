@@ -562,7 +562,7 @@ function LoadFailed({
           </Button>
         )}
         <Button variant="secondary" onClick={onSettings}>
-          Settings
+          Open Settings
         </Button>
       </div>
       <details className="mt-3 text-sm text-muted-foreground">
