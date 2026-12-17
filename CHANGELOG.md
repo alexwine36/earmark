@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)
+
+### Fixes
+
+- **A book whose first part opens with a page listing its chapters ("Volume I", "Act One", or a name like "The Shire") now keeps that part in its chapter list.** Only a page listing the whole book counts as its contents and is left out.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #129](https://github.com/alexwine36/earmark/pull/129) · _Closed issues:_ [#82](https://github.com/alexwine36/earmark/issues/82)
+
 ## [0.10.0](https://github.com/alexwine36/earmark/releases/tag/v0.10.0) (2026-12-17)
 
 ### Features
