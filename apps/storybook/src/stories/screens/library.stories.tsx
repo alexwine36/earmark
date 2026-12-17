@@ -106,12 +106,9 @@ export const Wide: Story = {
     const sidebar = within(
       await canvas.findByRole("navigation", { name: "Sidebar" }),
     );
-    await expect(
-      sidebar.getByRole("link", { name: "Reading" }),
-    ).toHaveAttribute("aria-current", "page");
-    await expect(
-      sidebar.getByRole("link", { name: "Reading" }),
-    ).toHaveAttribute("href", "/?filter=reading");
+    const reading = sidebar.getByRole("link", { name: "Reading" });
+    await expect(reading).toHaveAttribute("aria-current", "page");
+    await expect(reading).toHaveAttribute("href", "/?filter=reading");
     await expect(
       sidebar.getByRole("link", { name: "Appearance" }),
     ).toBeVisible();

@@ -5,7 +5,7 @@ import { BookCover } from "@repo/ui/components/book-cover";
 import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
-import { BookOpen, Headphones } from "lucide-react";
+import { BookOpen, ChevronDown, Headphones } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "./account";
 import {
@@ -397,6 +397,7 @@ export function LibraryMatches({
               const about = [
                 ...new Set(keys.flatMap((k) => bookOf.get(k) ?? [])),
               ];
+              const names = about.length ? about.map((b) => b.title) : paths;
               const files = paths.map((p) => (
                 <div
                   key={p}
@@ -413,9 +414,11 @@ export function LibraryMatches({
                   <div className="min-w-0 flex-1 space-y-2 text-sm">
                     <div className="font-medium">{what}</div>
                     {/* Copies no book holds any more (their files are gone) show as paths. */}
-                    {about.length === 0
-                      ? files
-                      : about.map((b) => (
+                    {about.length === 0 ? (
+                      files
+                    ) : (
+                      <>
+                        {about.map((b) => (
                           <div key={b.id} className="flex items-center gap-3">
                             <BookCover
                               title={b.title}
@@ -431,20 +434,25 @@ export function LibraryMatches({
                             </div>
                           </div>
                         ))}
-                    {about.length > 0 && (
-                      <details>
-                        <summary className="cursor-pointer text-xs text-muted-foreground">
-                          Files
-                        </summary>
-                        {files}
-                      </details>
+                        {/* The book page's Chapters fold, smaller. */}
+                        <details className="group">
+                          <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                            Files
+                            <ChevronDown
+                              aria-hidden
+                              className="size-3.5 transition-transform duration-150 group-open:rotate-180"
+                            />
+                          </summary>
+                          {files}
+                        </details>
+                      </>
                     )}
                   </div>
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    aria-label={`Undo: ${what} ${(about.length ? about.map((b) => b.title) : paths).join(", ")}`}
+                    aria-label={`Undo: ${what} ${names.join(", ")}`}
                     onClick={() => run(() => client.undo(action))}
                   >
                     Undo

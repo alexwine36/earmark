@@ -7,7 +7,7 @@ import { FILTERS, type Filter } from "./library-state";
 import { PAGES, useSettingsPages, useVersion } from "./settings";
 
 /** Where a sidebar entry goes, as a web path: the library at a filter, or a settings page. */
-export const libraryHref = (filter: Filter | "") =>
+const libraryHref = (filter: Filter | "") =>
   filter ? `/?filter=${filter}` : "/";
 
 /**
@@ -49,46 +49,45 @@ export function Sidebar({
       {label}
     </a>
   );
-  const heading = "px-3 pt-4 pb-1 text-xs font-semibold text-muted-foreground";
   return (
-    <div className="@container/shell">
-      <div className="flex">
-        <nav
-          aria-label="Sidebar"
-          className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col overflow-y-auto border-r p-3 @5xl/shell:flex"
-        >
-          <ul>
-            <li>{link(libraryHref(""), "Library", "font-medium")}</li>
-            {(Object.keys(FILTERS) as Filter[]).map((f) => (
-              <li key={f}>
-                {link(
-                  libraryHref(f),
-                  <>
-                    {FILTERS[f].label}
-                    {f === "needsReview" && <ReviewDot />}
-                  </>,
-                  "pl-6",
-                )}
-              </li>
-            ))}
-          </ul>
-          <h2 className={heading}>Settings</h2>
-          <ul>
-            {pages.map((p) => (
-              <li key={p}>{link(`/settings/${p}`, PAGES[p])}</li>
-            ))}
-            {admin && (
-              <li>{link("/settings/server/library", "Library", "pl-6")}</li>
-            )}
-          </ul>
-          {version && (
-            <p className="mt-auto px-3 pt-4 text-xs text-muted-foreground">
-              Earmark {version}
-            </p>
+    <div className="@container/shell flex">
+      <nav
+        aria-label="Sidebar"
+        className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col overflow-y-auto border-r p-3 @5xl/shell:flex"
+      >
+        <ul>
+          <li>{link(libraryHref(""), "Library", "font-medium")}</li>
+          {(Object.keys(FILTERS) as Filter[]).map((f) => (
+            <li key={f}>
+              {link(
+                libraryHref(f),
+                <>
+                  {FILTERS[f].label}
+                  {f === "needsReview" && <ReviewDot />}
+                </>,
+                "pl-6",
+              )}
+            </li>
+          ))}
+        </ul>
+        <h2 className="px-3 pt-4 pb-1 text-xs font-semibold text-muted-foreground">
+          Settings
+        </h2>
+        <ul>
+          {pages.map((p) => (
+            <li key={p}>{link(`/settings/${p}`, PAGES[p])}</li>
+          ))}
+          {admin && (
+            <li>{link("/settings/server/library", "Library", "pl-6")}</li>
           )}
-        </nav>
-        <div className="min-w-0 flex-1">{children}</div>
-      </div>
+        </ul>
+        {version && (
+          <p className="mt-auto px-3 pt-4 text-xs text-muted-foreground">
+            Earmark {version}
+          </p>
+        )}
+      </nav>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }

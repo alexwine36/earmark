@@ -6,7 +6,7 @@ import { httpClient } from "../api";
 export const Route = createFileRoute("/")({
   // `?filter=reading`: the chip that's on, which the wide screens' sidebar links to.
   validateSearch: (s: Record<string, unknown>): { filter?: Filter } =>
-    typeof s.filter === "string" && s.filter in FILTERS
+    typeof s.filter === "string" && Object.hasOwn(FILTERS, s.filter)
       ? { filter: s.filter as Filter }
       : {},
   component: Library,
