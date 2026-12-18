@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)
+
+### Fixes
+
+- **When the library can't load, it now says why in plain words ("Can't reach earmark.example.com", "You're signed out" or "The server ran into a problem") and what to do, with a Try again button.** The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as "No route to host".
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #134](https://github.com/alexwine36/earmark/pull/134) · _Closed issues:_ [#133](https://github.com/alexwine36/earmark/issues/133)
+- **The highlight now stays closer to the narrator between the points where processing matched the audio to the text.** Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #139](https://github.com/alexwine36/earmark/pull/139) · _Related issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)
+- **A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read.** The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #140](https://github.com/alexwine36/earmark/pull/140) · _Closed issues:_ [#138](https://github.com/alexwine36/earmark/issues/138)
+
 ## [0.10.1](https://github.com/alexwine36/earmark/releases/tag/v0.10.1) (2026-12-17)
 
 ### Fixes

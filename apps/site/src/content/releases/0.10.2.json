@@ -1,0 +1,99 @@
+{
+  "title": "[0.10.2](https://github.com/alexwine36/earmark/releases/tag/v0.10.2) (2026-12-17)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Fixes",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "When the library can't load, it now says why in plain words (\"Can't reach earmark.example.com\", \"You're signed out\" or \"The server ran into a problem\") and what to do, with a Try again button. The error itself is behind Details and wraps instead of running off the screen. It also tries again on its own: after a few seconds, then less often up to once a minute, and at once when the app comes back to the front or the network comes back. In the iPhone app, this covers a library that failed on the first launch after an install until the app was reopened. It also says to allow Local Network access for Earmark in the iPhone's Settings, which a server on the home network needs. The error there now also gives the network's own reason, such as \"No route to host\".",
+          "change_type": "fix",
+          "bump": "patch",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797800000-library-load-error.md",
+            "changeset_path": ".changeset/1797800000-library-load-error.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #134",
+              "url": "https://github.com/alexwine36/earmark/pull/134"
+            },
+            "introduced_commit": {
+              "label": "01ff066",
+              "url": "https://github.com/alexwine36/earmark/commit/01ff06646ac171e8e070acf0d1e77459560fa2e0"
+            },
+            "closed_issues": [
+              {
+                "label": "#133",
+                "url": "https://github.com/alexwine36/earmark/issues/133"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "The highlight now stays closer to the narrator between the points where processing matched the audio to the text. Times between two matched points now allow for the narrator's short pause before each paragraph and a longer one before each heading, instead of spreading the text evenly. On the sample books, nine in ten passages now land within 2.6 s instead of 3.5 s on one book and within 4.3 s instead of 5.1 s on another. Books processed before this update keep their current sync until they're processed again.",
+          "change_type": "fix",
+          "bump": "patch",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1797900000-pause-aware-sync.md",
+            "changeset_path": ".changeset/1797900000-pause-aware-sync.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #139",
+              "url": "https://github.com/alexwine36/earmark/pull/139"
+            },
+            "introduced_commit": {
+              "label": "7128d20",
+              "url": "https://github.com/alexwine36/earmark/commit/7128d20e74789601c495216aaee81b9f8a1e9fad"
+            },
+            "related_issues": [
+              {
+                "label": "#138",
+                "url": "https://github.com/alexwine36/earmark/issues/138"
+              }
+            ]
+          }
+        },
+        {
+          "summary": "A footnote the narrator reads at its reference now has that time in the sync, so switching from reading to listening on a note starts where it's read. The synced share shown while processing now counts only the narrated text: front matter such as the title page and contents, and back matter such as notes and acknowledgements that aren't read, no longer lower it (Mythos went from 86% to 99%, Benjamin Franklin from 52% to 100%). Books already processed update when they're synced again. `earmark sync` prints the share too.",
+          "change_type": "fix",
+          "bump": "patch",
+          "stream": "default",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/1798000000-notes-and-narrated-share.md",
+            "changeset_path": ".changeset/1798000000-notes-and-narrated-share.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #140",
+              "url": "https://github.com/alexwine36/earmark/pull/140"
+            },
+            "introduced_commit": {
+              "label": "626c84e",
+              "url": "https://github.com/alexwine36/earmark/commit/626c84e523efcfbb40e8c83354dd6a76d24f3a53"
+            },
+            "closed_issues": [
+              {
+                "label": "#138",
+                "url": "https://github.com/alexwine36/earmark/issues/138"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
