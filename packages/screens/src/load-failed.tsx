@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { errorMessage } from "./account";
 import { type Failure, failure } from "./client";
+import type { useRetry } from "./retry";
 
 /** Something went wrong: what, in a line, what to do (`hint`), and what can be done here. */
 export function Alert({
@@ -56,19 +57,15 @@ const FAILED: Record<Failure, { title: string; hint: string }> = {
  * `children` are the screen's own buttons, beside Try again.
  */
 export function LoadFailed({
-  error,
+  load: { failed, trying, retry },
   server,
   iPhone,
-  trying,
-  onRetry,
   children,
 }: Reach & {
-  error: unknown;
-  /** A try is on its way. */
-  trying: boolean;
-  onRetry: () => void;
+  load: ReturnType<typeof useRetry>;
   children?: ReactNode;
 }) {
+  const error = failed?.error;
   const kind = failure(error);
   const { title, hint } = FAILED[kind];
   return (
@@ -82,7 +79,7 @@ export function LoadFailed({
     >
       <div className="mt-3 flex gap-2">
         {kind !== "signedOut" && (
-          <Button onClick={onRetry} disabled={trying}>
+          <Button onClick={retry} disabled={trying}>
             {trying ? "Trying again…" : "Try again"}
           </Button>
         )}

@@ -226,13 +226,7 @@ export function LibraryMatches({
   );
   if (!books || !shown)
     return loaded.failed ? (
-      <LoadFailed
-        error={loaded.failed.error}
-        server={server}
-        iPhone={iPhone}
-        trying={loaded.trying}
-        onRetry={loaded.retry}
-      />
+      <LoadFailed load={loaded} server={server} iPhone={iPhone} />
     ) : (
       <p className="text-muted-foreground">Loading…</p>
     );

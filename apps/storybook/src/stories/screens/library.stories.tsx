@@ -397,7 +397,7 @@ export const Loading: Story = {
 export const Unreachable: Story = {
   args: {
     server: "earmark.example.com",
-    client: failsOnce(unreachable, "listBooks"),
+    client: failsOnce(unreachable),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -418,7 +418,7 @@ export const Unreachable: Story = {
 export const UnreachableNarrow: Story = {
   args: {
     server: "earmark.example.com",
-    client: failsOnce(unreachable, "listBooks"),
+    client: failsOnce(unreachable),
     iPhone: true,
   },
   decorators: [
@@ -440,10 +440,7 @@ export const UnreachableNarrow: Story = {
 /** Signed out: sign in again, no Try again (it would only be refused again). */
 export const SignedOut: Story = {
   args: {
-    client: failsOnce(
-      refused("signed_out", "Sign in again.", 401),
-      "listBooks",
-    ),
+    client: failsOnce(refused("signed_out", "Sign in again.", 401)),
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
@@ -463,10 +460,7 @@ export const SignedOut: Story = {
 /** The server's own failure: it tries again by itself, and the library comes in. */
 export const ServerError: Story = {
   args: {
-    client: failsOnce(
-      () => Promise.reject(new Error("database is locked")),
-      "listBooks",
-    ),
+    client: failsOnce(() => Promise.reject(new Error("database is locked"))),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -482,10 +476,7 @@ export const ServerError: Story = {
 /** The network comes back: it tries at once, not at the next step of the backoff. */
 export const NetworkBack: Story = {
   args: {
-    client: failsOnce(
-      () => Promise.reject(new TypeError("Load failed")),
-      "listBooks",
-    ),
+    client: failsOnce(() => Promise.reject(new TypeError("Load failed"))),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

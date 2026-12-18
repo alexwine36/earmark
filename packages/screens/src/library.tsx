@@ -89,13 +89,7 @@ export function LibraryScreen({
 
   if (loaded.failed)
     return frame(
-      <LoadFailed
-        error={loaded.failed.error}
-        server={server}
-        iPhone={iPhone}
-        trying={loaded.trying}
-        onRetry={loaded.retry}
-      >
+      <LoadFailed load={loaded} server={server} iPhone={iPhone}>
         <Button variant="secondary" onClick={onSettings}>
           Open Settings
         </Button>

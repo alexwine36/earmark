@@ -143,13 +143,7 @@ export function BookScreen({
   if (opened.failed)
     return (
       <div className="mx-auto max-w-xl p-5">
-        <LoadFailed
-          error={opened.failed.error}
-          server={server}
-          iPhone={iPhone}
-          trying={opened.trying}
-          onRetry={opened.retry}
-        >
+        <LoadFailed load={opened} server={server} iPhone={iPhone}>
           {back}
         </LoadFailed>
       </div>

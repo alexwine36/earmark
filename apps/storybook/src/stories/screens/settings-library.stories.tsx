@@ -224,7 +224,7 @@ export const LoadFailed: Story = {
   args: {
     client: failsOnce(
       () => Promise.reject(new Error("database is locked")),
-      "listBooks",
+      undefined,
       client(),
     ),
   },

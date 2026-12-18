@@ -201,13 +201,7 @@ export function BookPage({
         {back}
         {opened.failed ? (
           <div className="px-3">
-            <LoadFailed
-              error={opened.failed.error}
-              server={server}
-              iPhone={iPhone}
-              trying={opened.trying}
-              onRetry={opened.retry}
-            />
+            <LoadFailed load={opened} server={server} iPhone={iPhone} />
           </div>
         ) : (
           <p className="px-3 text-muted-foreground">Loading…</p>
