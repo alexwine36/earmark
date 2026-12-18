@@ -27,7 +27,7 @@ pub struct Params {
     /// Faster than any narrator, chars per second: two anchors further apart in the text
     /// than this allows skip text between them (an abridged reading). Unlike
     /// `max_chars_per_sec`, which rejects an anchor, this keeps both: their stretch is
-    /// sampled further, and the guessed blocks in it are marked `skipped`.
+    /// sampled further, and its blocks are marked `skipped`.
     pub max_speech_chars_per_sec: f64,
 }
 
@@ -356,11 +356,20 @@ impl Resolution {
         // Map times fit u32 ms (49 days); saturate rather than wrap if one ever doesn't.
         let ms = |t: u64| u32::try_from(t).unwrap_or(u32::MAX);
         let index = |b: usize| u32::try_from(b).unwrap_or(u32::MAX);
+        // Anchored blocks the narrator leaves early: the stretch from one of their anchors to
+        // the next skips, so where in them the reading stops isn't known.
+        let cut: Vec<usize> = self
+            .anchors
+            .windows(2)
+            .filter(|w| self.skips(w[0], w[1]))
+            .map(|w| block_at(w[0].1))
+            .collect();
         BlockMap {
             blocks: ids
                 .into_iter()
                 .zip(self.states.iter().zip(&self.times))
-                .map(|(id, (&state, &start_ms))| {
+                .enumerate()
+                .map(|(b, (id, (&state, &start_ms)))| {
                     // A guessed block's bound: the trusted anchors around its time.
                     let around = start_ms
                         .filter(|_| state == State::Guessed)
@@ -371,7 +380,8 @@ impl Resolution {
                         start_ms: start_ms.map(ms),
                         early_ms: around.map(|(a, _)| ms(a.0)),
                         between: around.map(|(a, b)| (index(block_at(a.1)), index(block_at(b.1)))),
-                        skipped: around.is_some_and(|(a, b)| self.skips(a, b)),
+                        skipped: around.is_some_and(|(a, b)| self.skips(a, b))
+                            || state == State::Anchored && cut.contains(&b),
                     }
                 })
                 .collect(),
@@ -568,7 +578,8 @@ mod tests {
             r.needs_samples(&sampled, 240_000, 30_000),
             vec![(0, 120_000)]
         );
-        // Its guessed blocks are marked skipped, so no one shows where in them the narrator is.
+        // Its blocks are marked skipped, so no one shows where in them the narrator is: the
+        // guessed ones, and the anchored one it starts in, which the narrator leaves early.
         let map = r.block_map((0..6).map(|i: u32| i.to_string()), |o| {
             starts.partition_point(|&s| s <= o) - 1
         });
@@ -576,7 +587,7 @@ mod tests {
         assert_eq!(
             skipped,
             [
-                (State::Anchored, false),
+                (State::Anchored, true),
                 (State::Guessed, true),
                 (State::Guessed, true),
                 (State::Anchored, false),

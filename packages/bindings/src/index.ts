@@ -312,9 +312,9 @@ export type MappedBlock = {
 	 */
 	between?: [number, number] | null,
 	/**
-	 *  Guessed blocks: the anchors around it are further apart in the text than speech
-	 *  covers in the time between, so the narrator skips some of it (an abridged reading)
-	 *  and where in it they are isn't known.
+	 *  The anchors around it (for an anchored block, its anchor and the next) are further
+	 *  apart in the text than speech covers in the time between, so the narrator skips some
+	 *  of it (an abridged reading) and where in it they are isn't known.
 	 */
 	skipped?: boolean,
 };
