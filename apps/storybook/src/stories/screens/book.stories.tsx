@@ -21,6 +21,7 @@ import {
   waitFor,
   within,
 } from "storybook/test";
+import { failsOnce } from "./failing";
 
 // The fixture: chapter I is blocks 0–9 (5 is a close match), chapter II 10–16 (11–15 close
 // matches between two anchors), chapter III 17–22 (20–22 not synced yet).
@@ -2302,18 +2303,28 @@ export const Loading: Story = {
   },
 };
 
+/** The server's own failure: the plain words, the error behind Details, Try again opens
+ * the book, and Library goes back. */
 export const LoadFailed: Story = {
   args: {
-    client: {
-      ...mockClient(),
-      getBook: () => Promise.reject(new Error("the server answered 500")),
-    },
+    client: failsOnce(
+      () => Promise.reject(new Error("the server answered 500")),
+      "getBook",
+      meta.args.client,
+    ),
   },
-  play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByRole("alert"),
-    ).toHaveTextContent(
-      "Couldn't open this book: Error: the server answered 500",
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "The server ran into a problem",
     );
+    await userEvent.click(canvas.getByText("Details"));
+    await expect(canvas.getByText(/the server answered 500/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Library" }));
+    await expect(args.onBack).toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(
+      await canvas.findByRole("article", { name: "Book text" }),
+    ).toBeInTheDocument();
   },
 };

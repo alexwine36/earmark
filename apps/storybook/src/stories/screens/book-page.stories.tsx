@@ -10,6 +10,7 @@ import {
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { failsOnce, unreachable } from "./failing";
 
 /** The fixture book, as `b`; `opened`: read up to block 2. Unopened, it's not synced either. */
 const as = (b: Partial<BookDetail>, opened = true): MockBook => ({
@@ -813,5 +814,24 @@ export const InThisSeries: Story = {
     ).toHaveAttribute("aria-current", "true");
     await userEvent.click(row.getByRole("button", { name: /Green Gables/ }));
     await expect(args.onBook).toHaveBeenCalledWith("anne-1");
+  },
+};
+
+/** The server doesn't answer (a link that opens the book on first launch, #135): the
+ * library's plain words, and Try again opens the book. */
+export const Unreachable: Story = {
+  args: {
+    server: "earmark.example.com",
+    client: failsOnce(unreachable, "getBook", meta.args.client),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent("Can't reach earmark.example.com");
+    await expect(canvas.getByText(/No route to host/)).not.toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(
+      await canvas.findByRole("heading", { name: "The Wind in the Willows" }),
+    ).toBeInTheDocument();
   },
 };

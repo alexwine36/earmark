@@ -4,6 +4,7 @@ import { mockBooks, mockClient } from "@repo/screens/mock-client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { failsOnce, refused, unreachable } from "./failing";
 import { wide } from "./wide";
 
 /** Stores the Library size for one story. */
@@ -391,36 +392,12 @@ export const Loading: Story = {
   },
 };
 
-/** Rejects as the HTTP client does when the server (or the app's proxy) answers `code`. */
-const refused = (code: string, message: string, status: number) => () =>
-  Promise.reject(Object.assign(new Error(message), { code, status }));
-
-/** A client whose library fails with `fail` the first time, then loads. */
-const failsOnce = (fail: () => Promise<never>) => {
-  const client = mockClient();
-  let tries = 0;
-  return {
-    ...client,
-    listBooks: () => (tries++ ? client.listBooks() : fail()),
-  };
-};
-
-/** The mobile app's answer when its token refresh gets no answer (#133). */
-const unreachable = () =>
-  failsOnce(
-    refused(
-      "unreachable",
-      "The server can't be reached: error sending request for url (https://earmark.example.com/api/auth/mobile/token): client error (Connect): No route to host (os error 65)",
-      502,
-    ),
-  );
-
 /** No answer from the server (the iPhone's first launch, #133): the plain words, what to
  * check, the error behind Details, and Try again loads the library. */
 export const Unreachable: Story = {
   args: {
     server: "earmark.example.com",
-    client: unreachable(),
+    client: failsOnce(unreachable, "listBooks"),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -439,7 +416,11 @@ export const Unreachable: Story = {
 /** In the iPhone app, narrow: the Local Network step too, and the details wrap instead of
  * running off the screen. */
 export const UnreachableNarrow: Story = {
-  args: { server: "earmark.example.com", client: unreachable(), iPhone: true },
+  args: {
+    server: "earmark.example.com",
+    client: failsOnce(unreachable, "listBooks"),
+    iPhone: true,
+  },
   decorators: [
     (Story) => (
       <div style={{ width: 320 }}>
@@ -459,7 +440,10 @@ export const UnreachableNarrow: Story = {
 /** Signed out: sign in again, no Try again (it would only be refused again). */
 export const SignedOut: Story = {
   args: {
-    client: failsOnce(refused("signed_out", "Sign in again.", 401)),
+    client: failsOnce(
+      refused("signed_out", "Sign in again.", 401),
+      "listBooks",
+    ),
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
@@ -479,7 +463,10 @@ export const SignedOut: Story = {
 /** The server's own failure: it tries again by itself, and the library comes in. */
 export const ServerError: Story = {
   args: {
-    client: failsOnce(() => Promise.reject(new Error("database is locked"))),
+    client: failsOnce(
+      () => Promise.reject(new Error("database is locked")),
+      "listBooks",
+    ),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -495,7 +482,10 @@ export const ServerError: Story = {
 /** The network comes back: it tries at once, not at the next step of the backoff. */
 export const NetworkBack: Story = {
   args: {
-    client: failsOnce(() => Promise.reject(new TypeError("Load failed"))),
+    client: failsOnce(
+      () => Promise.reject(new TypeError("Load failed")),
+      "listBooks",
+    ),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

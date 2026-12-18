@@ -9,6 +9,7 @@ import {
 import { LibrarySettings } from "@repo/screens/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { failsOnce } from "./failing";
 import { wide } from "./wide";
 
 const client = () => ({
@@ -215,5 +216,25 @@ export const Reader: Story = {
       await canvas.findByRole("heading", { name: "Library" }),
     ).toBeInTheDocument();
     await expect(canvas.queryByText(/books?$/)).toBeNull();
+  },
+};
+
+/** The library doesn't load: it says why and tries again on its own, after 2 s. */
+export const LoadFailed: Story = {
+  args: {
+    client: failsOnce(
+      () => Promise.reject(new Error("database is locked")),
+      "listBooks",
+      client(),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "The server ran into a problem",
+    );
+    await expect(
+      await canvas.findByText("8 books", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
   },
 };
