@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.9.0](https://github.com/alexwine36/earmark/releases/tag/web/v0.9.0) (2026-12-18)
+
+### Features
+
+#### Admins can see what the server is working on in **Settings › Server › Jobs**: each book being processed, with its work (first pass, round, Sync again, a sync update, or improving the sync) and how far along it is; the books waiting, in the order the server will take them, and why improving synced books waits (the server is busy, or `DENSE_PASS` is off); and the last 50 finished runs with how each ended, its error, and how long it took.
+
+The page refreshes itself while it's open, and each book opens its page.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #153](https://github.com/alexwine36/earmark/pull/153) · _Closed issues:_ [#149](https://github.com/alexwine36/earmark/issues/149)
+
 ## web [0.8.4](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.4) (2026-12-18)
 
 ### Fixes
