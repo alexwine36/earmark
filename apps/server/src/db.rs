@@ -399,7 +399,10 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE books ADD COLUMN map_version INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE books ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE books ADD COLUMN transcript_version INTEGER NOT NULL DEFAULT 1;
-     ALTER TABLE books ADD COLUMN update_level INTEGER;",
+     ALTER TABLE books ADD COLUMN update_level INTEGER;
+     DROP INDEX books_active;
+     CREATE INDEX books_active ON books (id)
+       WHERE process IN ('queued', 'processing') OR update_level IS NOT NULL;",
 ];
 
 /// `books.update_level`: the least work that brings a ready book's sync up to date.
@@ -452,6 +455,7 @@ pub(crate) fn mark_outdated(conn: &mut Connection) -> rusqlite::Result<usize> {
         .collect::<rusqlite::Result<_>>()?;
     for (id, _) in marked.iter().filter(|(_, l)| *l == UPDATE_TRANSCRIPT) {
         restart(&tx, *id, Some(Process::Queued), true)?;
+        // `restart` clears the mark, as Sync again must.
         tx.execute(
             "UPDATE books SET update_level = ?2 WHERE id = ?1",
             params![id, UPDATE_TRANSCRIPT],
@@ -1478,12 +1482,13 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
         .prepare_cached(concat!(
             "UPDATE books SET lease_until = ?2 WHERE id = (
                SELECT id FROM books
-               WHERE (process IN ('queued', 'processing')
-                   OR (process = 'ready' AND update_level IS NOT NULL))
+               WHERE (process IN ('queued', 'processing') OR update_level IS NOT NULL)
                  AND (lease_until IS NULL OR lease_until < ?1)
                  AND (update_level IS NULL OR NOT EXISTS (
-                   SELECT 1 FROM books o WHERE o.id <> books.id AND (o.process = 'processing'
-                     OR o.lease_until >= ?1 OR (o.process = 'queued' AND o.update_level IS NULL))))
+                   SELECT 1 FROM books o
+                   WHERE (o.process IN ('queued', 'processing') OR o.update_level IS NOT NULL)
+                     AND o.id <> books.id AND (o.process = 'processing'
+                       OR o.lease_until >= ?1 OR o.update_level IS NULL)))
                  AND CASE process
                    WHEN 'queued' THEN NOT EXISTS (
                      SELECT 1 FROM jobs j JOIN books u ON u.id = j.book_id
@@ -1526,11 +1531,12 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
             Work::Resolve {
                 spec: parse(&spec, 2)?,
                 progress,
-                update: (process == Process::Ready).then_some(if level == Some(UPDATE_SEARCH) {
-                    Update::Search
-                } else {
-                    Update::Map
-                }),
+                // A book transcribed again resolves its rounds as any other.
+                update: match level {
+                    Some(UPDATE_MAP) => Some(Update::Map),
+                    Some(UPDATE_SEARCH) => Some(Update::Search),
+                    _ => None,
+                },
             }
         }
         _ => {
@@ -1738,30 +1744,37 @@ pub struct Lease {
 /// tried. Select-then-update is safe because the caller holds the only connection.
 pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<Lease>> {
     loop {
-        let next = conn
-            .prepare_cached(concat!(
-                "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
+        let mut next = None;
+        // Updates' jobs last, in a second pass: sorting by it would sort every runnable job.
+        for updates in [false, true] {
+            next = conn
+                .prepare_cached(concat!(
+                    "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
                    j.state = 'leased' AND j.attempts >= ?2, b.title, j.attempts + 1
                  FROM jobs j JOIN books b ON b.id = j.book_id
-                 WHERE ",
-                runnable!(),
-                " ORDER BY b.update_level IS NOT NULL, j.book_id, j.id LIMIT 1",
-            ))?
-            .query_row(params![now, MAX_ATTEMPTS], |r| {
-                let lease = Lease {
-                    id: r.get(0)?,
-                    book_id: r.get(1)?,
-                    title: r.get(6)?,
-                    job: ChunkJob {
-                        book: json(r, 4)?,
-                        at_ms: r.get(2)?,
-                        len_ms: r.get(3)?,
-                    },
-                    attempts: r.get(7)?,
-                };
-                Ok((lease, r.get::<_, bool>(5)?))
-            })
-            .optional()?;
+                 WHERE (b.update_level IS NULL OR ?3) AND ",
+                    runnable!(),
+                    " ORDER BY j.book_id, j.id LIMIT 1",
+                ))?
+                .query_row(params![now, MAX_ATTEMPTS, updates], |r| {
+                    let lease = Lease {
+                        id: r.get(0)?,
+                        book_id: r.get(1)?,
+                        title: r.get(6)?,
+                        job: ChunkJob {
+                            book: json(r, 4)?,
+                            at_ms: r.get(2)?,
+                            len_ms: r.get(3)?,
+                        },
+                        attempts: r.get(7)?,
+                    };
+                    Ok((lease, r.get::<_, bool>(5)?))
+                })
+                .optional()?;
+            if next.is_some() {
+                break;
+            }
+        }
         let Some((lease, out_of_attempts)) = next else {
             return Ok(None);
         };

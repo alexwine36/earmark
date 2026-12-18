@@ -183,6 +183,8 @@ impl Worker {
             for r in jobs.iter_mut().filter_map(|j| j.2.as_mut()) {
                 r.search(&book.index);
             }
+            // Before the map: if that fails, the next try needn't search again.
+            db::save_search(&mut self.state.db(), c, &jobs)?;
         }
         let sampled: Vec<u64> = jobs.iter().map(|j| j.1).collect();
         let samples: Vec<Sample> = jobs
@@ -202,30 +204,24 @@ impl Worker {
             Outcome::More(at) => format!("{} more chunks", at.len()),
             done => format!("{done:?}"),
         };
-        if let Some(update) = update {
-            if update == Update::Search {
-                db::save_search(&mut self.db(), c, &jobs)?;
-            }
-            // Logged so a map-level change that wants more audio shows it needs a
-            // transcript-level bump.
-            eprintln!(
-                "{:?} ({}): sync updated ({update:?}) in {:.1} s, {} anchors, {}% synced; \
-                 as a round: {next}",
-                c.title,
-                c.id,
-                started.elapsed().as_secs_f32(),
-                round.resolution.anchors.len(),
-                round.map.synced_pct(),
-            );
+        let done = update.map_or("round resolved".into(), |u| {
+            format!(
+                "sync updated ({u:?}) in {:.1} s",
+                started.elapsed().as_secs_f32()
+            )
+        });
+        eprintln!(
+            "{:?} ({}): {done}, {} anchors, {}% synced, {next}",
+            c.title,
+            c.id,
+            round.resolution.anchors.len(),
+            round.map.synced_pct(),
+        );
+        // An update samples nothing more (the log's "more chunks" says a map-level change
+        // wanted more audio, so it needed a transcript-level bump), and never fails a book
+        // that was synced.
+        if update.is_some() {
             round.outcome = Outcome::Ready;
-        } else {
-            eprintln!(
-                "{:?} ({}): round resolved, {} anchors, {}% synced, {next}",
-                c.title,
-                c.id,
-                round.resolution.anchors.len(),
-                round.map.synced_pct(),
-            );
         }
         db::save_round(
             &mut self.db(),
@@ -276,6 +272,24 @@ mod tests {
         }
     }
 
+    /// Claims and plans the next queued book, with one chunk of 1 s that heard "First
+    /// words." and found `hit`.
+    fn heard(conn: &mut Connection, epub: &str, mp3: &str, hit: Option<index::Hit>) -> BookClaim {
+        let c = db::claim_book(conn, now(), LEASE_SECS).unwrap().unwrap();
+        db::save_plan(conn, &c, &spec(epub, mp3, 1_000), &[0], 1_000).unwrap();
+        let l = db::lease_job(conn, now(), LEASE_SECS).unwrap().unwrap();
+        let heard = pipeline::ChunkResult {
+            start_ms: 0,
+            dur_ms: 1_000,
+            text: "First words.".into(),
+            hit,
+            decode_ms: 0,
+            transcribe_ms: 0,
+        };
+        db::finish_job(conn, l.id, Ok(Some(heard))).unwrap();
+        c
+    }
+
     fn status(w: &Worker, id: db::BookId) -> LibraryStatus {
         db::book(&w.db(), db::FIRST_ADMIN, id)
             .unwrap()
@@ -314,23 +328,12 @@ mod tests {
         ];
         db::replace_library(&mut conn, &books).unwrap();
         // a is planned and its only chunk heard the book's words: its round ends Ready.
-        let a = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
-        let spec = spec(&p("a.epub"), &p("a.mp3"), 1_000);
-        db::save_plan(&mut conn, &a, &spec, &[0], 1_000).unwrap();
-        let l = db::lease_job(&conn, now(), LEASE_SECS).unwrap().unwrap();
-        let heard = pipeline::ChunkResult {
-            start_ms: 0,
-            dur_ms: 1_000,
-            text: "First words.".into(),
-            hit: Some(index::Hit {
-                block: 1,
-                offset: 0,
-                score: 1.0,
-            }),
-            decode_ms: 0,
-            transcribe_ms: 0,
+        let hit = index::Hit {
+            block: 1,
+            offset: 0,
+            score: 1.0,
         };
-        db::finish_job(&conn, l.id, Ok(Some(heard))).unwrap();
+        let a = heard(&mut conn, &p("a.epub"), &p("a.mp3"), Some(hit));
         let mut w = worker(conn);
         assert!(w.step().unwrap(), "busy: no idle after a's last round");
         assert_eq!(status(&w, a.id), LibraryStatus::Ready);
@@ -351,19 +354,8 @@ mod tests {
         crate::tests::tiny_epub(epub.as_ref(), "First words.", b"PNG");
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &[&epub], &["/a.mp3"])]).unwrap();
-        let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
-        db::save_plan(&mut conn, &c, &spec(&epub, "/a.mp3", 1_000), &[0], 1_000).unwrap();
-        let l = db::lease_job(&conn, now(), LEASE_SECS).unwrap().unwrap();
         // Heard the book's words, but its hit (from an older text) is lost.
-        let heard = pipeline::ChunkResult {
-            start_ms: 0,
-            dur_ms: 1_000,
-            text: "First words.".into(),
-            hit: None,
-            decode_ms: 0,
-            transcribe_ms: 0,
-        };
-        db::finish_job(&conn, l.id, Ok(Some(heard))).unwrap();
+        let c = heard(&mut conn, &epub, "/a.mp3", None);
         let old = r#"{"blocks":[],"anchors":[]}"#;
         conn.execute(
             &format!("UPDATE books SET process = 'ready', map = ?1, {column} = 0"),
