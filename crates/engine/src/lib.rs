@@ -6,6 +6,8 @@ use anyhow::{Result, bail};
 mod candle_whisper;
 #[cfg(feature = "whisper-cpp")]
 mod whisper_cpp;
+#[cfg(feature = "whisper-cpp")]
+pub use whisper_cpp::WhisperCpp;
 
 pub trait Engine {
     fn name(&self) -> &str;
@@ -43,7 +45,7 @@ pub fn model_cache() -> std::path::PathBuf {
 /// worker starting while another downloads the model would fail. Here it waits, then finds
 /// the model in the cache.
 #[cfg(any(feature = "candle-whisper", feature = "whisper-cpp"))]
-fn fetch(repo: &str, file: &str) -> Result<std::path::PathBuf> {
+pub fn fetch(repo: &str, file: &str) -> Result<std::path::PathBuf> {
     use anyhow::Context;
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_AT_A_TIME
