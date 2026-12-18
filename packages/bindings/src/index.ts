@@ -193,6 +193,18 @@ export type Decision =
 /**  These two copies of one format are one book, whatever the matcher thinks. */
 { kind: "join"; a: string; b: string };
 
+/**  Whether the dense pass runs. */
+export type DensePass = 
+/**  `DENSE_PASS=false`. */
+{ state: "off" } | 
+/**  It runs while the server is quiet. */
+{ state: "on" } | 
+/**
+ *  The server is busy: the 1-minute load per CPU is at or above the limit
+ *  (`DENSE_MAX_LOAD`).
+ */
+{ state: "paused"; load: number | null; limit: number | null };
+
 /**  A device the app is signed in on, as Settings lists it. */
 export type Device = {
 	id: string,
@@ -220,12 +232,57 @@ export type Health = {
 	scan?: ScanStatus | null,
 };
 
+/**  A book the server is working on, or will. */
+export type Job = {
+	id: string,
+	title: string,
+	kind: JobKind,
+	/**  The latest round (0 is the first pass); `None` before its plan. */
+	round?: number | null,
+	/**
+	 *  The order the server takes work in: 0 first (a first pass, its rounds, Sync again),
+	 *  then 1 (an update), then 2 (the dense pass).
+	 */
+	priority: number,
+	/**  Its chunk jobs, while it runs a pass that transcribes; `None` otherwise. */
+	jobs?: JobCounts | null,
+	/**  A dense pass's share of the audio checked so far, in percent, as `BookDetail::improving`. */
+	improving?: number | null,
+	/**  When this run started, in Unix seconds; `None` while it waits. */
+	startedAt?: number | null,
+};
+
 /**  A book's chunk jobs by state. */
 export type JobCounts = {
 	queued: number,
 	leased: number,
 	done: number,
 	failed: number,
+};
+
+/**  What a book's work is, as Settings › Server › Jobs shows it. */
+export type JobKind = 
+/**  Its first pass and the rounds after it. */
+"firstPass" | 
+/**  Processing from scratch again, keeping the sync it had until this run is ready. */
+"syncAgain" | 
+/**  Its sync is out of date: the map is rebuilt from the stored transcripts. */
+"updateMap" | 
+/**  The stored transcripts are searched again in the text, then the map rebuilt. */
+"updateText" | 
+/**  The audio is transcribed again. */
+"updateTranscript" | 
+/**  The dense pass of a ready book (`DENSE_PASS`). */
+"dense";
+
+/**  `GET /api/admin/jobs`: what the server is working on. */
+export type Jobs = {
+	running: Job[],
+	/**  In the order the server will take them. */
+	waiting: Job[],
+	dense: DensePass,
+	/**  The latest finished runs, newest first. */
+	recent: Run[],
 };
 
 /**  A book as the library screen shows it. */
@@ -537,6 +594,32 @@ export type Review = {
 export type ReviewAction = "confirm" | "split" | "choose" | "pair" | "join";
 
 export type Role = "admin" | "user";
+
+/**  A finished run. */
+export type Run = {
+	id: string,
+	title: string,
+	kind: JobKind,
+	outcome: RunOutcome,
+	error?: string | null,
+	/**  Unix seconds; `None` for a run that started before the server kept it. */
+	startedAt?: number | null,
+	finishedAt: number | null,
+};
+
+/**  How a run ended. */
+export type RunOutcome = 
+/**  A first pass or Sync again made the book ready. */
+"ready" | 
+/**  A ready book's sync was updated, or improved by its dense pass. */
+"updated" | 
+/**  The book needs attention, for `Run::error`. */
+"failed" | 
+/**
+ *  An update or dense pass of a ready book stopped (a dense round that would have made
+ *  the sync worse, say): the sync it had stays, for `Run::error`.
+ */
+"kept";
 
 /**  The outcome of the library scan, so failures are visible outside the logs. */
 export type ScanStatus = {

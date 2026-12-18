@@ -20,8 +20,8 @@ use rusqlite::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use types::{
     Action, AdminUser, ApiKey, AudioChapter, AuditEntry, BlockMap, BookDetail, Bookmark, Device,
-    JobCounts, LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark, Position,
-    Role, Tint,
+    Job, JobCounts, JobKind, LibraryBook, LibraryStatus, Match, MatchState, Me, Mode, NewBookmark,
+    Position, Role, Run, RunOutcome, Tint,
 };
 
 /// A book's stable id.
@@ -144,6 +144,14 @@ macro_rules! priority {
             $b,
             ".process = 'ready' THEN 2 ELSE 0 END"
         )
+    };
+}
+
+/// SQL: the share of book `$b`'s audio its dense pass has checked, in percent, from its
+/// first round until it's covered; NULL otherwise (`BookDetail::improving`).
+macro_rules! improving {
+    ($b:literal) => {
+        concat!("iif(", $b, ".dense BETWEEN 1 AND 99, ", $b, ".dense, NULL)")
     };
 }
 
@@ -444,6 +452,20 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX books_active ON books (id)
        WHERE process IN ('queued', 'processing') OR update_level IS NOT NULL
          OR process = 'ready' AND dense < 100;",
+    // v26: when each book's current run started (Unix seconds; NULL while none runs), and
+    // the latest finished runs, for Settings › Server › Jobs: append-only, the oldest
+    // dropped past `RECENT_RUNS`. `kind` and `outcome` are `JobKind` and `RunOutcome` as JSON.
+    "ALTER TABLE books ADD COLUMN run_started INTEGER;
+     CREATE TABLE runs (
+       id INTEGER PRIMARY KEY,
+       book_id INTEGER NOT NULL,
+       title TEXT NOT NULL,
+       kind TEXT NOT NULL,
+       outcome TEXT NOT NULL,
+       error TEXT,
+       started_at INTEGER,
+       finished_at INTEGER NOT NULL
+     );",
 ];
 
 /// `books.update_level`: the least work that brings a ready book's sync up to date.
@@ -770,7 +792,7 @@ fn restart(
     // before. Kept already when a run before this one never got to ready: that's the one.
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
-           map = NULL, stalled = 0, update_level = NULL, dense = NULL,
+           map = NULL, stalled = 0, update_level = NULL, dense = NULL, run_started = NULL,
            kept_map = iif(?3, coalesce(kept_map, iif(process = 'ready', map, NULL)), NULL),
            kept_sync = CASE WHEN NOT ?3 THEN NULL WHEN kept_map IS NOT NULL THEN kept_sync
              WHEN process = 'ready' AND map IS NOT NULL THEN sync END,
@@ -986,8 +1008,11 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
     // Not in BOOKS: the library list would read every synopsis to drop it. A dense pass
     // shows from its first round: until then it's at 0.
     let (description, improving) = conn.query_row(
-        "SELECT description, iif(dense BETWEEN 1 AND 99, dense, NULL)
-         FROM books WHERE id = ?1",
+        concat!(
+            "SELECT description, ",
+            improving!("books"),
+            " FROM books WHERE id = ?1"
+        ),
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
@@ -1001,24 +1026,7 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
         params![user, id],
         |r| r.get(0),
     )?;
-    let (round, jobs) = conn.query_row(
-        "SELECT max(round),
-           count(*) FILTER (WHERE state = 'queued'),
-           count(*) FILTER (WHERE state = 'leased'),
-           count(*) FILTER (WHERE state = 'done'),
-           count(*) FILTER (WHERE state = 'failed')
-         FROM jobs WHERE book_id = ?1",
-        [id],
-        |r| {
-            let jobs = JobCounts {
-                queued: r.get(1)?,
-                leased: r.get(2)?,
-                done: r.get(3)?,
-                failed: r.get(4)?,
-            };
-            Ok((r.get(0)?, jobs))
-        },
-    )?;
+    let (round, jobs) = round_and_jobs(conn, id)?;
     let audio_ms = audio
         .unwrap_or_default()
         .iter()
@@ -1035,6 +1043,27 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
         description,
         rate,
     }))
+}
+
+/// A book's latest round (`None` before its plan), and its chunk jobs by state.
+fn round_and_jobs(conn: &Connection, id: BookId) -> rusqlite::Result<(Option<u32>, JobCounts)> {
+    conn.prepare_cached(
+        "SELECT max(round),
+           count(*) FILTER (WHERE state = 'queued'),
+           count(*) FILTER (WHERE state = 'leased'),
+           count(*) FILTER (WHERE state = 'done'),
+           count(*) FILTER (WHERE state = 'failed')
+         FROM jobs WHERE book_id = ?1",
+    )?
+    .query_row([id], |r| {
+        let jobs = JobCounts {
+            queued: r.get(1)?,
+            leased: r.get(2)?,
+            done: r.get(3)?,
+            failed: r.get(4)?,
+        };
+        Ok((r.get(0)?, jobs))
+    })
 }
 
 /// The files each book's cover was last looked for in, and whether one was found, for books
@@ -1562,7 +1591,8 @@ fn claim(
     let lease = now + ttl;
     let Some((id, process, spec, title, mut progress, level)) = conn
         .prepare_cached(concat!(
-            "UPDATE books SET lease_until = ?2 WHERE id = (
+            "UPDATE books SET lease_until = ?2, run_started = coalesce(run_started, unixepoch())
+             WHERE id = (
                SELECT id FROM books
                WHERE (",
             active!("books"),
@@ -1767,6 +1797,8 @@ pub fn save_round(
             // The new sync replaces the one kept, and is up to date; it stays ready while
             // the dense pass improves it.
             Outcome::Ready | Outcome::Dense { .. } => {
+                let dense_left = matches!(outcome, Outcome::Dense { at, .. } if !at.is_empty());
+                record_run(&tx, c.id, None, dense_left)?;
                 let dense = match outcome {
                     Outcome::Dense { at, covered_pct } => {
                         insert_jobs(&tx, c.id, at, len_ms)?;
@@ -1776,9 +1808,10 @@ pub fn save_round(
                 };
                 tx.execute(
                     "UPDATE books SET process = ?2, kept_map = NULL, kept_sync = NULL,
-                       update_level = NULL, dense = coalesce(?3, dense)
+                       update_level = NULL, dense = coalesce(?3, dense),
+                       run_started = iif(?4, coalesce(run_started, unixepoch()), NULL)
                      WHERE id = ?1",
-                    params![c.id, Process::Ready, dense],
+                    params![c.id, Process::Ready, dense, dense_left],
                 )?;
             }
             Outcome::NoMatch => mark_failed(
@@ -1797,6 +1830,7 @@ pub fn save_round(
 /// run transcribing it again gives back the one kept and drops its own jobs), and is tried
 /// again at the next start.
 fn mark_failed(tx: &Transaction, id: BookId, error: &str) -> rusqlite::Result<()> {
+    record_run(tx, id, Some(error), false)?;
     let kept: Option<bool> = tx
         .query_row(
             "SELECT kept_map IS NOT NULL FROM books
@@ -1986,6 +2020,9 @@ pub fn finish_job(
                 [id],
             )?;
             if ended > 0 {
+                let book =
+                    conn.query_row("SELECT book_id FROM jobs WHERE id = ?1", [id], |r| r.get(0))?;
+                record_run(conn, book, Some(e.as_str()), false)?;
                 conn.execute(
                     "DELETE FROM jobs WHERE state = 'queued'
                        AND book_id = (SELECT book_id FROM jobs WHERE id = ?1)",
@@ -2002,6 +2039,143 @@ pub fn finish_job(
         }
     }
     Ok(false)
+}
+
+/// What book work is, from its book's `process`, `update_level` and whether it keeps a
+/// sync for the run (`kept_map`).
+fn job_kind(process: Option<Process>, level: Option<i64>, kept: bool) -> JobKind {
+    match level {
+        Some(UPDATE_MAP) => JobKind::UpdateMap,
+        Some(UPDATE_SEARCH) => JobKind::UpdateText,
+        Some(_) => JobKind::UpdateTranscript,
+        None if process == Some(Process::Ready) => JobKind::Dense,
+        None if kept => JobKind::SyncAgain,
+        None => JobKind::FirstPass,
+    }
+}
+
+/// How many finished runs `runs` keeps.
+const RECENT_RUNS: i64 = 50;
+
+/// Keeps book `id`'s run as finished now, read from the book before its end is stored:
+/// with `error`, failed, or for a book that has a sync, kept. `dense_left`: a dense round
+/// with more to come, which ends no run.
+fn record_run(
+    conn: &Connection,
+    id: BookId,
+    error: Option<&str>,
+    dense_left: bool,
+) -> rusqlite::Result<()> {
+    let (title, process, level, kept, started): (String, _, _, _, Option<u64>) = conn
+        .prepare_cached(
+            "SELECT title, process, update_level, kept_map IS NOT NULL, run_started
+             FROM books WHERE id = ?1",
+        )?
+        .query_row([id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?;
+    let kind = job_kind(process, level, kept);
+    if kind == JobKind::Dense && dense_left {
+        return Ok(());
+    }
+    let synced = !matches!(kind, JobKind::FirstPass | JobKind::SyncAgain);
+    let outcome = match (error, synced) {
+        (None, false) => RunOutcome::Ready,
+        (None, true) => RunOutcome::Updated,
+        (Some(_), false) => RunOutcome::Failed,
+        (Some(_), true) => RunOutcome::Kept,
+    };
+    conn.prepare_cached(
+        "INSERT INTO runs (book_id, title, kind, outcome, error, started_at, finished_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, unixepoch())",
+    )?
+    .execute(params![
+        id,
+        title,
+        to_json(&kind)?,
+        to_json(&outcome)?,
+        error,
+        started
+    ])?;
+    conn.prepare_cached("DELETE FROM runs WHERE id <= last_insert_rowid() - ?1")?
+        .execute([RECENT_RUNS])?;
+    conn.prepare_cached("UPDATE books SET run_started = NULL WHERE id = ?1")?
+        .execute([id])?;
+    Ok(())
+}
+
+/// The books with work: those running (a book lease held, processing, or a chunk of theirs
+/// leased), then those waiting, each in the order the server takes them (`priority!`, then
+/// as `claim` does).
+pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>)> {
+    let rows = conn
+        .prepare_cached(concat!(
+            "SELECT id, title, process, update_level, kept_map IS NOT NULL, ",
+            priority!("b"),
+            ", ",
+            improving!("b"),
+            ", run_started,
+               b.process = 'processing' OR (b.lease_until IS NOT NULL AND b.lease_until >= ?1) OR EXISTS (
+                 SELECT 1 FROM jobs j
+                 WHERE j.book_id = b.id AND j.state = 'leased' AND j.lease_until >= ?1)
+             FROM books b WHERE ",
+            active!("b"),
+            " ORDER BY ",
+            priority!("b"),
+            ", b.process = 'queued', b.id",
+        ))?
+        .query_map([now], |r| {
+            let job = Job {
+                id: r.get::<_, BookId>(0)?.to_string(),
+                title: r.get(1)?,
+                kind: job_kind(r.get(2)?, r.get(3)?, r.get(4)?),
+                round: None,
+                priority: r.get(5)?,
+                jobs: None,
+                improving: r.get(6)?,
+                started_at: r.get(7)?,
+            };
+            Ok((r.get::<_, BookId>(0)?, job, r.get::<_, bool>(8)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let (mut running, mut waiting) = (vec![], vec![]);
+    for (id, mut job, now_running) in rows {
+        if !now_running {
+            waiting.push(job);
+            continue;
+        }
+        let (round, jobs) = round_and_jobs(conn, id)?;
+        job.round = round;
+        // Chunks done of the run's, for a pass that transcribes: an update adds none, and a
+        // dense pass's add to the first pass's (it shows `improving`).
+        job.jobs = matches!(
+            job.kind,
+            JobKind::FirstPass | JobKind::SyncAgain | JobKind::UpdateTranscript
+        )
+        .then_some(jobs);
+        running.push(job);
+    }
+    Ok((running, waiting))
+}
+
+/// The latest finished runs, newest first.
+pub fn recent_runs(conn: &Connection) -> rusqlite::Result<Vec<Run>> {
+    conn.prepare_cached(
+        "SELECT book_id, title, kind, outcome, error, started_at, finished_at
+         FROM runs ORDER BY id DESC",
+    )?
+    .query_map([], |r| {
+        Ok(Run {
+            id: r.get::<_, BookId>(0)?.to_string(),
+            title: r.get(1)?,
+            kind: json(r, 2)?,
+            outcome: json(r, 3)?,
+            error: r.get(4)?,
+            started_at: r.get(5)?,
+            finished_at: r.get(6)?,
+        })
+    })?
+    .collect()
 }
 
 /// A sure book titled `title` in uppercase, known by its files.
@@ -3057,6 +3231,60 @@ mod tests {
             }
         ));
         assert_eq!(summary(&conn)[0].1, LibraryStatus::Ready);
+    }
+
+    /// #149: Jobs lists the books waiting in the order the server takes them: a's dense
+    /// pass, b's update and the new books c and d, added in that order, go c, d, b, a.
+    #[test]
+    fn waiting_books_show_in_the_order_they_are_claimed() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let books = ["a", "b", "c", "d"].map(|t| test_book(t, &[], &[]));
+        let ids = replace_library(&mut conn, &books).unwrap();
+        conn.execute_batch(&format!(
+            "UPDATE books SET process = 'queued' WHERE id IN ({}, {});
+             UPDATE books SET process = 'ready', dense = 0 WHERE id = {};
+             UPDATE books SET process = 'ready', update_level = {UPDATE_MAP} WHERE id = {};",
+            ids[2], ids[3], ids[0], ids[1]
+        ))
+        .unwrap();
+        let (running, waiting) = jobs(&conn, 0).unwrap();
+        assert!(running.is_empty());
+        let shown: Vec<_> = waiting.into_iter().map(|j| j.id).collect();
+        let mut claimed = vec![];
+        while let Some(c) = claim_book(&conn, 0, 10)
+            .unwrap()
+            .or_else(|| claim_dense(&conn, 0, 10).unwrap())
+        {
+            assert_eq!(jobs(&conn, 0).unwrap().0[0].id, c.id.to_string(), "running");
+            claimed.push(c.id.to_string());
+            // Its work is done.
+            conn.execute(
+                "UPDATE books SET process = 'ready', update_level = NULL, dense = 100,
+                   lease_until = NULL WHERE id = ?1",
+                [c.id],
+            )
+            .unwrap();
+        }
+        assert_eq!(shown, claimed);
+        assert_eq!(claimed, [3, 4, 2, 1].map(|i| ids[i - 1].to_string()));
+    }
+
+    /// #149: the runs kept are the latest `RECENT_RUNS`, newest first.
+    #[test]
+    fn recent_runs_keep_the_latest() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let ids = replace_library(&mut conn, &[test_book("a", &[], &[])]).unwrap();
+        for n in 0..RECENT_RUNS + 2 {
+            record_run(&conn, ids[0], Some(&n.to_string()), false).unwrap();
+        }
+        let recent = recent_runs(&conn).unwrap();
+        assert_eq!(recent.len() as i64, RECENT_RUNS);
+        assert_eq!(recent[0].error.as_deref(), Some("51"));
+        assert_eq!(recent.last().unwrap().error.as_deref(), Some("2"));
+        assert_eq!(
+            (recent[0].kind, recent[0].outcome),
+            (JobKind::FirstPass, RunOutcome::Failed)
+        );
     }
 
     #[test]

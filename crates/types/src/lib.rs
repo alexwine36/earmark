@@ -982,6 +982,101 @@ pub struct JobCounts {
     pub failed: u32,
 }
 
+/// What a book's work is, as Settings › Server › Jobs shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum JobKind {
+    /// Its first pass and the rounds after it.
+    FirstPass,
+    /// Processing from scratch again, keeping the sync it had until this run is ready.
+    SyncAgain,
+    /// Its sync is out of date: the map is rebuilt from the stored transcripts.
+    UpdateMap,
+    /// The stored transcripts are searched again in the text, then the map rebuilt.
+    UpdateText,
+    /// The audio is transcribed again.
+    UpdateTranscript,
+    /// The dense pass of a ready book (`DENSE_PASS`).
+    Dense,
+}
+
+/// A book the server is working on, or will.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    pub id: String,
+    pub title: String,
+    pub kind: JobKind,
+    /// The latest round (0 is the first pass); `None` before its plan.
+    pub round: Option<u32>,
+    /// The order the server takes work in: 0 first (a first pass, its rounds, Sync again),
+    /// then 1 (an update), then 2 (the dense pass).
+    pub priority: u8,
+    /// Its chunk jobs, while it runs a pass that transcribes; `None` otherwise.
+    pub jobs: Option<JobCounts>,
+    /// A dense pass's share of the audio checked so far, in percent, as `BookDetail::improving`.
+    pub improving: Option<u8>,
+    /// When this run started, in Unix seconds; `None` while it waits.
+    #[specta(type = Option<f64>)]
+    pub started_at: Option<u64>,
+}
+
+/// Whether the dense pass runs.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum DensePass {
+    /// `DENSE_PASS=false`.
+    Off,
+    /// It runs while the server is quiet.
+    On,
+    /// The server is busy: the 1-minute load per CPU is at or above the limit
+    /// (`DENSE_MAX_LOAD`).
+    Paused { load: f64, limit: f64 },
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RunOutcome {
+    /// A first pass or Sync again made the book ready.
+    Ready,
+    /// A ready book's sync was updated, or improved by its dense pass.
+    Updated,
+    /// The book needs attention, for `Run::error`.
+    Failed,
+    /// An update or dense pass of a ready book stopped (a dense round that would have made
+    /// the sync worse, say): the sync it had stays, for `Run::error`.
+    Kept,
+}
+
+/// A finished run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub id: String,
+    pub title: String,
+    pub kind: JobKind,
+    pub outcome: RunOutcome,
+    pub error: Option<String>,
+    /// Unix seconds; `None` for a run that started before the server kept it.
+    #[specta(type = Option<f64>)]
+    pub started_at: Option<u64>,
+    #[specta(type = f64)]
+    pub finished_at: u64,
+}
+
+/// `GET /api/admin/jobs`: what the server is working on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Jobs {
+    pub running: Vec<Job>,
+    /// In the order the server will take them.
+    pub waiting: Vec<Job>,
+    pub dense: DensePass,
+    /// The latest finished runs, newest first.
+    pub recent: Vec<Run>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1022,7 +1117,8 @@ mod tests {
             .register::<Users>()
             .register::<NewUser>()
             .register::<UserChange>()
-            .register::<NewPassword>();
+            .register::<NewPassword>()
+            .register::<Jobs>();
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../packages/bindings/src/index.ts"

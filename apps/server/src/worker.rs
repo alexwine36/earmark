@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use pipeline::{BookSpec, Outcome, Runner};
 use resolver::{Params, Policy, Progress, Sample};
 use rusqlite::Connection;
+use types::DensePass;
 
 use crate::{
     AppState,
@@ -39,8 +40,22 @@ pub struct Config {
     pub max_load: f64,
 }
 
+impl Config {
+    /// Whether the dense pass runs, at `load` (`load()`).
+    pub fn dense_pass(&self, load: Option<f64>) -> DensePass {
+        match load {
+            _ if !self.dense => DensePass::Off,
+            Some(load) if load >= self.max_load => DensePass::Paused {
+                load,
+                limit: self.max_load,
+            },
+            _ => DensePass::On,
+        }
+    }
+}
+
 /// The 1-minute load average per CPU, where the system says (Linux).
-fn load() -> Option<f64> {
+pub fn load() -> Option<f64> {
     let avg = std::fs::read_to_string("/proc/loadavg").ok()?;
     per_cpu(
         &avg,
@@ -63,6 +78,7 @@ fn per_cpu(loadavg: &str, cpuinfo: &str) -> Option<f64> {
 }
 
 pub fn spawn(state: Arc<AppState>, cfg: Config) {
+    let _ = state.worker.set(cfg.clone());
     let cfg = Arc::new(cfg);
     for _ in 0..cfg.workers {
         let (state, cfg) = (state.clone(), cfg.clone());
@@ -120,7 +136,7 @@ impl Worker {
 
     /// Whether the dense pass may run: the machine isn't busy.
     fn quiet(&self) -> bool {
-        (self.load)().is_none_or(|l| l < self.cfg.max_load)
+        !matches!(self.cfg.dense_pass((self.load)()), DensePass::Paused { .. })
     }
 
     /// Does one piece of work; false when there's none, or the worker should idle first.
@@ -330,7 +346,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use pipeline::AudioFile;
-    use types::{BlockMap, LibraryStatus};
+    use types::{BlockMap, JobKind, LibraryStatus, RunOutcome};
 
     use super::*;
     use crate::tests::Lock;
@@ -385,6 +401,12 @@ mod tests {
             decode_ms: 0,
             transcribe_ms: 0,
         }
+    }
+
+    /// Settings › Server › Jobs' Recent: each finished run's kind and outcome, newest first.
+    fn recent(w: &Worker) -> Vec<(JobKind, RunOutcome)> {
+        let runs = db::recent_runs(&w.db()).unwrap();
+        runs.into_iter().map(|r| (r.kind, r.outcome)).collect()
     }
 
     fn status(w: &Worker, id: db::BookId) -> LibraryStatus {
@@ -448,7 +470,10 @@ mod tests {
     /// the map level not. `column` is the version that's behind; `epub` the book's file,
     /// read only if it's there. The book's map, its one result's hit, and whether the next
     /// start updates it again.
-    fn updated(column: &str, epub: &str) -> (String, Option<index::Hit>, bool) {
+    fn updated(
+        column: &str,
+        epub: &str,
+    ) -> (String, Option<index::Hit>, bool, Vec<(JobKind, RunOutcome)>) {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         db::replace_library(&mut conn, &[db::test_book("a", &[epub], &["/a.mp3"])]).unwrap();
         // Heard the book's words, but its hit (from an older text) is lost.
@@ -476,8 +501,9 @@ mod tests {
                 .is_none(),
             "not tried again until the next start"
         );
+        let recent = recent(&w);
         let again = db::mark_outdated(&mut w.db()).unwrap() > 0;
-        (map, jobs[0].2.as_ref().unwrap().hit, again)
+        (map, jobs[0].2.as_ref().unwrap().hit, again, recent)
     }
 
     /// A temporary EPUB of "First words.", for `updated`.
@@ -491,24 +517,26 @@ mod tests {
 
     #[test]
     fn an_out_of_date_map_is_rebuilt_from_stored_results() {
-        let (map, hit, again) = updated("text_version", &epub("text"));
+        let (map, hit, again, recent) = updated("text_version", &epub("text"));
         let map: BlockMap = serde_json::from_str(&map).unwrap();
         assert_eq!((map.anchors.len(), hit.is_some(), again), (1, true, false));
+        assert_eq!(recent, [(JobKind::UpdateText, RunOutcome::Updated)]);
     }
 
     /// A rebuilt map that finds nothing (here, at the map level, the stored hit is lost)
     /// doesn't replace the sync the book had.
     #[test]
     fn an_update_that_finds_nothing_keeps_the_sync() {
-        let (map, hit, again) = updated("map_version", &epub("map"));
+        let (map, hit, again, recent) = updated("map_version", &epub("map"));
         assert_eq!((map.as_str(), hit, again), (OLD_MAP, None, true));
+        assert_eq!(recent, [(JobKind::UpdateMap, RunOutcome::Kept)]);
     }
 
     /// An update that fails (the library's share isn't mounted yet) leaves the book ready
     /// with its sync, for the next start.
     #[test]
     fn an_update_that_fails_keeps_the_book_ready() {
-        let (map, _, again) = updated("map_version", "/not/mounted/a.epub");
+        let (map, _, again, _) = updated("map_version", "/not/mounted/a.epub");
         assert_eq!((map.as_str(), again), (OLD_MAP, true));
     }
 
@@ -522,6 +550,7 @@ mod tests {
         db::save_plan(&mut conn, &c, &spec(&epub, "/a.mp3", 60_000), &[0], 10_000).unwrap();
         let mut w = worker(conn);
         (w.policy.dense, w.policy.patience) = (true, 0);
+        Arc::get_mut(&mut w.cfg).unwrap().dense = true;
         hear(&w, 0, Some(0));
         assert!(w.step().unwrap());
         assert_eq!(
@@ -577,6 +606,15 @@ mod tests {
         let detail = db::book(&w.db(), db::FIRST_ADMIN, id).unwrap().unwrap();
         assert_eq!((detail.improving, detail.jobs.queued), (None, 0), "covered");
         assert!(!w.step().unwrap(), "done");
+        assert_eq!(
+            recent(&w),
+            [
+                (JobKind::Dense, RunOutcome::Updated),
+                (JobKind::FirstPass, RunOutcome::Ready)
+            ]
+        );
+        let runs = db::recent_runs(&w.db()).unwrap();
+        assert!(runs.iter().all(|r| r.started_at.is_some()), "{runs:?}");
     }
 
     /// A dense round never leaves a book worse: a map with fewer anchors than the one it
@@ -605,6 +643,12 @@ mod tests {
             (LibraryStatus::Ready, None, None)
         );
         assert!(!w.step().unwrap(), "the pass ended");
+        let refused = &db::recent_runs(&w.db()).unwrap()[0];
+        assert_eq!(
+            (refused.kind, refused.outcome),
+            (JobKind::Dense, RunOutcome::Kept)
+        );
+        assert!(refused.error.as_ref().unwrap().contains("worse"));
     }
 
     /// A dense chunk that keeps failing (the audio moved since the sync) ends the pass
@@ -625,6 +669,7 @@ mod tests {
             (LibraryStatus::Ready, None, None)
         );
         assert_eq!(detail.jobs.queued, 0);
+        assert_eq!(recent(&w)[0], (JobKind::Dense, RunOutcome::Kept));
         assert!(
             db::claim_dense(&w.db(), now(), LEASE_SECS)
                 .unwrap()
@@ -676,5 +721,6 @@ mod tests {
             "{error}"
         );
         assert_eq!((detail.jobs.failed, detail.jobs.queued), (3, 0));
+        assert_eq!(recent(&w), [(JobKind::FirstPass, RunOutcome::Failed)]);
     }
 }
