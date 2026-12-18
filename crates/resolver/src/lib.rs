@@ -356,20 +356,21 @@ impl Resolution {
         // Map times fit u32 ms (49 days); saturate rather than wrap if one ever doesn't.
         let ms = |t: u64| u32::try_from(t).unwrap_or(u32::MAX);
         let index = |b: usize| u32::try_from(b).unwrap_or(u32::MAX);
-        // Anchored blocks the narrator leaves early: the stretch from one of their anchors to
-        // the next skips, so where in them the reading stops isn't known.
-        let cut: Vec<usize> = self
-            .anchors
-            .windows(2)
-            .filter(|w| self.skips(w[0], w[1]))
-            .map(|w| block_at(w[0].1))
-            .collect();
+        // Blocks in a trusted stretch that skips: the one it starts in, which the narrator
+        // leaves early, through the last before the next anchor's.
+        let mut skipped = vec![false; self.states.len()];
+        for w in self.anchors.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if b.0 - a.0 <= self.max_gap_ms && self.skips(a, b) {
+                let from = block_at(a.1);
+                skipped[from..block_at(b.1).max(from + 1)].fill(true);
+            }
+        }
         BlockMap {
             blocks: ids
                 .into_iter()
-                .zip(self.states.iter().zip(&self.times))
-                .enumerate()
-                .map(|(b, (id, (&state, &start_ms)))| {
+                .zip(self.states.iter().zip(&self.times).zip(skipped))
+                .map(|(id, ((&state, &start_ms), skipped))| {
                     // A guessed block's bound: the trusted anchors around its time.
                     let around = start_ms
                         .filter(|_| state == State::Guessed)
@@ -380,8 +381,7 @@ impl Resolution {
                         start_ms: start_ms.map(ms),
                         early_ms: around.map(|(a, _)| ms(a.0)),
                         between: around.map(|(a, b)| (index(block_at(a.1)), index(block_at(b.1)))),
-                        skipped: around.is_some_and(|(a, b)| self.skips(a, b))
-                            || state == State::Anchored && cut.contains(&b),
+                        skipped,
                     }
                 })
                 .collect(),
@@ -595,6 +595,19 @@ mod tests {
                 (State::Anchored, false),
             ]
         );
+        // A skip inside one long paragraph, between two of its anchors, marks it too.
+        let starts = [0, 3000, 4000];
+        let r = resolve(
+            &[s(0, 0), s(30_000, 1500), s(200_000, 3500)],
+            &starts,
+            &[],
+            &Params::default(),
+        );
+        let map = r.block_map(["0".into(), "1".into()], |o| {
+            starts.partition_point(|&s| s <= o) - 1
+        });
+        let skipped: Vec<_> = map.blocks.iter().map(|b| (b.state, b.skipped)).collect();
+        assert_eq!(skipped, [(State::Anchored, true), (State::Anchored, false)]);
     }
 
     #[test]
