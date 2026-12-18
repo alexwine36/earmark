@@ -147,6 +147,14 @@ macro_rules! priority {
     };
 }
 
+/// SQL: the order `claim` takes books of one priority in: those processing first, as they
+/// were started.
+macro_rules! claim_order {
+    ($b:literal) => {
+        concat!($b, ".process = 'queued', ", $b, ".id")
+    };
+}
+
 /// SQL: the share of book `$b`'s audio its dense pass has checked, in percent, from its
 /// first round until it's covered; NULL otherwise (`BookDetail::improving`).
 macro_rules! improving {
@@ -1624,7 +1632,9 @@ fn claim(
                    ELSE NOT EXISTS (
                      SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
                  END
-               ORDER BY process = 'queued', id LIMIT 1)
+               ORDER BY ",
+            claim_order!("books"),
+            " LIMIT 1)
              RETURNING id, process, spec, title, json_array_length(map, '$.anchors'), stalled,
                update_level",
         ))?
@@ -1662,10 +1672,10 @@ fn claim(
                 progress,
                 // A book transcribed again resolves its rounds as any other; a dense round
                 // rebuilds a ready book's map as a map-level update does.
-                update: match (level, process) {
-                    (Some(UPDATE_SEARCH), _) => Some(Update::Search),
-                    (Some(UPDATE_MAP), _) => Some(Update::Map),
-                    (_, Process::Ready) => Some(Update::Dense),
+                update: match job_kind(Some(process), level, false) {
+                    JobKind::UpdateText => Some(Update::Search),
+                    JobKind::UpdateMap => Some(Update::Map),
+                    JobKind::Dense => Some(Update::Dense),
                     _ => None,
                 },
             }
@@ -2025,8 +2035,8 @@ pub fn finish_job(
                 record_run(conn, book, Some(e.as_str()), false)?;
                 conn.execute(
                     "DELETE FROM jobs WHERE state = 'queued'
-                       AND book_id = (SELECT book_id FROM jobs WHERE id = ?1)",
-                    [id],
+                       AND book_id = ?1",
+                    [book],
                 )?;
                 return Ok(true);
             }
@@ -2122,7 +2132,8 @@ pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>
             active!("b"),
             " ORDER BY ",
             priority!("b"),
-            ", b.process = 'queued', b.id",
+            ", ",
+            claim_order!("b"),
         ))?
         .query_map([now], |r| {
             let job = Job {

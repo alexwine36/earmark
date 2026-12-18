@@ -38,7 +38,7 @@ export const Busy: Story = {
       waiting.getAllByRole("button").map((b) => b.textContent),
     ).toEqual(["Emma", "Persuasion", "The Wind in the Willows"]);
     await expect(
-      waiting.getByText("Improving sync · 40% of the audio checked"),
+      waiting.getByText(/^Improving sync · 40% of the audio checked · started/),
     ).toBeInTheDocument();
     await expect(
       section(canvasElement, "Recent").getByText("First pass · Ready"),

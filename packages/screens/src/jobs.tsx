@@ -98,36 +98,27 @@ export function ServerJobs({
       {b.title}
     </Button>
   );
+  const row = (j: Job) => (
+    <li key={j.id} className="p-3">
+      {title(j)}
+      <Line>
+        {work(j)}
+        {progress(j) && ` · ${progress(j)}`}
+        {j.startedAt != null && ` · started ${dateTime(j.startedAt)}`}
+      </Line>
+    </li>
+  );
   const note = denseNote(jobs.dense);
   return (
     <>
       <Section id="running" title="Running now">
         <List empty="The server isn't processing anything.">
-          {jobs.running.map((j) => (
-            <li key={j.id} className="p-3">
-              {title(j)}
-              <Line>
-                {work(j)}
-                {progress(j) && ` · ${progress(j)}`}
-                {j.startedAt != null && ` · started ${dateTime(j.startedAt)}`}
-              </Line>
-            </li>
-          ))}
+          {jobs.running.map(row)}
         </List>
       </Section>
       <Section id="waiting" title="Waiting">
         {note && <p className="text-sm text-muted-foreground">{note}</p>}
-        <List empty="Nothing is waiting.">
-          {jobs.waiting.map((j) => (
-            <li key={j.id} className="p-3">
-              {title(j)}
-              <Line>
-                {work(j)}
-                {progress(j) && ` · ${progress(j)}`}
-              </Line>
-            </li>
-          ))}
-        </List>
+        <List empty="Nothing is waiting.">{jobs.waiting.map(row)}</List>
       </Section>
       <Section id="recent" title="Recent">
         <List empty="Nothing has finished yet.">
