@@ -292,10 +292,10 @@ Drawn on the "Earmark library directions" design canvas (claude.ai artifact, own
 - If a scan changed either book since the page showed it, the action is refused and the page shows the library as it is now.
 - In the library, with the **Needs review** chip on and a book needing review, an admin sees "Fix matches in Settings › Server › Library", which opens this page with its own chip on.
 
-**Settings › Server › Jobs** (`/settings/server/jobs`, admins only) shows what the server is working on, so a busy server or a book that seems stuck needs no `docker logs`. Read-only: actions stay on the book page and Library. It asks the server again every 5 s while the page is shown.
+**Settings › Server › Jobs** (`/settings/server/jobs`, admins only) shows what the server is working on, so a busy server or a book that seems stuck needs no `docker logs`. Read-only: actions stay on the book page and Library. It asks the server again every 5 s while the page is shown; when that fails it keeps what it showed, says when that's from, and backs off as any screen that fails to load (signed out, it stops and asks to sign in).
 - **Running now**: each book being processed, with its work (First pass, Round N, Sync again, Sync update (map, text or audio), Improving sync), its chunks done of the run's or, for Improving sync, the share of the audio checked, and when it started.
-- **Waiting**: the books in the order the server takes them (the same rule it leases by), and why Improving sync waits: the server is busy (its load against `DENSE_MAX_LOAD`), or `DENSE_PASS` is off.
-- **Recent**: the last 50 finished runs, newest first: the work, how it ended (Ready, Updated, Failed with its error, or Kept the sync it had, with why: an update that failed, or a dense round that would have made the sync worse), when, and how long it took.
+- **Waiting**: the books in the order the server takes them (the same rule it leases by), the first 100 and "And N more.", and why Improving sync waits: the server is busy (its load against `DENSE_MAX_LOAD`), or `DENSE_PASS` is off.
+- **Recent**: the last 50 finished runs, newest first: the work, how it ended (Ready, Updated, Failed with its error, or Kept the sync it had, with why: an update that failed, or a dense round that would have made the sync worse), when, and how long it took. A book gone from the library since shows its title without a link.
 - Each title opens its book page.
 
 **Wide screens (user decision, 2026-12-17).** This replaces the single centred column for the library and Settings. From 64rem (1024 px) of width, the library (`/`) and every settings page sit beside a **sidebar**:

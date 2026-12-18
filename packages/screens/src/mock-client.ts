@@ -432,6 +432,7 @@ export const mockJobs: Jobs = {
       startedAt: 1_765_700_000,
     },
   ],
+  waitingTotal: 3,
   dense: { state: "on" },
   recent: [
     {

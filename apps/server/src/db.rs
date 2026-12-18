@@ -507,7 +507,8 @@ pub(crate) fn mark_outdated(conn: &mut Connection) -> rusqlite::Result<usize> {
     let marked: Vec<(BookId, i64)> = tx
         .prepare(
             "UPDATE books SET update_level = CASE WHEN transcript_version < ?3 THEN ?6
-               WHEN text_version < ?2 THEN ?5 ELSE ?4 END
+               WHEN text_version < ?2 THEN ?5 ELSE ?4 END,
+               run_started = NULL
              WHERE process = 'ready'
                AND (map_version < ?1 OR text_version < ?2 OR transcript_version < ?3)
              RETURNING id, update_level",
@@ -546,7 +547,8 @@ pub fn dense_pass(conn: &Connection, on: bool) -> rusqlite::Result<()> {
         [],
     )?;
     conn.execute(
-        "UPDATE books SET dense = iif(?1, coalesce(dense, 0), NULL)
+        "UPDATE books SET dense = iif(?1, coalesce(dense, 0), NULL),
+           run_started = iif(?1, run_started, NULL)
          WHERE process = 'ready' AND (dense IS NULL OR dense < 100)",
         [on],
     )?;
@@ -2064,6 +2066,9 @@ fn job_kind(process: Option<Process>, level: Option<i64>, kept: bool) -> JobKind
     }
 }
 
+/// How many waiting books `jobs` lists: after a version bump, every ready book waits.
+const WAITING_SHOWN: usize = 100;
+
 /// How many finished runs `runs` keeps.
 const RECENT_RUNS: i64 = 50;
 
@@ -2116,10 +2121,8 @@ fn record_run(
 
 /// The books with work: those running (a book lease held, processing, or a chunk of theirs
 /// leased), then those waiting, each in the order the server takes them (`priority!`, then
-/// as `claim` does).
-// shortcut: every waiting book is listed (all ready ones after a version bump); add a LIMIT
-// and a count if a large library makes the polled page heavy.
-pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>)> {
+/// as `claim` does): the first `WAITING_SHOWN`, and how many wait in all.
+pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>, u32)> {
     let rows = conn
         .prepare_cached(concat!(
             "SELECT id, title, process, update_level, kept_map IS NOT NULL, ",
@@ -2151,10 +2154,13 @@ pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>
             Ok((r.get::<_, BookId>(0)?, job, r.get::<_, bool>(8)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let (mut running, mut waiting) = (vec![], vec![]);
+    let (mut running, mut waiting, mut waiting_total) = (vec![], vec![], 0);
     for (id, mut job, now_running) in rows {
         if !now_running {
-            waiting.push(job);
+            if waiting.len() < WAITING_SHOWN {
+                waiting.push(job);
+            }
+            waiting_total += 1;
             continue;
         }
         let (round, jobs) = round_and_jobs(conn, id)?;
@@ -2168,18 +2174,19 @@ pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>
         .then_some(jobs);
         running.push(job);
     }
-    Ok((running, waiting))
+    Ok((running, waiting, waiting_total))
 }
 
 /// The latest finished runs, newest first.
 pub fn recent_runs(conn: &Connection) -> rusqlite::Result<Vec<Run>> {
     conn.prepare_cached(
-        "SELECT book_id, title, kind, outcome, error, started_at, finished_at
-         FROM runs ORDER BY id DESC",
+        "SELECT b.id, r.title, r.kind, r.outcome, r.error, r.started_at, r.finished_at
+         FROM runs r LEFT JOIN books b ON b.id = r.book_id AND b.title = r.title
+         ORDER BY r.id DESC",
     )?
     .query_map([], |r| {
         Ok(Run {
-            id: r.get::<_, BookId>(0)?.to_string(),
+            id: r.get::<_, Option<BookId>>(0)?.map(|id| id.to_string()),
             title: r.get(1)?,
             kind: json(r, 2)?,
             outcome: json(r, 3)?,
@@ -3260,7 +3267,7 @@ mod tests {
             ids[2], ids[3], ids[0], ids[1]
         ))
         .unwrap();
-        let (running, waiting) = jobs(&conn, 0).unwrap();
+        let (running, waiting, _) = jobs(&conn, 0).unwrap();
         assert!(running.is_empty());
         let shown: Vec<_> = waiting.into_iter().map(|j| j.id).collect();
         let mut claimed = vec![];
@@ -3280,6 +3287,59 @@ mod tests {
         }
         assert_eq!(shown, claimed);
         assert_eq!(claimed, [3, 4, 2, 1].map(|i| ids[i - 1].to_string()));
+    }
+
+    /// #149: Jobs lists the first `WAITING_SHOWN` books waiting, and counts them all.
+    #[test]
+    fn waiting_shows_the_first_books_and_counts_all() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let books: Vec<_> = (0..WAITING_SHOWN + 2)
+            .map(|n| test_book(&n.to_string(), &[], &[]))
+            .collect();
+        let ids = replace_library(&mut conn, &books).unwrap();
+        conn.execute("UPDATE books SET process = 'queued'", [])
+            .unwrap();
+        let (_, waiting, total) = jobs(&conn, 0).unwrap();
+        assert_eq!((waiting.len(), total as usize), (WAITING_SHOWN, ids.len()));
+        assert_eq!(waiting[0].id, ids[0].to_string());
+    }
+
+    /// #149: a run's start ends with its pass: turning the dense pass off, or an update
+    /// taking over the book, doesn't hand the next run the old start.
+    #[test]
+    fn a_dense_pass_cut_short_leaves_no_start() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let ids = replace_library(&mut conn, &[test_book("a", &[], &[])]).unwrap();
+        let started = |conn: &Connection| -> Option<u64> {
+            conn.query_row("SELECT run_started FROM books", [], |r| r.get(0))
+                .unwrap()
+        };
+        let mid_pass = "UPDATE books SET process = 'ready', dense = 40, run_started = 1";
+        conn.execute(mid_pass, []).unwrap();
+        dense_pass(&conn, true).unwrap();
+        assert_eq!(started(&conn), Some(1), "still running");
+        dense_pass(&conn, false).unwrap();
+        assert_eq!(started(&conn), None, "off");
+        conn.execute(mid_pass, []).unwrap();
+        conn.execute("UPDATE books SET map_version = 0 WHERE id = ?1", [ids[0]])
+            .unwrap();
+        assert_eq!(mark_outdated(&mut conn).unwrap(), 1);
+        assert_eq!(started(&conn), None, "updated");
+    }
+
+    /// #149: a run links to its book only while that book is still there: an id given to
+    /// a new book doesn't open it.
+    #[test]
+    fn a_run_links_only_to_its_own_book() {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        let ids = replace_library(&mut conn, &[test_book("a", &[], &[])]).unwrap();
+        record_run(&conn, ids[0], None, false).unwrap();
+        let link = |conn: &Connection| recent_runs(conn).unwrap()[0].id.clone();
+        assert_eq!(link(&conn), Some(ids[0].to_string()));
+        conn.execute("UPDATE books SET title = 'B'", []).unwrap();
+        assert_eq!(link(&conn), None, "another book");
+        replace_library(&mut conn, &[]).unwrap();
+        assert_eq!(link(&conn), None, "gone");
     }
 
     /// #149: the runs kept are the latest `RECENT_RUNS`, newest first.

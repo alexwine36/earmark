@@ -1,14 +1,14 @@
 import type { Job, JobKind, Jobs, Run, RunOutcome } from "@repo/bindings";
 import { Button } from "@repo/ui/components/button";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { dateTime } from "./account";
-import type { DataClient } from "./client";
+import { type DataClient, failure } from "./client";
 import { LoadFailed, type Reach } from "./load-failed";
 import { minutes } from "./player";
 import { useRetry } from "./retry";
 import { Section } from "./section";
 
-/** How often the page asks the server again while it's shown. */
+/** How often the page asks the server again while it's shown (`useRetry`). */
 const POLL_MS = 5000;
 
 const KINDS: Record<JobKind, string> = {
@@ -70,34 +70,37 @@ export function ServerJobs({
   client: DataClient;
   onBook: (id: string) => void;
 } & Reach) {
-  const [jobs, setJobs] = useState<Jobs>();
-  const load = useCallback(() => client.jobs().then(setJobs), [client]);
-  const loaded = useRetry(load);
-  useEffect(() => {
-    // shortcut: a refresh that fails keeps what's shown; say so if the server going away
-    // while the page is open turns out to matter.
-    const timer = setInterval(() => {
-      if (!document.hidden)
-        load().catch((e: unknown) => console.warn("refreshing jobs:", e));
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+  const [shown, setShown] = useState<{ jobs: Jobs; at: number }>();
+  const load = useCallback(
+    () =>
+      client.jobs().then((jobs) => setShown({ jobs, at: Date.now() / 1000 })),
+    [client],
+  );
+  const loaded = useRetry(load, POLL_MS);
 
-  if (!jobs)
+  // Signed out, what's shown can't be refreshed until sign-in: say that instead.
+  if (!shown || (loaded.failed && failure(loaded.failed.error) === "signedOut"))
     return loaded.failed ? (
       <LoadFailed load={loaded} server={server} iPhone={iPhone} />
     ) : (
       <p className="text-muted-foreground">Loading…</p>
     );
-  const title = (b: { id: string; title: string }) => (
-    <Button
-      variant="link"
-      className="h-auto p-0 text-base font-medium text-foreground"
-      onClick={() => onBook(b.id)}
-    >
-      {b.title}
-    </Button>
-  );
+  const { jobs, at } = shown;
+  const title = (b: { id?: string | null; title: string }) => {
+    const { id } = b;
+    // A run's book may be gone from the library since.
+    if (id == null)
+      return <span className="text-base font-medium">{b.title}</span>;
+    return (
+      <Button
+        variant="link"
+        className="h-auto p-0 text-base font-medium text-foreground"
+        onClick={() => onBook(id)}
+      >
+        {b.title}
+      </Button>
+    );
+  };
   const row = (j: Job) => (
     <li key={j.id} className="p-3">
       {title(j)}
@@ -109,8 +112,14 @@ export function ServerJobs({
     </li>
   );
   const note = denseNote(jobs.dense);
+  const more = jobs.waitingTotal - jobs.waiting.length;
   return (
     <>
+      {loaded.failed && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Couldn't refresh. Showing the jobs as of {dateTime(at)}.
+        </p>
+      )}
       <Section id="running" title="Running now">
         <List empty="The server isn't processing anything.">
           {jobs.running.map(row)}
@@ -119,6 +128,7 @@ export function ServerJobs({
       <Section id="waiting" title="Waiting">
         {note && <p className="text-sm text-muted-foreground">{note}</p>}
         <List empty="Nothing is waiting.">{jobs.waiting.map(row)}</List>
+        {more > 0 && <Line>And {more} more.</Line>}
       </Section>
       <Section id="recent" title="Recent">
         <List empty="Nothing has finished yet.">

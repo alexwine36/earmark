@@ -29,7 +29,7 @@ pub async fn audit_log(
 /// What the server is working on, what waits, and the latest finished runs.
 pub async fn jobs(_: Admin, State(s): State<Shared>) -> Result<Json<Jobs>, ApiError> {
     let conn = s.db();
-    let (running, waiting) = db::jobs(&conn, now()).map_err(internal)?;
+    let (running, waiting, waiting_total) = db::jobs(&conn, now()).map_err(internal)?;
     let recent = db::recent_runs(&conn).map_err(internal)?;
     drop(conn);
     let dense = s
@@ -39,6 +39,7 @@ pub async fn jobs(_: Admin, State(s): State<Shared>) -> Result<Json<Jobs>, ApiEr
     Ok(Json(Jobs {
         running,
         waiting,
+        waiting_total,
         dense,
         recent,
     }))

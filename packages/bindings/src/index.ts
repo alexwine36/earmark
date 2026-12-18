@@ -278,8 +278,9 @@ export type JobKind =
 /**  `GET /api/admin/jobs`: what the server is working on. */
 export type Jobs = {
 	running: Job[],
-	/**  In the order the server will take them. */
+	/**  In the order the server will take them: the first 100 (`waiting_total` counts them all). */
 	waiting: Job[],
+	waitingTotal: number,
 	dense: DensePass,
 	/**  The latest finished runs, newest first. */
 	recent: Run[],
@@ -597,7 +598,11 @@ export type Role = "admin" | "user";
 
 /**  A finished run. */
 export type Run = {
-	id: string,
+	/**
+	 *  The book's id, while the book is still there (its id and title unchanged): ids of
+	 *  books gone from the library are given to new ones.
+	 */
+	id?: string | null,
 	title: string,
 	kind: JobKind,
 	outcome: RunOutcome,

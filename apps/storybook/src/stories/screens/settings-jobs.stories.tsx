@@ -105,6 +105,15 @@ export const Failure: Story = {
           startedAt: null,
           finishedAt: 1_765_798_000,
         },
+        {
+          id: null,
+          title: "Ivanhoe",
+          kind: "firstPass",
+          outcome: "ready",
+          error: null,
+          startedAt: null,
+          finishedAt: 1_765_797_000,
+        },
         ...mockJobs.recent,
       ],
     }),
@@ -119,6 +128,41 @@ export const Failure: Story = {
     await expect(
       recent.getByText("Improving sync · Kept the sync it had"),
     ).toBeInTheDocument();
+    // A book gone from the library since shows its title, without a link.
+    await expect(recent.getByText("Ivanhoe").tagName).toBe("SPAN");
+  },
+};
+
+/** Many books wait (after a sync update): the first are listed, the rest counted. */
+export const ManyWaiting: Story = {
+  args: { client: client({ ...mockJobs, waitingTotal: 120 }) },
+  play: async ({ canvasElement }) => {
+    const waiting = section(canvasElement, "Waiting");
+    await expect(await waiting.findByText("And 117 more.")).toBeInTheDocument();
+  },
+};
+
+/** A refresh fails after the jobs loaded: they stay, saying when they're from. */
+export const Stale: Story = {
+  args: {
+    client: {
+      ...mockClient(),
+      jobs: (() => {
+        let calls = 0;
+        return () =>
+          calls++
+            ? Promise.reject(new Error("database is locked"))
+            : Promise.resolve(mockJobs);
+      })(),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Middlemarch");
+    await expect(
+      await canvas.findByRole("status", {}, { timeout: 7000 }),
+    ).toHaveTextContent(/^Couldn't refresh. Showing the jobs as of /);
+    await expect(canvas.getByText("Middlemarch")).toBeInTheDocument();
   },
 };
 

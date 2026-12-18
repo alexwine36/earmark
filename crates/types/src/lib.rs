@@ -1053,7 +1053,9 @@ pub enum RunOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
-    pub id: String,
+    /// The book's id, while the book is still there (its id and title unchanged): ids of
+    /// books gone from the library are given to new ones.
+    pub id: Option<String>,
     pub title: String,
     pub kind: JobKind,
     pub outcome: RunOutcome,
@@ -1070,8 +1072,9 @@ pub struct Run {
 #[serde(rename_all = "camelCase")]
 pub struct Jobs {
     pub running: Vec<Job>,
-    /// In the order the server will take them.
+    /// In the order the server will take them: the first 100 (`waiting_total` counts them all).
     pub waiting: Vec<Job>,
+    pub waiting_total: u32,
     pub dense: DensePass,
     /// The latest finished runs, newest first.
     pub recent: Vec<Run>,
