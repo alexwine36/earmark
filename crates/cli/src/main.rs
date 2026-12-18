@@ -117,6 +117,15 @@ fn main() -> Result<()> {
             ctx.policy.spacing_ms = spacing_secs * 1000;
             ctx.policy.budget = budget;
             ctx.policy.dense = dense_pass;
+            // Held-out checks need audio the sync didn't sample, and the dense pass leaves none.
+            let validate = if dense_pass && validate > 0 {
+                eprintln!(
+                    "--dense-pass samples all the audio, so --validate has nothing held out to check; skipped"
+                );
+                0
+            } else {
+                validate
+            };
             let mut eng = clock.time("engine load", || {
                 engine::load(&engine, &common.model, ctx.book.book.language())
             })?;

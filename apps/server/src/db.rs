@@ -1532,6 +1532,8 @@ pub enum Work {
 pub enum Update {
     Map,
     Search,
+    /// A dense pass's round, rebuilding the map with the chunks it added.
+    Dense,
 }
 
 /// Leases a book that's processing with no jobs left to run, or a queued one when no job of
@@ -1539,8 +1541,8 @@ pub enum Update {
 /// work starts before every queued book is planned. Processing books come first, so a book
 /// requeued meanwhile waits for the one in progress to finish. Work below the first
 /// priority (`priority!`: updates of out-of-date syncs, then dense passes) waits until no
-/// book has work of a higher one, and goes one book at a time. Never a dense pass's
-/// (`claim_dense`).
+/// book has work of a higher one, and starts while no other book is leased. Never a dense
+/// pass's (`claim_dense`).
 pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<BookClaim>> {
     claim(conn, now, ttl, 0..=1)
 }
@@ -1632,7 +1634,8 @@ fn claim(
                 // rebuilds a ready book's map as a map-level update does.
                 update: match (level, process) {
                     (Some(UPDATE_SEARCH), _) => Some(Update::Search),
-                    (Some(UPDATE_MAP), _) | (_, Process::Ready) => Some(Update::Map),
+                    (Some(UPDATE_MAP), _) => Some(Update::Map),
+                    (_, Process::Ready) => Some(Update::Dense),
                     _ => None,
                 },
             }
@@ -1843,7 +1846,7 @@ pub fn fail_book(conn: &mut Connection, c: &BookClaim, error: &str) -> rusqlite:
 /// restarted meanwhile, and its new run stands.
 pub fn setup_failed(conn: &mut Connection, lease: &Lease, error: &str) -> rusqlite::Result<()> {
     if lease.attempts < MAX_ATTEMPTS {
-        return finish_job(conn, lease.id, Err(error.into()));
+        return finish_job(conn, lease.id, Err(error.into())).map(drop);
     }
     let tx = conn.transaction()?;
     let leased: bool = tx.query_row(
@@ -1949,12 +1952,13 @@ fn lease(
 }
 
 /// Posts a job's outcome. An error queues it again until it's out of attempts. A job no
-/// longer leased (its book stopped meanwhile) stays as it is.
+/// longer leased (its book stopped meanwhile) stays as it is. True when a job given up on
+/// ended its book's dense pass.
 pub fn finish_job(
     conn: &Connection,
     id: i64,
     outcome: Result<Option<ChunkResult>, String>,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
     match outcome {
         Ok(result) => {
             conn.prepare_cached(
@@ -1971,7 +1975,23 @@ pub fn finish_job(
                 params![id, e, MAX_ATTEMPTS],
             )?;
             if posted == 0 {
-                return Ok(());
+                return Ok(false);
+            }
+            // A ready book's sync is fine: its dense pass ends quietly, and starts again at
+            // the next start.
+            let ended = conn.execute(
+                "UPDATE books SET dense = NULL
+                 WHERE process = 'ready'
+                   AND id = (SELECT book_id FROM jobs WHERE id = ?1 AND state = 'failed')",
+                [id],
+            )?;
+            if ended > 0 {
+                conn.execute(
+                    "DELETE FROM jobs WHERE state = 'queued'
+                       AND book_id = (SELECT book_id FROM jobs WHERE id = ?1)",
+                    [id],
+                )?;
+                return Ok(true);
             }
             // A job that's given up on shows on its book.
             conn.execute(
@@ -1981,7 +2001,7 @@ pub fn finish_job(
             )?;
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 /// A sure book titled `title` in uppercase, known by its files.
@@ -3032,7 +3052,7 @@ mod tests {
         assert!(matches!(
             resolve.work,
             Work::Resolve {
-                update: Some(Update::Map),
+                update: Some(Update::Dense),
                 ..
             }
         ));

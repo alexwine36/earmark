@@ -90,7 +90,7 @@ impl Config {
                 engine,
                 model: var("MODEL").unwrap_or_else(|| "base.en".into()),
                 workers: num("WORKERS", 1)?,
-                dense: auth::flag("DENSE_PASS")?,
+                dense: auth::flag("DENSE_PASS", true)?,
                 max_load: num("DENSE_MAX_LOAD", 0.5)?,
             },
             auth: auth::Config::from_env()?,

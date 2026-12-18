@@ -51,10 +51,10 @@ WORKERS=1
 
 ## `DENSE_PASS`, `DENSE_MAX_LOAD`
 
-Once a book is synced, keep transcribing the audio between its samples in the background, improving the sync until the whole book is covered (about 1 s of work per 10 s of audio on a NAS). It runs only when nothing else is waiting, and on Linux only while the 1-minute load average is below DENSE_MAX_LOAD times the CPUs; its own work counts, so 0.5 keeps it to about half of an otherwise idle machine.
+Once a book is synced, keep transcribing the audio between its samples in the background, improving the sync until the whole book is covered (about 1 s of work per 10 s of audio on a NAS). It runs only when nothing else is waiting, and on Linux only while the 1-minute load average is below DENSE_MAX_LOAD times the host's CPUs; its own work counts, so 0.5 keeps it to about half of an otherwise idle machine. A sync update that transcribes books again discards what it transcribed, and the pass then runs again.
 
 ```sh
-DENSE_PASS=false
+DENSE_PASS=true
 DENSE_MAX_LOAD=0.5
 ```
 
