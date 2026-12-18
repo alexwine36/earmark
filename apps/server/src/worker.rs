@@ -587,7 +587,7 @@ mod tests {
         // The sync it has knows one anchor more than the audio will give.
         let map = db::map(&w.db(), id).unwrap().unwrap().unwrap();
         let mut map: BlockMap = serde_json::from_str(&map).unwrap();
-        map.anchors.push(map.anchors[0].clone());
+        map.anchors.push(map.anchors[0]);
         w.db()
             .execute(
                 "UPDATE books SET map = ?2 WHERE id = ?1",
