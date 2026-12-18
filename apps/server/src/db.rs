@@ -7,7 +7,10 @@ use std::{
 };
 
 use library::Book;
-use pipeline::{AudioFile, BookSpec, ChunkJob, ChunkResult, Outcome};
+use pipeline::{
+    AudioFile, BookSpec, ChunkJob, ChunkResult, MAP_VERSION, Outcome, TEXT_VERSION,
+    TRANSCRIPT_VERSION,
+};
 use resolver::Progress;
 use rusqlite::{
     Connection, OptionalExtension, Row, ToSql, Transaction, params,
@@ -387,18 +390,79 @@ const MIGRATIONS: &[&str] = &[
      DROP TABLE sessions;
      ALTER TABLE sessions_v23 RENAME TO sessions;
      CREATE INDEX sessions_by_user ON sessions (user_id, device);",
+    // v24: the `pipeline::*_VERSION`s each book's sync was built with: the map's, stamped
+    // with every round; the text's and the transcripts', with the plan (a search again
+    // stamps the text's). `update_level` is the update a ready book's sync waits for
+    // (`UPDATE_*`), NULL when none. Maps already stored are out of date, and their results'
+    // hits may hold offsets into the text from before v18, so they're searched again;
+    // their transcripts stand.
+    "ALTER TABLE books ADD COLUMN map_version INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE books ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE books ADD COLUMN transcript_version INTEGER NOT NULL DEFAULT 1;
+     ALTER TABLE books ADD COLUMN update_level INTEGER;
+     DROP INDEX books_active;
+     CREATE INDEX books_active ON books (id)
+       WHERE process IN ('queued', 'processing') OR update_level IS NOT NULL;",
 ];
+
+/// `books.update_level`: the least work that brings a ready book's sync up to date.
+const UPDATE_MAP: i64 = 1;
+/// Search the stored transcripts again, then rebuild the map.
+const UPDATE_SEARCH: i64 = 2;
+/// Transcribe again, as Sync again does.
+const UPDATE_TRANSCRIPT: i64 = 3;
 
 const VERSION: i64 = 2 + MIGRATIONS.len() as i64;
 
 /// Opens the database for the server, which owns every lease in it.
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
-    let conn = connect(path)?;
+    let mut conn = connect(path)?;
     // shortcut: every lease belongs to this process's workers, so leases left by a previous
     // run are dead and released now rather than after they expire; keep remote workers'
     // leases once they exist.
     release_leases(&conn, None)?;
+    let outdated = mark_outdated(&mut conn)?;
+    if outdated > 0 {
+        eprintln!("{outdated} books' sync is out of date; updating them when the server is free");
+    }
     Ok(conn)
+}
+
+/// Marks each ready book whose sync was built with older `pipeline::*_VERSION`s as waiting
+/// for the least update that covers them; one to transcribe again starts over as Sync again
+/// does. How many were marked.
+pub(crate) fn mark_outdated(conn: &mut Connection) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let marked: Vec<(BookId, i64)> = tx
+        .prepare(
+            "UPDATE books SET update_level = CASE WHEN transcript_version < ?3 THEN ?6
+               WHEN text_version < ?2 THEN ?5 ELSE ?4 END
+             WHERE process = 'ready'
+               AND (map_version < ?1 OR text_version < ?2 OR transcript_version < ?3)
+             RETURNING id, update_level",
+        )?
+        .query_map(
+            params![
+                MAP_VERSION,
+                TEXT_VERSION,
+                TRANSCRIPT_VERSION,
+                UPDATE_MAP,
+                UPDATE_SEARCH,
+                UPDATE_TRANSCRIPT
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, _) in marked.iter().filter(|(_, l)| *l == UPDATE_TRANSCRIPT) {
+        restart(&tx, *id, Some(Process::Queued), true)?;
+        // `restart` clears the mark, as Sync again must.
+        tx.execute(
+            "UPDATE books SET update_level = ?2 WHERE id = ?1",
+            params![id, UPDATE_TRANSCRIPT],
+        )?;
+    }
+    tx.commit()?;
+    Ok(marked.len())
 }
 
 /// Opens and migrates the database, leaving leases alone: for a second process beside a
@@ -648,7 +712,7 @@ fn restart(
     // before. Kept already when a run before this one never got to ready: that's the one.
     tx.prepare_cached(
         "UPDATE books SET process = ?2, lease_until = NULL, spec = NULL, sync = 0, error = NULL,
-           map = NULL, stalled = 0,
+           map = NULL, stalled = 0, update_level = NULL,
            kept_map = iif(?3, coalesce(kept_map, iif(process = 'ready', map, NULL)), NULL),
            kept_sync = CASE WHEN NOT ?3 THEN NULL WHEN kept_map IS NOT NULL THEN kept_sync
              WHEN process = 'ready' AND map IS NOT NULL THEN sync END,
@@ -713,7 +777,7 @@ const BOOKS: &str = concat!(
 SELECT id, title, author,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'ebook') AS e,
   EXISTS (SELECT 1 FROM files WHERE book_id = books.id AND media_type = 'audiobook') AS a,
-  process, coalesce(kept_sync, sync), error, audio,
+  iif(update_level IS NULL, process, 'ready'), coalesce(kept_sync, sync), error, audio,
   p.ms, matched, cover_sig, tint, p.mode, p.updated_at, p.text_pct, p.place, audio_chapters,
   author_sort, added_at, ",
     latest_event!("CASE kind WHEN 'finished' THEN at END", "books.id"),
@@ -1390,35 +1454,53 @@ pub enum Work {
         ebook_files: Vec<String>,
         audiobook_files: Vec<String>,
     },
-    /// A round is over: resolve it.
+    /// A round is over, or a ready book's sync is out of date: resolve it.
     Resolve {
         spec: BookSpec,
         /// How refinement went before this round.
         progress: Progress,
+        /// For an out-of-date sync, whether its transcripts are searched again first.
+        update: Option<Update>,
     },
 }
 
+/// The update an out-of-date ready book gets: no transcribing, only its map is rebuilt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Update {
+    Map,
+    Search,
+}
+
 /// Leases a book that's processing with no jobs left to run, or a queued one when no job
-/// can run: a free worker starts the next book at once, and chunk work starts before
-/// every queued book is planned. Processing books come first, so a book requeued meanwhile
-/// waits for the one in progress to finish.
+/// (but an update's) can run: a free worker starts the next book at once, and chunk work
+/// starts before every queued book is planned. Processing books come first, so a book
+/// requeued meanwhile waits for the one in progress to finish. Updates of out-of-date syncs
+/// come last: only when no other book has work, one at a time.
 pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<BookClaim>> {
     let lease = now + ttl;
-    let Some((id, process, spec, title, mut progress)) = conn
+    let Some((id, process, spec, title, mut progress, level)) = conn
         .prepare_cached(concat!(
             "UPDATE books SET lease_until = ?2 WHERE id = (
                SELECT id FROM books
-               WHERE process IN ('queued', 'processing')
+               WHERE (process IN ('queued', 'processing') OR update_level IS NOT NULL)
                  AND (lease_until IS NULL OR lease_until < ?1)
+                 AND (update_level IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM books o
+                   WHERE (o.process IN ('queued', 'processing') OR o.update_level IS NOT NULL)
+                     AND o.id <> books.id AND (o.process = 'processing'
+                       OR o.lease_until >= ?1 OR o.update_level IS NULL)))
                  AND CASE process
-                   WHEN 'queued' THEN NOT EXISTS (SELECT 1 FROM jobs j WHERE ",
+                   WHEN 'queued' THEN NOT EXISTS (
+                     SELECT 1 FROM jobs j JOIN books u ON u.id = j.book_id
+                     WHERE u.update_level IS NULL AND ",
             runnable!(),
             ")
                    ELSE NOT EXISTS (
                      SELECT 1 FROM jobs WHERE book_id = books.id AND state IN ('queued', 'leased'))
                  END
                ORDER BY process = 'queued', id LIMIT 1)
-             RETURNING id, process, spec, title, json_array_length(map, '$.anchors'), stalled",
+             RETURNING id, process, spec, title, json_array_length(map, '$.anchors'), stalled,
+               update_level",
         ))?
         .query_row(params![now, lease], |r| {
             Ok((
@@ -1430,6 +1512,7 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
                     anchors: r.get(4)?,
                     stalled: r.get(5)?,
                 },
+                r.get::<_, Option<i64>>(6)?,
             ))
         })
         .optional()?
@@ -1437,7 +1520,7 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
         return Ok(None);
     };
     let work = match (process, spec) {
-        (Process::Processing, Some(spec)) => {
+        (Process::Processing | Process::Ready, Some(spec)) => {
             let transcribed: bool = conn
                 .prepare_cached(
                     "SELECT EXISTS(SELECT 1 FROM jobs WHERE book_id = ?1 AND state = 'done'
@@ -1448,6 +1531,12 @@ pub fn claim_book(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Opt
             Work::Resolve {
                 spec: parse(&spec, 2)?,
                 progress,
+                // A book transcribed again resolves its rounds as any other.
+                update: match level {
+                    Some(UPDATE_MAP) => Some(Update::Map),
+                    Some(UPDATE_SEARCH) => Some(Update::Search),
+                    _ => None,
+                },
             }
         }
         _ => {
@@ -1508,13 +1597,16 @@ pub fn save_plan(
     if release(&tx, c)? {
         tx.execute(
             "UPDATE books SET process = ?2, spec = ?3, audio = ?4,
-               audio_chapters = iif(audio IS ?4, audio_chapters, NULL)
+               audio_chapters = iif(audio IS ?4, audio_chapters, NULL),
+               text_version = ?5, transcript_version = ?6
              WHERE id = ?1",
             params![
                 c.id,
                 Process::Processing,
                 to_json(spec)?,
-                to_json(&spec.audio)?
+                to_json(&spec.audio)?,
+                TEXT_VERSION,
+                TRANSCRIPT_VERSION
             ],
         )?;
         insert_jobs(&tx, c.id, at, len_ms)?;
@@ -1522,15 +1614,35 @@ pub fn save_plan(
     tx.commit()
 }
 
-/// Every job of the book: where it sampled, and its result (`None` until done, or if it
-/// failed).
+/// Every job of the book: its id, where it sampled, and its result (`None` until done, or
+/// if it failed).
 pub fn round_inputs(
     conn: &Connection,
     book_id: BookId,
-) -> rusqlite::Result<Vec<(u64, Option<ChunkResult>)>> {
-    conn.prepare_cached("SELECT at_ms, result FROM jobs WHERE book_id = ?1 ORDER BY id")?
-        .query_map([book_id], |r| Ok((r.get(0)?, json_opt(r, 1)?)))?
+) -> rusqlite::Result<Vec<(i64, u64, Option<ChunkResult>)>> {
+    conn.prepare_cached("SELECT id, at_ms, result FROM jobs WHERE book_id = ?1 ORDER BY id")?
+        .query_map([book_id], |r| Ok((r.get(0)?, r.get(1)?, json_opt(r, 2)?)))?
         .collect()
+}
+
+/// Stores the book's results searched again in the current text, while the claim is ours.
+pub fn save_search(
+    conn: &mut Connection,
+    c: &BookClaim,
+    jobs: &[(i64, u64, Option<ChunkResult>)],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    if tx.execute(
+        "UPDATE books SET text_version = ?3 WHERE id = ?1 AND lease_until = ?2",
+        params![c.id, c.lease, TEXT_VERSION],
+    )? == 1
+    {
+        let mut save = tx.prepare_cached("UPDATE jobs SET result = ?2 WHERE id = ?1")?;
+        for (id, _, result) in jobs.iter().filter(|j| j.2.is_some()) {
+            save.execute(params![id, to_json(result)?])?;
+        }
+    }
+    tx.commit()
 }
 
 /// Stores a round's map and `Progress::stalled`, then queues the next round or ends
@@ -1546,15 +1658,16 @@ pub fn save_round(
     let tx = conn.transaction()?;
     if release(&tx, c)? {
         tx.execute(
-            "UPDATE books SET map = ?2, sync = ?3, stalled = ?4 WHERE id = ?1",
-            params![c.id, to_json(map)?, map.synced_pct(), stalled],
+            "UPDATE books SET map = ?2, sync = ?3, stalled = ?4, map_version = ?5 WHERE id = ?1",
+            params![c.id, to_json(map)?, map.synced_pct(), stalled, MAP_VERSION],
         )?;
         match outcome {
             Outcome::More(at) => insert_jobs(&tx, c.id, at, len_ms)?,
-            // The new sync replaces the one kept.
+            // The new sync replaces the one kept, and is up to date.
             Outcome::Ready => {
                 tx.execute(
-                    "UPDATE books SET process = ?2, kept_map = NULL, kept_sync = NULL
+                    "UPDATE books SET process = ?2, kept_map = NULL, kept_sync = NULL,
+                       update_level = NULL
                      WHERE id = ?1",
                     params![c.id, Process::Ready],
                 )?;
@@ -1570,12 +1683,39 @@ pub fn save_round(
     tx.commit()
 }
 
-/// The book needs attention, for `error`.
+/// The book needs attention, for `error`. Unless it was being updated: an update never
+/// leaves a book worse, so it stays ready with the sync it had (a run transcribing it again
+/// gives back the one kept and drops its own jobs), and is tried again at the next start.
 fn mark_failed(tx: &Transaction, id: BookId, error: &str) -> rusqlite::Result<()> {
-    tx.execute(
-        "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
-        params![id, Process::Failed, error],
-    )?;
+    let kept: Option<bool> = tx
+        .query_row(
+            "SELECT kept_map IS NOT NULL FROM books WHERE id = ?1 AND update_level IS NOT NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match kept {
+        None => {
+            tx.execute(
+                "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
+                params![id, Process::Failed, error],
+            )?;
+        }
+        Some(kept) => {
+            if kept {
+                tx.execute("DELETE FROM jobs WHERE book_id = ?1", [id])?;
+            }
+            // Versions left behind, so `mark_outdated` marks it again.
+            tx.execute(
+                "UPDATE books SET process = ?2, update_level = NULL,
+                   map = coalesce(kept_map, map), sync = coalesce(kept_sync, sync),
+                   kept_map = NULL, kept_sync = NULL,
+                   transcript_version = iif(?3, 0, transcript_version)
+                 WHERE id = ?1",
+                params![id, Process::Ready, kept],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -1631,30 +1771,37 @@ pub struct Lease {
 /// tried. Select-then-update is safe because the caller holds the only connection.
 pub fn lease_job(conn: &Connection, now: u64, ttl: u64) -> rusqlite::Result<Option<Lease>> {
     loop {
-        let next = conn
-            .prepare_cached(concat!(
-                "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
+        let mut next = None;
+        // Updates' jobs last, in a second pass: sorting by it would sort every runnable job.
+        for updates in [false, true] {
+            next = conn
+                .prepare_cached(concat!(
+                    "SELECT j.id, j.book_id, j.at_ms, j.len_ms, b.spec,
                    j.state = 'leased' AND j.attempts >= ?2, b.title, j.attempts + 1
                  FROM jobs j JOIN books b ON b.id = j.book_id
-                 WHERE ",
-                runnable!(),
-                " ORDER BY j.book_id, j.id LIMIT 1",
-            ))?
-            .query_row(params![now, MAX_ATTEMPTS], |r| {
-                let lease = Lease {
-                    id: r.get(0)?,
-                    book_id: r.get(1)?,
-                    title: r.get(6)?,
-                    job: ChunkJob {
-                        book: json(r, 4)?,
-                        at_ms: r.get(2)?,
-                        len_ms: r.get(3)?,
-                    },
-                    attempts: r.get(7)?,
-                };
-                Ok((lease, r.get::<_, bool>(5)?))
-            })
-            .optional()?;
+                 WHERE (b.update_level IS NULL OR ?3) AND ",
+                    runnable!(),
+                    " ORDER BY j.book_id, j.id LIMIT 1",
+                ))?
+                .query_row(params![now, MAX_ATTEMPTS, updates], |r| {
+                    let lease = Lease {
+                        id: r.get(0)?,
+                        book_id: r.get(1)?,
+                        title: r.get(6)?,
+                        job: ChunkJob {
+                            book: json(r, 4)?,
+                            at_ms: r.get(2)?,
+                            len_ms: r.get(3)?,
+                        },
+                        attempts: r.get(7)?,
+                    };
+                    Ok((lease, r.get::<_, bool>(5)?))
+                })
+                .optional()?;
+            if next.is_some() {
+                break;
+            }
+        }
         let Some((lease, out_of_attempts)) = next else {
             return Ok(None);
         };
@@ -2598,6 +2745,12 @@ mod tests {
         save_round(conn, &c, &empty_map(), 0, outcome, 10_000).unwrap();
     }
 
+    /// Where the book's jobs sampled, and their results.
+    fn sampled(conn: &Connection, id: BookId) -> Vec<(u64, Option<ChunkResult>)> {
+        let jobs = round_inputs(conn, id).unwrap();
+        jobs.into_iter().map(|(_, at, r)| (at, r)).collect()
+    }
+
     fn empty_map() -> BlockMap {
         BlockMap {
             blocks: vec![],
@@ -2611,6 +2764,90 @@ mod tests {
         assert!(matches!(c.work, Work::Plan { .. }));
         save_plan(conn, &c, &spec(), &[1000], 10_000).unwrap();
         c.id
+    }
+
+    /// A ready book "a" whose sync was built with `column` at 0, marked for its update.
+    fn outdated(column: &str) -> (Connection, BookId) {
+        let mut conn = open(Path::new(":memory:")).unwrap();
+        replace_library(&mut conn, &[test_book("a", &["/a.epub"], &["/a.mp3"])]).unwrap();
+        let id = plan(&mut conn, 0);
+        round(&mut conn, &Outcome::Ready);
+        conn.execute(&format!("UPDATE books SET {column} = 0"), [])
+            .unwrap();
+        assert_eq!(mark_outdated(&mut conn).unwrap(), 1);
+        (conn, id)
+    }
+
+    /// #141: an update goes behind a newly added book's work, and starts once it's done.
+    #[test]
+    fn an_update_waits_for_new_books() {
+        let (mut conn, a) = outdated("map_version");
+        let books = [
+            test_book("a", &["/a.epub"], &["/a.mp3"]),
+            test_book("b", &["/b.epub"], &["/b.mp3"]),
+        ];
+        replace_library(&mut conn, &books).unwrap();
+        let b = plan(&mut conn, 0);
+        assert_ne!(a, b);
+        assert!(
+            claim_book(&conn, 0, 10).unwrap().is_none(),
+            "b's chunk comes first"
+        );
+        round(&mut conn, &Outcome::Ready);
+        let c = claim_book(&conn, 0, 10).unwrap().expect("a's update");
+        assert_eq!(c.id, a);
+        assert!(matches!(
+            c.work,
+            Work::Resolve {
+                update: Some(Update::Map),
+                ..
+            }
+        ));
+        assert_eq!(summary(&conn)[0].1, LibraryStatus::Ready);
+    }
+
+    /// #141: a transcript-level bump transcribes the book again, serving its sync meanwhile;
+    /// it reads as ready throughout.
+    #[test]
+    fn a_transcript_bump_transcribes_again_keeping_the_sync() {
+        let (mut conn, id) = outdated("transcript_version");
+        let served = map(&conn, id).unwrap().unwrap();
+        assert!(served.is_some());
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
+        assert!(matches!(c.work, Work::Plan { .. }));
+        save_plan(&mut conn, &c, &spec(), &[0, 5_000], 10_000).unwrap();
+        // A book added meanwhile is planned, and its chunks run first.
+        let books = [
+            test_book("a", &["/a.epub"], &["/a.mp3"]),
+            test_book("b", &["/b.epub"], &["/b.mp3"]),
+        ];
+        replace_library(&mut conn, &books).unwrap();
+        let b = plan(&mut conn, 0);
+        assert_eq!(lease_job(&conn, 0, 10).unwrap().unwrap().book_id, b);
+        assert_eq!(lease_job(&conn, 0, 10).unwrap().unwrap().book_id, id);
+        assert_eq!(map(&conn, id).unwrap().unwrap(), served);
+        assert_eq!(summary(&conn)[0], ("A".into(), LibraryStatus::Ready));
+    }
+
+    /// #141: a run transcribing a ready book again that fails (the model can't download,
+    /// say) gives back the sync it had, ready, and is tried again at the next start.
+    #[test]
+    fn a_failed_transcript_update_gives_back_the_sync() {
+        let (mut conn, id) = outdated("transcript_version");
+        let served = map(&conn, id).unwrap().unwrap();
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
+        save_plan(&mut conn, &c, &spec(), &[0], 10_000).unwrap();
+        for attempts in 1..=MAX_ATTEMPTS {
+            let l = lease_job(&conn, 0, 10).unwrap().unwrap();
+            assert_eq!(l.attempts, attempts);
+            setup_failed(&mut conn, &l, "offline").unwrap();
+        }
+        assert_eq!(summary(&conn)[0].1, LibraryStatus::Ready);
+        assert_eq!(map(&conn, id).unwrap().unwrap(), served);
+        let detail = book(&conn, FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!((detail.jobs.failed, detail.error), (0, None));
+        assert!(claim_book(&conn, 0, 10).unwrap().is_none());
+        assert_eq!(mark_outdated(&mut conn).unwrap(), 1, "tried again");
     }
 
     #[test]
@@ -3254,7 +3491,8 @@ mod tests {
         // Its only chunk failed: the round transcribed nothing.
         assert!(matches!(
             c.work,
-            Work::Resolve { spec: ref s, progress } if *s == spec() && progress == Progress::default()
+            Work::Resolve { spec: ref s, progress, update: None }
+                if *s == spec() && progress == Progress::default()
         ));
         save_round(
             &mut conn,
@@ -3265,7 +3503,7 @@ mod tests {
             10_000,
         )
         .unwrap();
-        assert_eq!(round_inputs(&conn, id).unwrap(), [(1000, None), (5, None)]);
+        assert_eq!(sampled(&conn, id), [(1000, None), (5, None)]);
         assert_eq!(
             book(&conn, FIRST_ADMIN, id).unwrap().unwrap().round,
             Some(1)
@@ -3328,7 +3566,7 @@ mod tests {
         assert_eq!((hung_again.id, hung_again.attempts), (hung.id, 2));
         finish_job(&conn, hung_again.id, Ok(None)).unwrap();
         assert_eq!(
-            round_inputs(&conn, again.book_id).unwrap(),
+            sampled(&conn, again.book_id),
             [(1000, None), (2000, None), (3000, None)]
         );
         let detail = book(&conn, FIRST_ADMIN, again.book_id).unwrap().unwrap();
@@ -3531,6 +3769,43 @@ mod tests {
         // Another reader sees the book unopened.
         let other = test_user(&conn, "other");
         assert_eq!(position(&conn, other, BookId(1)).unwrap(), Some(None));
+        drop(conn);
+        remove_db(&path);
+    }
+
+    /// v24: a ready book synced before the versions is searched again and its map
+    /// rebuilt; its transcripts stand, and a book still processing is left alone.
+    #[test]
+    fn v23_to_v24_searches_ready_books_again() {
+        let path = temp_db("v23");
+        {
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(SCHEMA_V2).unwrap();
+            for step in &MIGRATIONS[..21] {
+                old.execute_batch(step).unwrap();
+            }
+            old.execute_batch(
+                "INSERT INTO books (id, title, author, files_sig, process, map)
+                 VALUES (1, 'R', 'A', '', 'ready', '{}'), (2, 'P', 'A', '', 'processing', NULL);
+                 PRAGMA user_version = 23;",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let levels: Vec<(String, Option<i64>)> = conn
+            .prepare("SELECT process, update_level FROM books ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            levels,
+            [
+                ("ready".into(), Some(UPDATE_SEARCH)),
+                ("processing".into(), None)
+            ]
+        );
         drop(conn);
         remove_db(&path);
     }

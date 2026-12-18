@@ -13,6 +13,21 @@ use serde::{Deserialize, Serialize};
 use text::Book;
 use types::{BlockKind, BlockMap, ContentBlock, NavEntry};
 
+/// What a book's stored sync was built with, one number per level, stored with its map.
+/// The server brings a ready book whose numbers are behind up to date on its own, doing the
+/// least work that covers the change, so a PR that changes one of these levels bumps its
+/// number:
+///
+/// - `MAP_VERSION`: how results become a map (`resolver`, `round`, `Narration`, pauses).
+///   The map is rebuilt from the stored chunk results, with no transcription.
+/// - `TEXT_VERSION`: the book's text or its search (`text`, normalization, `index`). The
+///   stored transcripts are searched again, then the map rebuilt.
+/// - `TRANSCRIPT_VERSION`: what is heard (`audio`, `engine`, the model, chunking, the
+///   sampling `Policy`). The book is transcribed again, as Sync again does.
+pub const MAP_VERSION: i64 = 1;
+pub const TEXT_VERSION: i64 = 1;
+pub const TRANSCRIPT_VERSION: i64 = 1;
+
 /// An audio file and its duration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +150,13 @@ pub struct ChunkResult {
     pub transcribe_ms: u64,
 }
 
+impl ChunkResult {
+    /// Looks up what was heard in the book.
+    pub fn search(&mut self, index: &Index) {
+        self.hit = index.search(&self.text, 1).first().copied();
+    }
+}
+
 impl From<&ChunkResult> for Sample {
     fn from(r: &ChunkResult) -> Self {
         Self {
@@ -171,14 +193,16 @@ pub fn run_chunk(
         .map(|s| s.text.trim())
         .collect::<Vec<_>>()
         .join(" ");
-    Ok(Some(ChunkResult {
+    let mut r = ChunkResult {
         start_ms: chunk.start_ms,
         dur_ms: chunk.dur_ms(),
-        hit: index.search(&text, 1).first().copied(),
+        hit: None,
         text,
         decode_ms,
         transcribe_ms,
-    }))
+    };
+    r.search(index);
+    Ok(Some(r))
 }
 
 fn millis(since: Instant) -> u64 {
