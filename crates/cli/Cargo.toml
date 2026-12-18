@@ -15,6 +15,8 @@ candle-whisper = ["engine/candle-whisper"]
 candle-metal = ["engine/candle-metal"]
 whisper-cpp = ["engine/whisper-cpp"]
 whisper-cpp-metal = ["engine/whisper-cpp-metal"]
+# Spike (#62, docs/alignment-spike.md): `earmark align`, word timing with a CTC aligner.
+align = ["whisper-cpp", "dep:ort", "dep:libc"]
 
 [dependencies]
 anyhow.workspace = true
@@ -27,3 +29,5 @@ text.workspace = true
 index.workspace = true
 resolver.workspace = true
 pipeline.workspace = true
+libc = { version = "0.2", optional = true }
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "tls-native", "copy-dylibs", "api-31"] }

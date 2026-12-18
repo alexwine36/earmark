@@ -9,6 +9,9 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "align")]
+mod align;
+
 #[derive(Parser)]
 #[command(
     name = "earmark",
@@ -46,6 +49,31 @@ enum Cmd {
         #[arg(long)]
         dense_pass: bool,
         #[arg(long, default_value = "block-map.json")]
+        out: PathBuf,
+    },
+    /// Spike (#62): sync, then time words between anchors with a CTC aligner and with
+    /// whisper.cpp's DTW word times, and compare them (docs/alignment-spike.md).
+    #[cfg(feature = "align")]
+    Align {
+        #[command(flatten)]
+        common: Common,
+        /// 10-minute stretches to align, as `sync --dense` picks them, plus the opening.
+        #[arg(long, default_value_t = 3)]
+        stretches: usize,
+        /// The int8 model instead of fp32.
+        #[arg(long)]
+        quantized: bool,
+        /// ONNX Runtime threads (0: all cores).
+        #[arg(long, default_value_t = 0)]
+        threads: usize,
+        /// Audio per aligner window, plus 1 s of context on each side. Longer costs memory,
+        /// not time: 16 s needs ~2.1 GB at peak with whisper, 28 s ~3.3 GB.
+        #[arg(long, default_value_t = 16)]
+        window_secs: u64,
+        /// A word whose letters average a lower log-probability counts as not heard.
+        #[arg(long, default_value_t = -3.0, allow_hyphen_values = true)]
+        low_score: f32,
+        #[arg(long, default_value = "align.json")]
         out: PathBuf,
     },
     /// Run every compiled-in engine over the same chunks; report speed and match rate.
@@ -136,6 +164,38 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        #[cfg(feature = "align")]
+        Cmd::Align {
+            common,
+            stretches,
+            quantized,
+            threads,
+            window_secs,
+            low_score,
+            out,
+        } => {
+            let mut clock = Clock::default();
+            let ctx = setup(&common, &mut clock)?;
+            let mut whisper = clock.time("engine load", || {
+                engine::WhisperCpp::load(&common.model, ctx.book.book.language())
+            })?;
+            let mut ctc = clock.time("aligner load", || {
+                align::Ctc::load(quantized, threads, window_secs * 1000)
+            })?;
+            let synced = resolve_book(&ctx, &mut whisper, &mut clock)?;
+            let report = align::run(
+                &ctx,
+                &synced.round.resolution,
+                &synced.samples,
+                &mut ctc,
+                &mut whisper,
+                stretches,
+                low_score,
+            )?;
+            std::fs::write(&out, serde_json::to_string_pretty(&report)?)?;
+            println!("wrote {}", out.display());
+            Ok(())
+        }
         Cmd::Bench { common, chunks } => {
             let mut clock = Clock::default();
             let ctx = setup(&common, &mut clock)?;
@@ -214,39 +274,13 @@ fn sync(
     clock: &mut Clock,
 ) -> Result<()> {
     let total = ctx.tl.total_ms();
-    let mut samples: Vec<Sample> = Vec::new();
-    let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
-    let mut transcribed_ms = 0u64;
-    let mut queue = ctx.policy.first_pass(total);
-    let (mut rounds, mut progress) = (0, Progress::default());
-    let round = loop {
-        for at in queue.drain(..) {
-            sampled_at.push(at);
-            if let Some(t) = sample(ctx, eng, at, ctx.policy.chunk_ms, clock)? {
-                transcribed_ms += t.dur_ms;
-                samples.push(Sample::from(&t));
-            }
-        }
-        let mut round = clock.time("resolve", || {
-            pipeline::round(
-                &ctx.book,
-                &ctx.policy,
-                &ctx.params,
-                &samples,
-                &sampled_at,
-                total,
-                progress,
-            )
-        });
-        progress = round.progress;
-        match &mut round.outcome {
-            Outcome::More(next) | Outcome::Dense { at: next, .. } if !next.is_empty() => {
-                queue = std::mem::take(next);
-            }
-            _ => break round,
-        }
-        rounds += 1;
-    };
+    let Synced {
+        round,
+        samples,
+        sampled_at,
+        transcribed_ms,
+        rounds,
+    } = resolve_book(ctx, eng, clock)?;
     let res = &round.resolution;
 
     let count = |s: State| res.states.iter().filter(|&&x| x == s).count();
@@ -305,6 +339,61 @@ fn sync(
     )?;
     println!("wrote {}", out.display());
     Ok(())
+}
+
+/// A book sampled and resolved as far as the policy goes.
+struct Synced {
+    round: pipeline::Round,
+    samples: Vec<Sample>,
+    /// Every attempt, silent or not.
+    sampled_at: Vec<u64>,
+    transcribed_ms: u64,
+    rounds: usize,
+}
+
+/// Samples and resolves in rounds until the policy asks for nothing more.
+fn resolve_book(ctx: &Ctx, eng: &mut dyn Engine, clock: &mut Clock) -> Result<Synced> {
+    let total = ctx.tl.total_ms();
+    let mut samples: Vec<Sample> = Vec::new();
+    let mut sampled_at: Vec<u64> = Vec::new(); // every attempt, silent or not
+    let mut transcribed_ms = 0u64;
+    let mut queue = ctx.policy.first_pass(total);
+    let (mut rounds, mut progress) = (0, Progress::default());
+    let round = loop {
+        for at in queue.drain(..) {
+            sampled_at.push(at);
+            if let Some(t) = sample(ctx, eng, at, ctx.policy.chunk_ms, clock)? {
+                transcribed_ms += t.dur_ms;
+                samples.push(Sample::from(&t));
+            }
+        }
+        let mut round = clock.time("resolve", || {
+            pipeline::round(
+                &ctx.book,
+                &ctx.policy,
+                &ctx.params,
+                &samples,
+                &sampled_at,
+                total,
+                progress,
+            )
+        });
+        progress = round.progress;
+        match &mut round.outcome {
+            Outcome::More(next) | Outcome::Dense { at: next, .. } if !next.is_empty() => {
+                queue = std::mem::take(next);
+            }
+            _ => break round,
+        }
+        rounds += 1;
+    };
+    Ok(Synced {
+        round,
+        samples,
+        sampled_at,
+        transcribed_ms,
+        rounds,
+    })
 }
 
 /// Front/back matter: what's unresolved before the first anchor and after the last.
