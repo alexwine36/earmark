@@ -123,6 +123,8 @@ struct AppState {
     /// The books as last matched, with their ids: what `covers::update` looks at.
     matched: Mutex<Arc<Vec<(db::BookId, Book)>>>,
     auth: auth::Auth,
+    /// The workers' settings, once they start.
+    worker: std::sync::OnceLock<worker::Config>,
 }
 
 impl AppState {
@@ -139,6 +141,7 @@ impl AppState {
             cover_waiting: AtomicBool::default(),
             matched: Mutex::default(),
             auth: auth::Auth::new(auth),
+            worker: std::sync::OnceLock::new(),
         })
     }
 
@@ -232,6 +235,7 @@ fn router(state: Shared) -> Router {
         .route("/api/me/devices/{id}", delete(mobile::revoke_device))
         .route("/api/me/devices/pair", post(mobile::pair))
         .route("/api/admin/audit", get(admin::audit_log))
+        .route("/api/admin/jobs", get(admin::jobs))
         .route(
             "/api/admin/users",
             get(admin::users).post(admin::create_user),

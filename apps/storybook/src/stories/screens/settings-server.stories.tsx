@@ -11,7 +11,12 @@ const meta = {
   title: "Screens/Settings/Server",
   component: ServerSettings,
   parameters: { layout: "fullscreen" },
-  args: { client: mockClient(), onBack: fn(), onLibrary: fn() },
+  args: {
+    client: mockClient(),
+    onBack: fn(),
+    onLibrary: fn(),
+    onJobs: fn(),
+  },
 } satisfies Meta<typeof ServerSettings>;
 
 export default meta;
@@ -69,13 +74,16 @@ export const SignOutDevices: Story = {
   },
 };
 
-/** Library opens its own page. */
+/** Library and Jobs open their own pages. */
 export const Library: Story = {
   play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
     await userEvent.click(
-      await within(canvasElement).findByRole("button", { name: "Library" }),
+      await canvas.findByRole("button", { name: "Library" }),
     );
     await expect(args.onLibrary).toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Jobs" }));
+    await expect(args.onJobs).toHaveBeenCalled();
   },
 };
 

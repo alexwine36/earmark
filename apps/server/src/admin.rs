@@ -7,13 +7,15 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
-use types::{AdminUser, AuditEntry, NewPassword, NewUser, RedirectUris, UserChange, Users};
+use types::{
+    AdminUser, AuditEntry, DensePass, Jobs, NewPassword, NewUser, RedirectUris, UserChange, Users,
+};
 
 use crate::{
     ApiError, Shared,
     auth::{self, Admin, ClientIp, failure, hash, hashing, server_error},
     db::{self, FIRST_ADMIN, Who},
-    internal, now,
+    internal, now, worker,
 };
 
 /// The audit log, newest first.
@@ -22,6 +24,25 @@ pub async fn audit_log(
     State(s): State<Shared>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
     db::audit_log(&s.db()).map(Json).map_err(internal)
+}
+
+/// What the server is working on, what waits, and the latest finished runs.
+pub async fn jobs(_: Admin, State(s): State<Shared>) -> Result<Json<Jobs>, ApiError> {
+    let conn = s.db();
+    let (running, waiting, waiting_total) = db::jobs(&conn, now()).map_err(internal)?;
+    let recent = db::recent_runs(&conn).map_err(internal)?;
+    drop(conn);
+    let dense = s
+        .worker
+        .get()
+        .map_or(DensePass::Off, |w| w.dense_pass(worker::load()));
+    Ok(Json(Jobs {
+        running,
+        waiting,
+        waiting_total,
+        dense,
+        recent,
+    }))
 }
 
 /// Every user, and the URIs to register at the provider when OIDC is on.
@@ -255,6 +276,7 @@ mod tests {
             ("PUT", "/api/admin/users/1/password"),
             ("DELETE", "/api/admin/users/1/oidc"),
             ("GET", "/api/admin/audit"),
+            ("GET", "/api/admin/jobs"),
             ("GET", "/api/library/decisions"),
             ("POST", "/api/library/decisions/undo"),
             ("POST", "/api/books/1/join"),

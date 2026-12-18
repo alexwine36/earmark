@@ -18,6 +18,7 @@ import { Route as SettingsAppearanceRouteImport } from './routes/settings/appear
 import { Route as SettingsServerRouteImport } from './routes/settings/server'
 import { Route as BooksIdIndexRouteImport } from './routes/books.$id.index'
 import { Route as BooksIdReadRouteImport } from './routes/books.$id.read'
+import { Route as SettingsServerJobsRouteImport } from './routes/settings/server_.jobs'
 import { Route as SettingsServerLibraryRouteImport } from './routes/settings/server_.library'
 
 const IndexRoute = IndexRouteImport.update({
@@ -65,6 +66,11 @@ const BooksIdReadRoute = BooksIdReadRouteImport.update({
   path: '/books/$id/read',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsServerJobsRoute = SettingsServerJobsRouteImport.update({
+  id: '/settings/server_/jobs',
+  path: '/settings/server/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsServerLibraryRoute = SettingsServerLibraryRouteImport.update({
   id: '/settings/server_/library',
   path: '/settings/server/library',
@@ -80,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/settings/server': typeof SettingsServerRoute
   '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
+  '/settings/server/jobs': typeof SettingsServerJobsRoute
   '/settings/server/library': typeof SettingsServerLibraryRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
@@ -92,6 +99,7 @@ export interface FileRoutesByTo {
   '/settings/server': typeof SettingsServerRoute
   '/settings': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
+  '/settings/server/jobs': typeof SettingsServerJobsRoute
   '/settings/server/library': typeof SettingsServerLibraryRoute
   '/books/$id': typeof BooksIdIndexRoute
 }
@@ -105,6 +113,7 @@ export interface FileRoutesById {
   '/settings/server': typeof SettingsServerRoute
   '/settings/': typeof SettingsIndexRoute
   '/books/$id/read': typeof BooksIdReadRoute
+  '/settings/server_/jobs': typeof SettingsServerJobsRoute
   '/settings/server_/library': typeof SettingsServerLibraryRoute
   '/books/$id/': typeof BooksIdIndexRoute
 }
@@ -119,6 +128,7 @@ export interface FileRouteTypes {
     | '/settings/server'
     | '/settings/'
     | '/books/$id/read'
+    | '/settings/server/jobs'
     | '/settings/server/library'
     | '/books/$id/'
   fileRoutesByTo: FileRoutesByTo
@@ -131,6 +141,7 @@ export interface FileRouteTypes {
     | '/settings/server'
     | '/settings'
     | '/books/$id/read'
+    | '/settings/server/jobs'
     | '/settings/server/library'
     | '/books/$id'
   id:
@@ -143,6 +154,7 @@ export interface FileRouteTypes {
     | '/settings/server'
     | '/settings/'
     | '/books/$id/read'
+    | '/settings/server_/jobs'
     | '/settings/server_/library'
     | '/books/$id/'
   fileRoutesById: FileRoutesById
@@ -156,6 +168,7 @@ export interface RootRouteChildren {
   SettingsServerRoute: typeof SettingsServerRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
   BooksIdReadRoute: typeof BooksIdReadRoute
+  SettingsServerJobsRoute: typeof SettingsServerJobsRoute
   SettingsServerLibraryRoute: typeof SettingsServerLibraryRoute
   BooksIdIndexRoute: typeof BooksIdIndexRoute
 }
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BooksIdReadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/server_/jobs': {
+      id: '/settings/server_/jobs'
+      path: '/settings/server/jobs'
+      fullPath: '/settings/server/jobs'
+      preLoaderRoute: typeof SettingsServerJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/server_/library': {
       id: '/settings/server_/library'
       path: '/settings/server/library'
@@ -244,6 +264,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsServerRoute: SettingsServerRoute,
   SettingsIndexRoute: SettingsIndexRoute,
   BooksIdReadRoute: BooksIdReadRoute,
+  SettingsServerJobsRoute: SettingsServerJobsRoute,
   SettingsServerLibraryRoute: SettingsServerLibraryRoute,
   BooksIdIndexRoute: BooksIdIndexRoute,
 }

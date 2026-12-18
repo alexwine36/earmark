@@ -15,7 +15,7 @@ export const unreachable = refused(
 /** `client` (the mock by default) with `method` (the library by default) failing with `fail` the first time. */
 export function failsOnce(
   fail: () => Promise<never>,
-  method: "listBooks" | "getBook" = "listBooks",
+  method: "listBooks" | "getBook" | "jobs" = "listBooks",
   client: DataClient = mockClient(),
 ): DataClient {
   let tries = 0;

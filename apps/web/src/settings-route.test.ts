@@ -38,6 +38,7 @@ test("each settings page opens directly", async () => {
   expect(await route("/settings/server/library?review")).toBe(
     "/settings/server_/library",
   );
+  expect(await route("/settings/server/jobs")).toBe("/settings/server_/jobs");
 });
 
 test("beside the sidebar, settings opens its first page", async () => {

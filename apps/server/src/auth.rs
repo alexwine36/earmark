@@ -1407,6 +1407,7 @@ pub(crate) mod tests {
                 "/api/admin/users/{id}/devices",
                 "/api/admin/users/2/devices",
             ),
+            ("GET", "/api/admin/jobs", "/api/admin/jobs"),
             ("GET", "/api/admin/users", "/api/admin/users"),
             ("POST", "/api/admin/users", "/api/admin/users"),
             ("PATCH", "/api/admin/users/{id}", "/api/admin/users/2"),

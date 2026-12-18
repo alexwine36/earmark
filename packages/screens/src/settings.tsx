@@ -8,6 +8,7 @@ import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
 import { Devices } from "./devices";
+import { ServerJobs } from "./jobs";
 import type { Reach } from "./load-failed";
 import { LibraryMatches } from "./matches";
 import { type App, OnTheWeb, Section } from "./section";
@@ -226,12 +227,15 @@ export function ServerSettings({
   client,
   onBack,
   onLibrary,
+  onJobs,
   app,
 }: {
   client: DataClient;
   onBack: () => void;
   /** Opens Settings › Server › Library. */
   onLibrary: () => void;
+  /** Opens Settings › Server › Jobs; without it (the app), there's no link. */
+  onJobs?: () => void;
   /** In the app, Activity is on the web only. */
   app?: App;
 }) {
@@ -241,10 +245,15 @@ export function ServerSettings({
       {isAdmin(auth) && (
         <>
           <nav aria-label="Server">
-            <ul className="rounded-lg border">
+            <ul className="divide-y rounded-lg border">
               <li>
                 <PageLink onOpen={onLibrary}>Library</PageLink>
               </li>
+              {onJobs && (
+                <li>
+                  <PageLink onOpen={onJobs}>Jobs</PageLink>
+                </li>
+              )}
             </ul>
           </nav>
           {!auth?.disabled && (
@@ -291,6 +300,36 @@ export function LibrarySettings({
         <LibraryMatches
           client={client}
           review={review}
+          server={server}
+          iPhone={iPhone}
+        />
+      )}
+    </Page>
+  );
+}
+
+/**
+ * Settings › Server › Jobs, for admins: what the server is working on, what waits, and the
+ * latest finished runs. `onBook` opens a book's page.
+ */
+export function JobsSettings({
+  client,
+  onBack,
+  onBook,
+  server,
+  iPhone,
+}: {
+  client: DataClient;
+  onBack: () => void;
+  onBook: (id: string) => void;
+} & Reach) {
+  const auth = useAuth(client);
+  return (
+    <Page title="Jobs" onBack={onBack}>
+      {isAdmin(auth) && (
+        <ServerJobs
+          client={client}
+          onBook={onBook}
           server={server}
           iPhone={iPhone}
         />

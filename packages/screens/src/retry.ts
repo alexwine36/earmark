@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { failure } from "./client";
 
 /** Why the last try failed, and which try it was (0: the first), for the backoff. */
@@ -28,29 +28,47 @@ export function retryLater(failed: Failed, again: () => void) {
 
 /**
  * Runs `load` (a stable function: `useCallback`, which keeps what it loads) and, while it
- * fails, tries again (`retryLater`). `failed` says why the last try failed, `trying` that
+ * fails, tries again (`retryLater`); with `every` (ms), runs it again that often while it
+ * doesn't fail and the page is shown. `failed` says why the last try failed, `trying` that
  * another is on its way, and `retry` tries at once.
  */
-export function useRetry(load: () => Promise<unknown>) {
+export function useRetry(load: () => Promise<unknown>, every?: number) {
   const [failed, setFailed] = useState<Failed>();
   const [tries, setTries] = useState(0);
+  const [polls, setPolls] = useState(0);
+  // The tries before the last success: a failure after it backs off from the start.
+  const ok = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `polls` asks for another run.
   useEffect(() => {
     let live = true;
     load().then(
-      () => live && setFailed(undefined),
-      (error: unknown) => live && setFailed({ error, tries }),
+      () => {
+        if (!live) return;
+        ok.current = tries;
+        setFailed(undefined);
+      },
+      (error: unknown) =>
+        live && setFailed({ error, tries: tries - ok.current }),
     );
     return () => {
       live = false;
     };
-  }, [load, tries]);
+  }, [load, tries, polls]);
   useEffect(
-    () => failed && retryLater(failed, () => setTries(failed.tries + 1)),
+    () => failed && retryLater(failed, () => setTries((t) => t + 1)),
     [failed],
   );
+  useEffect(() => {
+    if (!every || failed) return;
+    const timer = setInterval(
+      () => !document.hidden && setPolls((p) => p + 1),
+      every,
+    );
+    return () => clearInterval(timer);
+  }, [every, failed]);
   return {
     failed,
-    trying: !!failed && tries > failed.tries,
-    retry: () => failed && setTries(failed.tries + 1),
+    trying: !!failed && tries - ok.current > failed.tries,
+    retry: () => failed && setTries((t) => t + 1),
   };
 }

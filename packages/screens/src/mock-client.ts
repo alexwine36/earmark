@@ -1,4 +1,11 @@
-import type { Action, Device, Match, ScanStatus, State } from "@repo/bindings";
+import type {
+  Action,
+  Device,
+  Jobs,
+  Match,
+  ScanStatus,
+  State,
+} from "@repo/bindings";
 import type {
   AdminUser,
   ApiKey,
@@ -376,6 +383,79 @@ export const mockAudit: AuditEntry[] = [
   },
 ];
 
+/**
+ * The server busy: Middlemarch's second round runs; a Sync again, an update and a dense pass
+ * wait, in the order the server takes them; two runs finished.
+ */
+export const mockJobs: Jobs = {
+  running: [
+    {
+      id: "middlemarch",
+      title: "Middlemarch",
+      kind: "firstPass",
+      round: 2,
+      priority: 0,
+      jobs: { queued: 12, leased: 1, done: 27, failed: 0 },
+      improving: null,
+      startedAt: 1_765_799_400,
+    },
+  ],
+  waiting: [
+    {
+      id: "emma",
+      title: "Emma",
+      kind: "syncAgain",
+      round: null,
+      priority: 0,
+      jobs: null,
+      improving: null,
+      startedAt: null,
+    },
+    {
+      id: "persuasion",
+      title: "Persuasion",
+      kind: "updateText",
+      round: null,
+      priority: 1,
+      jobs: null,
+      improving: null,
+      startedAt: null,
+    },
+    {
+      id: "willows",
+      title: "The Wind in the Willows",
+      kind: "dense",
+      round: null,
+      priority: 2,
+      jobs: null,
+      improving: 40,
+      startedAt: 1_765_700_000,
+    },
+  ],
+  waitingTotal: 3,
+  dense: { state: "on" },
+  recent: [
+    {
+      id: "frankenstein",
+      title: "Frankenstein",
+      kind: "firstPass",
+      outcome: "ready",
+      error: null,
+      startedAt: 1_765_798_200,
+      finishedAt: 1_765_799_100,
+    },
+    {
+      id: "willows",
+      title: "The Wind in the Willows",
+      kind: "updateMap",
+      outcome: "updated",
+      error: null,
+      startedAt: 1_765_798_000,
+      finishedAt: 1_765_798_020,
+    },
+  ],
+};
+
 /** The user's actions, newest first: a split, and a join with its choice of copy. */
 export const mockDecisions: Action[] = [
   {
@@ -544,6 +624,7 @@ export function mockClient(
       users = users.map((u) => (u.id === id ? { ...u, devices: 0 } : u));
     },
     auditLog: async () => mockAudit,
+    jobs: async () => mockJobs,
     listBooks: async () => books,
     health: async () => ({ ok: true, version: "0.1.0", scan }),
     // The server's speed: the position's, else the one it had before "Mark as not started".

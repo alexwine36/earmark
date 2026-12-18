@@ -12,6 +12,7 @@ import type {
   Decision,
   Device,
   Health,
+  Jobs,
   LibraryBook,
   LibraryStatus,
   Me,
@@ -44,6 +45,7 @@ export type {
   Decision,
   Device,
   Health,
+  Jobs,
   LibraryBook,
   Me,
   MobilePending,
@@ -113,6 +115,8 @@ export interface DataClient {
   revokeDevices(id: string): Promise<void>;
   /** The audit log, newest first. */
   auditLog(): Promise<AuditEntry[]>;
+  /** What the server is working on, what waits, and the latest finished runs. */
+  jobs(): Promise<Jobs>;
   listBooks(): Promise<LibraryBook[]>;
   health(): Promise<Health>;
   getBook(id: string): Promise<BookDetail>;

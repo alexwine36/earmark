@@ -27,7 +27,7 @@ export function Sidebar({
   children: ReactNode;
 }) {
   const pages = useSettingsPages(client);
-  // Server, and its Library, are for admins.
+  // Server, and its Library and Jobs, are for admins.
   const admin = pages.includes("server");
   const version = useVersion(client);
   const link = (href: string, label: ReactNode, className?: string) => (
@@ -78,7 +78,10 @@ export function Sidebar({
             <li key={p}>{link(`/settings/${p}`, PAGES[p])}</li>
           ))}
           {admin && (
-            <li>{link("/settings/server/library", "Library", "pl-6")}</li>
+            <>
+              <li>{link("/settings/server/library", "Library", "pl-6")}</li>
+              <li>{link("/settings/server/jobs", "Jobs", "pl-6")}</li>
+            </>
           )}
         </ul>
         {version && (
