@@ -116,7 +116,7 @@ impl Worker {
             return self.book(&c);
         }
         let mut lease = db::lease_job(&self.db(), now(), LEASE_SECS)?;
-        if lease.is_none() && self.quiet() {
+        if lease.is_none() && self.policy.dense && self.quiet() {
             lease = db::lease_dense(&self.db(), now(), LEASE_SECS)?;
             if lease.is_none() {
                 let claim = db::claim_dense(&self.db(), now(), LEASE_SECS)?;
@@ -238,8 +238,6 @@ impl Worker {
             spec.timeline().total_ms(),
             progress,
         );
-        // An update samples nothing more for the sync: the log's "more chunks" says a
-        // map-level change wanted more audio, so it needed a transcript-level bump.
         let next = match &round.outcome {
             Outcome::More(at) => format!("{} more chunks", at.len()),
             Outcome::Dense { at, covered_pct } => {
@@ -264,6 +262,8 @@ impl Worker {
             round.map.synced_pct(),
         );
         if update.is_some() {
+            // An update samples nothing more for the sync: a map-level change that wanted
+            // more audio needed a transcript-level bump.
             anyhow::ensure!(
                 round.outcome != Outcome::NoMatch,
                 "the rebuilt sync found none of the text, so the sync it had stays"
@@ -335,16 +335,20 @@ mod tests {
         let c = db::claim_book(conn, now(), LEASE_SECS).unwrap().unwrap();
         db::save_plan(conn, &c, &spec(epub, mp3, 1_000), &[0], 1_000).unwrap();
         let l = db::lease_job(conn, now(), LEASE_SECS).unwrap().unwrap();
-        let heard = pipeline::ChunkResult {
-            start_ms: 0,
-            dur_ms: 1_000,
+        db::finish_job(conn, l.id, Ok(Some(chunk(0, 1_000, hit)))).unwrap();
+        c
+    }
+
+    /// A chunk at `start_ms` that heard "First words." and found `hit`.
+    fn chunk(start_ms: u64, dur_ms: u64, hit: Option<index::Hit>) -> pipeline::ChunkResult {
+        pipeline::ChunkResult {
+            start_ms,
+            dur_ms,
             text: "First words.".into(),
             hit,
             decode_ms: 0,
             transcribe_ms: 0,
-        };
-        db::finish_job(conn, l.id, Ok(Some(heard))).unwrap();
-        c
+        }
     }
 
     fn status(w: &Worker, id: db::BookId) -> LibraryStatus {
@@ -490,19 +494,12 @@ mod tests {
             let l = l.or_else(|| db::lease_dense(&w.db(), now(), LEASE_SECS).unwrap());
             let l = l.unwrap();
             assert_eq!(l.job.at_ms, at);
-            let heard = pipeline::ChunkResult {
-                start_ms: at,
-                dur_ms: 10_000,
-                text: "First words.".into(),
-                hit: Some(index::Hit {
-                    block: 1,
-                    offset,
-                    score: 1.0,
-                }),
-                decode_ms: 0,
-                transcribe_ms: 0,
+            let hit = index::Hit {
+                block: 1,
+                offset,
+                score: 1.0,
             };
-            db::finish_job(&w.db(), l.id, Ok(Some(heard))).unwrap();
+            db::finish_job(&w.db(), l.id, Ok(Some(chunk(at, 10_000, Some(hit))))).unwrap();
         };
         let anchors = |w: &Worker| {
             let map = db::map(&w.db(), c.id).unwrap().unwrap().unwrap();

@@ -986,7 +986,7 @@ pub fn book(conn: &Connection, user: i64, id: BookId) -> rusqlite::Result<Option
     // Not in BOOKS: the library list would read every synopsis to drop it. A dense pass
     // shows from its first round: until then it's at 0.
     let (description, improving) = conn.query_row(
-        "SELECT description, iif(process = 'ready' AND dense BETWEEN 1 AND 99, dense, NULL)
+        "SELECT description, iif(dense BETWEEN 1 AND 99, dense, NULL)
          FROM books WHERE id = ?1",
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
@@ -1764,19 +1764,19 @@ pub fn save_round(
             // The new sync replaces the one kept, and is up to date; it stays ready while
             // the dense pass improves it.
             Outcome::Ready | Outcome::Dense { .. } => {
+                let dense = match outcome {
+                    Outcome::Dense { at, covered_pct } => {
+                        insert_jobs(&tx, c.id, at, len_ms)?;
+                        Some(covered_pct)
+                    }
+                    _ => None,
+                };
                 tx.execute(
                     "UPDATE books SET process = ?2, kept_map = NULL, kept_sync = NULL,
-                       update_level = NULL
+                       update_level = NULL, dense = coalesce(?3, dense)
                      WHERE id = ?1",
-                    params![c.id, Process::Ready],
+                    params![c.id, Process::Ready, dense],
                 )?;
-                if let Outcome::Dense { at, covered_pct } = outcome {
-                    tx.execute(
-                        "UPDATE books SET dense = ?2 WHERE id = ?1",
-                        params![c.id, covered_pct],
-                    )?;
-                    insert_jobs(&tx, c.id, at, len_ms)?;
-                }
             }
             Outcome::NoMatch => mark_failed(
                 &tx,
