@@ -41,6 +41,10 @@ enum Cmd {
         /// opening 10 minutes, reported on their own.
         #[arg(long, default_value_t = 0, num_args = 0..=1, default_missing_value = "3")]
         dense: usize,
+        /// Once synced, run the server's dense pass (`DENSE_PASS`) until the audio is
+        /// covered, as a book that's been ready long enough has it.
+        #[arg(long)]
+        dense_pass: bool,
         #[arg(long, default_value = "block-map.json")]
         out: PathBuf,
     },
@@ -105,12 +109,14 @@ fn main() -> Result<()> {
             budget,
             validate,
             dense,
+            dense_pass,
             out,
         } => {
             let mut clock = Clock::default();
             let mut ctx = setup(&common, &mut clock)?;
             ctx.policy.spacing_ms = spacing_secs * 1000;
             ctx.policy.budget = budget;
+            ctx.policy.dense = dense_pass;
             let mut eng = clock.time("engine load", || {
                 engine::load(&engine, &common.model, ctx.book.book.language())
             })?;
@@ -225,8 +231,10 @@ fn sync(
         });
         progress = round.progress;
         match &mut round.outcome {
-            Outcome::More(next) => queue = std::mem::take(next),
-            Outcome::Ready | Outcome::NoMatch => break round,
+            Outcome::More(next) | Outcome::Dense { at: next, .. } if !next.is_empty() => {
+                queue = std::mem::take(next);
+            }
+            _ => break round,
         }
         rounds += 1;
     };

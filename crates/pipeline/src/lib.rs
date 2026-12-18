@@ -430,6 +430,9 @@ pub enum Outcome {
     More(Vec<u64>),
     /// Synced as far as the policy goes.
     Ready,
+    /// Synced, and `Policy::dense` is on: the dense pass samples at `at` next (nothing once
+    /// it's covered), having covered this share of the audio, in percent.
+    Dense { at: Vec<u64>, covered_pct: u8 },
     /// Nothing matched: likely not the same book.
     NoMatch,
 }
@@ -466,7 +469,7 @@ pub fn round(
     } else if resolution.anchors.is_empty() {
         Outcome::NoMatch
     } else {
-        Outcome::Ready
+        synced(policy, &resolution, sampled, total_ms)
     };
     Round {
         resolution,
@@ -474,6 +477,17 @@ pub fn round(
         outcome,
         progress,
     }
+}
+
+/// The outcome of a round that samples nothing more for the sync: ready, or the dense
+/// pass's next batch.
+#[must_use]
+pub fn synced(policy: &Policy, res: &Resolution, sampled: &[u64], total_ms: u64) -> Outcome {
+    if !policy.dense {
+        return Outcome::Ready;
+    }
+    let (at, covered_pct) = policy.dense_pass(res, sampled, total_ms);
+    Outcome::Dense { at, covered_pct }
 }
 
 #[cfg(test)]

@@ -90,6 +90,8 @@ impl Config {
                 engine,
                 model: var("MODEL").unwrap_or_else(|| "base.en".into()),
                 workers: num("WORKERS", 1)?,
+                dense: auth::flag("DENSE_PASS")?,
+                max_load: num("DENSE_MAX_LOAD", 0.5)?,
             },
             auth: auth::Config::from_env()?,
         })
@@ -422,11 +424,9 @@ fn main() -> Result<()> {
 async fn serve(cfg: Config) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir)
         .with_context(|| format!("creating DATA_DIR {}", cfg.data_dir.display()))?;
-    let state = AppState::new(
-        db::open(&db_path(&cfg.data_dir)?)?,
-        cfg.data_dir.join("covers"),
-        cfg.auth,
-    );
+    let conn = db::open(&db_path(&cfg.data_dir)?)?;
+    db::dense_pass(&conn, cfg.worker.dense)?;
+    let state = AppState::new(conn, cfg.data_dir.join("covers"), cfg.auth);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     // `docker stop` sends SIGTERM, then kills the server 10 s later.
     let mut term = signal(SignalKind::terminate())?;
@@ -610,6 +610,8 @@ mod tests {
                 engine: "whisper-cpp".into(),
                 model: "tiny.en".into(),
                 workers: 1,
+                dense: false,
+                max_load: 0.5,
             },
             auth: auth::Config::off(),
         }));

@@ -68,6 +68,8 @@ pub struct Policy {
     /// a round samples one midpoint per distrusted stretch, and on a hard book a whole
     /// round can miss where bisecting further would hit narration.
     pub patience: u32,
+    /// Once synced, keep transcribing the audio between samples (`dense_pass`).
+    pub dense: bool,
 }
 
 /// How refinement is going: how many rounds in a row found no new anchor, and the anchors
@@ -105,6 +107,7 @@ impl Default for Policy {
             budget: 1000,
             max_per_round: 32,
             patience: 3,
+            dense: false,
         }
     }
 }
@@ -137,6 +140,42 @@ impl Policy {
             .map(|(a, b)| (a + b) / 2)
             .take(left.min(self.max_per_round))
             .collect()
+    }
+
+    /// The dense pass of a synced book: chunks tiling the audio not yet sampled (`sampled`
+    /// holds every attempt, each `chunk_ms` long), at most `max_per_round`, the ones
+    /// furthest from an anchor first, since a time's error grows with its distance from
+    /// one. Also the share of the audio sampled, in percent: 100 once nothing is left.
+    #[must_use]
+    pub fn dense_pass(&self, res: &Resolution, sampled: &[u64], total_ms: u64) -> (Vec<u64>, u8) {
+        let len = self.chunk_ms;
+        let mut done = sampled.to_vec();
+        done.sort_unstable();
+        let (mut at, mut from, mut left) = (Vec::new(), 0, 0);
+        for t in done.into_iter().chain([total_ms]) {
+            let gap = t.saturating_sub(from);
+            // Gaps under half a chunk are left: a chunk there would mostly hear audio again.
+            let n = (gap + len / 2) / len;
+            if n > 0 {
+                at.extend((0..n).map(|i| from + gap * i / n));
+                left += gap;
+            }
+            from = from.max(t + len);
+        }
+        let far = |t: u64| {
+            let mid = t + len / 2;
+            let k = res.anchors.partition_point(|a| a.0 <= mid);
+            let before = k
+                .checked_sub(1)
+                .map_or(u64::MAX, |k| mid - res.anchors[k].0);
+            let after = res.anchors.get(k).map_or(u64::MAX, |a| a.0 - mid);
+            before.min(after)
+        };
+        at.sort_by_key(|&t| std::cmp::Reverse(far(t)));
+        at.truncate(self.max_per_round);
+        // Rounded down: 100 only once nothing is left.
+        let left_pct = (left * 100).div_ceil(total_ms.max(1));
+        (at, 100 - u8::try_from(left_pct).unwrap_or(100))
     }
 }
 
@@ -645,5 +684,38 @@ mod tests {
             eprintln!("{miss_pct}% missed: {resolved} with the rule, {without_rule} without");
             assert!(resolved >= without_rule, "{miss_pct}% missed");
         }
+    }
+
+    /// #145: the dense pass starts furthest from an anchor and ends with the audio covered.
+    #[test]
+    fn the_dense_pass_fills_the_farthest_gaps_first_until_covered() {
+        let p = Policy {
+            max_per_round: 4,
+            ..Policy::default()
+        };
+        let total = 600_000;
+        let mut sampled = p.first_pass(total);
+        // Only the first sample matched: the end is furthest from an anchor.
+        let res = resolve(&[s(sampled[0], 0)], &[0, 1000], &[], &Params::default());
+        let ((mut at, mut pct), mut rounds) = (p.dense_pass(&res, &sampled, total), 0);
+        assert_eq!((at.len(), at[0] > 550_000), (4, true), "{at:?}");
+        while !at.is_empty() {
+            assert!(pct < 100);
+            sampled.append(&mut at);
+            (at, pct) = p.dense_pass(&res, &sampled, total);
+            rounds += 1;
+            assert!(rounds < 100, "never covered");
+        }
+        assert_eq!(pct, 100);
+        // Every second of the audio is within a chunk, give or take half of one.
+        sampled.sort_unstable();
+        let worst = sampled
+            .iter()
+            .zip(&sampled[1..])
+            .map(|(a, b)| b - a)
+            .chain([sampled[0], total - sampled.last().unwrap()])
+            .max()
+            .unwrap();
+        assert!(worst < p.chunk_ms * 3 / 2, "{worst}");
     }
 }

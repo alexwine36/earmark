@@ -532,6 +532,9 @@ pub struct BookDetail {
     /// The latest round (0 is the first pass); `None` before processing starts.
     pub round: Option<u32>,
     pub jobs: JobCounts,
+    /// While processing improves a ready book's sync in the background (`DENSE_PASS`): the
+    /// share of its audio transcribed so far, in percent. `null` otherwise.
+    pub improving: Option<u8>,
     /// Duration of each audio file in play order, in ms; `/api/books/{id}/audio/{n}`
     /// serves file `n`. Empty until processing has probed the audio.
     pub audio_ms: Vec<u32>,

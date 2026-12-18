@@ -32,6 +32,18 @@ pub struct Config {
     pub model: String,
     /// Worker threads.
     pub workers: u32,
+    /// Run the dense pass of ready books (`DENSE_PASS`).
+    pub dense: bool,
+    /// The dense pass waits while the 1-minute load average is above this share of the CPUs
+    /// (`DENSE_MAX_LOAD`; Linux only).
+    pub max_load: f64,
+}
+
+/// The 1-minute load average per CPU, where the system says (Linux).
+fn load() -> Option<f64> {
+    let avg = std::fs::read_to_string("/proc/loadavg").ok()?;
+    let cpus = std::thread::available_parallelism().ok()?;
+    Some(avg.split_whitespace().next()?.parse::<f64>().ok()? / cpus.get() as f64)
 }
 
 pub fn spawn(state: Arc<AppState>, cfg: Config) {
@@ -41,10 +53,14 @@ pub fn spawn(state: Arc<AppState>, cfg: Config) {
         // Built on its own thread: engines aren't `Send`.
         std::thread::spawn(move || {
             let mut w = Worker {
+                policy: Policy {
+                    dense: cfg.dense,
+                    ..Policy::default()
+                },
                 state,
                 cfg,
-                policy: Policy::default(),
                 runner: Runner::default(),
+                load,
             };
             while !w.state.stopping() {
                 let busy = match catch_unwind(AssertUnwindSafe(|| w.step())) {
@@ -77,6 +93,8 @@ struct Worker {
     cfg: Arc<Config>,
     policy: Policy,
     runner: Runner,
+    /// `load`, or a stand-in in tests.
+    load: fn() -> Option<f64>,
 }
 
 impl Worker {
@@ -84,28 +102,28 @@ impl Worker {
         self.state.db()
     }
 
+    /// Whether the dense pass may run: the machine isn't busy.
+    fn quiet(&self) -> bool {
+        (self.load)().is_none_or(|l| l < self.cfg.max_load)
+    }
+
     /// Does one piece of work; false when there's none, or the worker should idle first.
+    /// The dense pass's comes last, while the machine is quiet: its next chunk, else its
+    /// next round, so it goes a book at a time.
     fn step(&mut self) -> Result<bool> {
         let claim = db::claim_book(&self.db(), now(), LEASE_SECS)?;
         if let Some(c) = claim {
-            let done = match &c.work {
-                Work::Plan {
-                    ebook_files,
-                    audiobook_files,
-                } => self.plan(&c, ebook_files, audiobook_files),
-                Work::Resolve {
-                    spec,
-                    progress,
-                    update,
-                } => self.resolve(&c, spec, *progress, *update),
-            };
-            if let Err(e) = done {
-                eprintln!("{:?} ({}): {e:#}", c.title, c.id);
-                db::fail_book(&mut self.db(), &c, &format!("{e:#}"))?;
-            }
-            return Ok(true);
+            return self.book(&c);
         }
-        let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
+        let mut lease = db::lease_job(&self.db(), now(), LEASE_SECS)?;
+        if lease.is_none() && self.quiet() {
+            lease = db::lease_dense(&self.db(), now(), LEASE_SECS)?;
+            if lease.is_none() {
+                let claim = db::claim_dense(&self.db(), now(), LEASE_SECS)?;
+                return claim.map_or(Ok(false), |c| self.book(&c));
+            }
+        }
+        let Some(lease) = lease else {
             return Ok(false);
         };
         // Timed for the logs: where the time between two books goes.
@@ -135,6 +153,26 @@ impl Worker {
             );
         }
         db::finish_job(&self.db(), lease.id, outcome)?;
+        Ok(true)
+    }
+
+    /// Does book-level work: plans the book or resolves its round.
+    fn book(&mut self, c: &BookClaim) -> Result<bool> {
+        let done = match &c.work {
+            Work::Plan {
+                ebook_files,
+                audiobook_files,
+            } => self.plan(c, ebook_files, audiobook_files),
+            Work::Resolve {
+                spec,
+                progress,
+                update,
+            } => self.resolve(c, spec, *progress, *update),
+        };
+        if let Err(e) = done {
+            eprintln!("{:?} ({}): {e:#}", c.title, c.id);
+            db::fail_book(&mut self.db(), c, &format!("{e:#}"))?;
+        }
         Ok(true)
     }
 
@@ -200,8 +238,16 @@ impl Worker {
             spec.timeline().total_ms(),
             progress,
         );
+        // An update samples nothing more for the sync: the log's "more chunks" says a
+        // map-level change wanted more audio, so it needed a transcript-level bump.
         let next = match &round.outcome {
             Outcome::More(at) => format!("{} more chunks", at.len()),
+            Outcome::Dense { at, covered_pct } => {
+                format!(
+                    "dense pass {covered_pct}% covered, {} more chunks",
+                    at.len()
+                )
+            }
             done => format!("{done:?}"),
         };
         let done = update.map_or("round resolved".into(), |u| {
@@ -217,14 +263,19 @@ impl Worker {
             round.resolution.anchors.len(),
             round.map.synced_pct(),
         );
-        // An update samples nothing more: the log's "more chunks" says a map-level change
-        // wanted more audio, so it needed a transcript-level bump.
         if update.is_some() {
             anyhow::ensure!(
                 round.outcome != Outcome::NoMatch,
                 "the rebuilt sync found none of the text, so the sync it had stays"
             );
-            round.outcome = Outcome::Ready;
+            if let Outcome::More(_) = round.outcome {
+                round.outcome = pipeline::synced(
+                    &self.policy,
+                    &round.resolution,
+                    &sampled,
+                    spec.timeline().total_ms(),
+                );
+            }
         }
         db::save_round(
             &mut self.db(),
@@ -255,9 +306,12 @@ mod tests {
                 engine: "whisper-cpp".into(),
                 model: "tiny.en".into(),
                 workers: 1,
+                dense: false,
+                max_load: 0.5,
             }),
             policy: Policy::default(),
             runner: Runner::default(),
+            load: || None,
         }
     }
 
@@ -416,6 +470,69 @@ mod tests {
     fn an_update_that_fails_keeps_the_book_ready() {
         let (map, _, again) = updated("map_version", "/not/mounted/a.epub");
         assert_eq!((map.as_str(), again), (OLD_MAP, true));
+    }
+
+    /// #145: with the dense pass on, a ready book's sync keeps improving from the audio
+    /// between its samples, staying ready; while the machine is busy, it waits.
+    #[test]
+    fn a_dense_round_adds_anchors_and_keeps_the_book_ready() {
+        let epub = epub("dense");
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        db::replace_library(&mut conn, &[db::test_book("a", &[&epub], &["/a.mp3"])]).unwrap();
+        let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
+        db::save_plan(&mut conn, &c, &spec(&epub, "/a.mp3", 60_000), &[0], 10_000).unwrap();
+        let mut w = worker(conn);
+        // Synced after its first pass, which heard the start.
+        (w.policy.dense, w.policy.patience) = (true, 0);
+        // Heard at `offset` of the book, at `at`.
+        let hear = |w: &Worker, at: u64, offset: u32| {
+            let l = db::lease_job(&w.db(), now(), LEASE_SECS).unwrap();
+            let l = l.or_else(|| db::lease_dense(&w.db(), now(), LEASE_SECS).unwrap());
+            let l = l.unwrap();
+            assert_eq!(l.job.at_ms, at);
+            let heard = pipeline::ChunkResult {
+                start_ms: at,
+                dur_ms: 10_000,
+                text: "First words.".into(),
+                hit: Some(index::Hit {
+                    block: 1,
+                    offset,
+                    score: 1.0,
+                }),
+                decode_ms: 0,
+                transcribe_ms: 0,
+            };
+            db::finish_job(&w.db(), l.id, Ok(Some(heard))).unwrap();
+        };
+        let anchors = |w: &Worker| {
+            let map = db::map(&w.db(), c.id).unwrap().unwrap().unwrap();
+            serde_json::from_str::<BlockMap>(&map)
+                .unwrap()
+                .anchors
+                .len()
+        };
+        hear(&w, 0, 0);
+        assert!(w.step().unwrap());
+        assert_eq!((status(&w, c.id), anchors(&w)), (LibraryStatus::Ready, 1));
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, c.id).unwrap().unwrap();
+        assert_eq!((detail.improving, detail.jobs.queued), (Some(16), 5));
+        w.load = || Some(1.0);
+        assert!(!w.step().unwrap(), "busy: it waits");
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, c.id).unwrap().unwrap();
+        assert_eq!(detail.jobs.queued, 5, "nothing leased");
+        w.load = || Some(0.1);
+        // The farthest from the anchor at 0 first.
+        for (i, at) in [50_000, 40_000, 30_000, 20_000, 10_000]
+            .into_iter()
+            .enumerate()
+        {
+            hear(&w, at, 5 - i as u32);
+        }
+        assert!(w.step().unwrap());
+        assert_eq!((status(&w, c.id), anchors(&w)), (LibraryStatus::Ready, 6));
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, c.id).unwrap().unwrap();
+        assert_eq!((detail.improving, detail.jobs.queued), (None, 0), "covered");
+        assert!(!w.step().unwrap(), "done");
     }
 
     /// An unwritable model cache without the model: after its tries, the book stops once,
