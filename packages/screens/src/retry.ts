@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { failure } from "./client";
 
 /** Why the last try failed, and which try it was (0: the first), for the backoff. */
-export type Failed = { error: unknown; tries: number };
+type Failed = { error: unknown; tries: number };
 
 /**
  * Tries again on its own: after 2, 4, 8… seconds (at most a minute), and at once when the
