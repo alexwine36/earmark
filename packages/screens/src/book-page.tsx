@@ -42,6 +42,7 @@ import {
   seriesLabel,
   seriesRow,
 } from "./library-state";
+import { LoadFailed, type Reach } from "./load-failed";
 import {
   Copies,
   PAIRED_BY,
@@ -49,6 +50,7 @@ import {
   type ReviewExtra,
   seenOf,
 } from "./matches";
+import { useRetry } from "./retry";
 
 /** Where to open the book instead of the saved position: a chapter's start, a bookmark. */
 export type OpenAt = { block?: string; ms?: number };
@@ -75,6 +77,8 @@ export function BookPage({
   onOpen,
   onBook,
   onBack,
+  server,
+  iPhone,
 }: {
   client: DataClient;
   bookId: string;
@@ -83,7 +87,7 @@ export function BookPage({
   /** Shows another book's page: where this book's files went after a review. */
   onBook: (id: string) => void;
   onBack: () => void;
-}) {
+} & Reach) {
   // Changing the library (review, Sync again) is an admin's: shown once the server says.
   const admin = isAdmin(useAuth(client));
   const [data, setData] = useState<LoadedBook>();
@@ -97,25 +101,29 @@ export function BookPage({
     };
   }, [bookId]);
 
-  /** Loads the book; a failure after the first load keeps what's shown and says so. */
-  const load = useCallback(async () => {
-    const live = () => shown.current === bookId;
-    try {
-      const loaded = await loadBook(client, bookId);
-      if (!live()) return;
-      setData(loaded);
-      setError(undefined);
-    } catch (e) {
-      if (live()) setError(String(e));
-    }
+  /** Loads the book, onto the page if it's still the one on show. */
+  const open = useCallback(async () => {
+    const loaded = await loadBook(client, bookId);
+    if (shown.current === bookId) setData(loaded);
   }, [client, bookId]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another book clears the page
   useEffect(() => {
     // Another book: nothing of the last one shows while it loads.
     setData(undefined);
     setError(undefined);
-    load();
-  }, [load]);
+  }, [bookId]);
+  const opened = useRetry(open);
+
+  /** Loads the book again; a failure keeps what's shown and says so. */
+  const load = useCallback(async () => {
+    try {
+      await open();
+      setError(undefined);
+    } catch (e) {
+      if (shown.current === bookId) setError(String(e));
+    }
+  }, [open, bookId]);
 
   /** Takes a review action; done once the page shows the outcome. */
   const review = async (action: ReviewAction, extra: ReviewExtra = {}) => {
@@ -191,10 +199,16 @@ export function BookPage({
     return (
       <main className="mx-auto max-w-3xl p-2">
         {back}
-        {error ? (
-          <p role="alert" className="px-3 text-destructive">
-            Couldn't open this book: {error}
-          </p>
+        {opened.failed ? (
+          <div className="px-3">
+            <LoadFailed
+              error={opened.failed.error}
+              server={server}
+              iPhone={iPhone}
+              trying={opened.trying}
+              onRetry={opened.retry}
+            />
+          </div>
         ) : (
           <p className="px-3 text-muted-foreground">Loading…</p>
         )}

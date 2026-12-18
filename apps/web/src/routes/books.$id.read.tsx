@@ -20,6 +20,7 @@ function Book() {
     <BookScreen
       key={id}
       client={httpClient}
+      server={location.host}
       createPlayer={createPlayer}
       bookId={id}
       mode={mode}

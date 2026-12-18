@@ -8,6 +8,7 @@ import { ApiKeys } from "./api-keys";
 import { type Appearance, useAppearance } from "./appearance";
 import type { DataClient } from "./client";
 import { Devices } from "./devices";
+import type { Reach } from "./load-failed";
 import { LibraryMatches } from "./matches";
 import { type App, OnTheWeb, Section } from "./section";
 import { signInError } from "./sign-in";
@@ -276,15 +277,24 @@ export function LibrarySettings({
   client,
   onBack,
   review,
+  server,
+  iPhone,
 }: {
   client: DataClient;
   onBack: () => void;
   review?: boolean;
-}) {
+} & Reach) {
   const auth = useAuth(client);
   return (
     <Page title="Library" onBack={onBack}>
-      {isAdmin(auth) && <LibraryMatches client={client} review={review} />}
+      {isAdmin(auth) && (
+        <LibraryMatches
+          client={client}
+          review={review}
+          server={server}
+          iPhone={iPhone}
+        />
+      )}
     </Page>
   );
 }

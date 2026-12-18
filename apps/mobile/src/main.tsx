@@ -167,13 +167,14 @@ function App() {
   );
 
   function page() {
+    // For what a screen that can't load says.
+    const reach = { server: new URL(server as string).host, iPhone: true };
     switch (screen.to) {
       case "library":
         return (
           <LibraryScreen
             client={client}
-            server={new URL(server as string).host}
-            iPhone
+            {...reach}
             onOpen={(id, mode) => go({ to: "read", id, ...opening(mode) })}
             onBook={(id) => go({ to: "book", id })}
             onSettings={() => go({ to: "settings" })}
@@ -188,6 +189,7 @@ function App() {
         return (
           <LibrarySettings
             client={client}
+            {...reach}
             review={screen.review}
             onBack={() => go({ to: "settings", page: "server" })}
           />
@@ -197,6 +199,7 @@ function App() {
           <BookPage
             key={screen.id}
             client={client}
+            {...reach}
             bookId={screen.id}
             onOpen={(mode, at) =>
               go({ to: "read", id: screen.id, ...opening(mode, at) })
@@ -211,6 +214,7 @@ function App() {
             key={screen.id}
             client={client}
             createPlayer={createPlayer}
+            {...reach}
             bookId={screen.id}
             mode={screen.mode}
             block={screen.block}
