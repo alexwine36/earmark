@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## web [0.8.4](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.4) (2026-12-18)
+
+### Fixes
+
+- **The book page, the reader and Settings › Server › Library now explain a failure to load the way the library does: in plain words ("Can't reach earmark.example.com", "You're signed out" or "The server ran into a problem"), with Try again and the error behind Details.** They also try again on their own, so a link that opens a book while the server is briefly unreachable opens it once the server answers. In the iPhone app they also say to allow Local Network access.
+  _Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #146](https://github.com/alexwine36/earmark/pull/146) · _Closed issues:_ [#135](https://github.com/alexwine36/earmark/issues/135)
+
 ## web [0.8.3](https://github.com/alexwine36/earmark/releases/tag/web/v0.8.3) (2026-12-17)
 
 ### Fixes

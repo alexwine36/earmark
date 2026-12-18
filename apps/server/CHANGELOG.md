@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## server [0.12.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.12.0) (2026-12-18)
+
+### Features
+
+#### A new setting, `DENSE_PASS` (on by default), keeps improving each book's sync after it's ready: the server transcribes the rest of the audio in the background, starting where the sync is least sure, until the whole book is covered.
+
+The book stays ready throughout, and its page says "improving sync" with how much of the audio has been checked. This work only runs when nothing else is waiting, behind new books, Sync again and updates, and on Linux only while the server isn't busy (`DENSE_MAX_LOAD`, half the CPUs by default). A book whose sync it can't improve keeps the sync it has. Set `DENSE_PASS=false` to turn it off. `earmark sync --dense-pass` runs the same pass from the command line.
+
+_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #147](https://github.com/alexwine36/earmark/pull/147)
+
 ## server [0.11.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.11.0) (2026-12-18)
 
 ### Features
