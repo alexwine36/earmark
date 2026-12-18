@@ -112,6 +112,7 @@ export function httpClient(base: string, onSignedOut: () => void) {
       await send("DELETE", `${user(id)}/devices`, null);
     },
     auditLog: () => get("/api/admin/audit"),
+    jobs: () => get("/api/admin/jobs"),
     listBooks: () => get("/api/library"),
     health: () => get("/api/health"),
     getBook: (id) => get(book(id)),
