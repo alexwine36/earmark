@@ -53,6 +53,7 @@ import {
   loadBook,
 } from "./client";
 import { formats } from "./library-state";
+import { LoadFailed, type Reach } from "./load-failed";
 import {
   leftMs,
   MiniPlayer,
@@ -62,6 +63,7 @@ import {
   useSleep,
 } from "./player";
 import { Reader, type Wash } from "./reader";
+import { useRetry } from "./retry";
 import {
   blockAt,
   chapterSpan,
@@ -78,9 +80,6 @@ const prose = (b: ContentBlock | undefined) =>
   b?.kind === "image" ? "" : (b?.text ?? "");
 
 export { DEFAULT_SETTINGS, SETTINGS_KEY } from "./book-hooks";
-
-import { LoadFailed, type Reach } from "./load-failed";
-import { useRetry } from "./retry";
 
 /** Makes the player for a book's audio files (`audioMs`: each file's duration). */
 export type CreatePlayer = (bookId: string, audioMs: number[]) => Player;
