@@ -6,7 +6,7 @@ import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@repo/ui/components/toggle-group";
 import { BookOpen, ChevronDown, Headphones } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { errorMessage } from "./account";
 import {
   cover,
@@ -16,6 +16,8 @@ import {
 } from "./client";
 import { ReviewDot } from "./library";
 import { FILTERS, formats, shelf, shortPaths } from "./library-state";
+import { LoadFailed, type Reach } from "./load-failed";
+import { useRetry } from "./retry";
 import { Section } from "./section";
 
 /** Why the ebook and audiobook are one book, after "Paired by". */
@@ -170,11 +172,13 @@ const keysOf = (d: Decision) =>
 export function LibraryMatches({
   client,
   review = false,
+  server,
+  iPhone,
 }: {
   client: DataClient;
   /** Start with only the books that need review. */
   review?: boolean;
-}) {
+} & Reach) {
   const [books, setBooks] = useState<LibraryBook[]>();
   const [decisions, setDecisions] = useState<Action[]>([]);
   const [error, setError] = useState<string>();
@@ -187,19 +191,13 @@ export function LibraryMatches({
 
   const load = useCallback(
     () =>
-      Promise.all([client.listBooks(), client.decisions()]).then(
-        ([b, d]) => {
-          setBooks(b);
-          setDecisions(d);
-        },
-        (e: unknown) =>
-          setError(`Couldn't load the library: ${errorMessage(e)}`),
-      ),
+      Promise.all([client.listBooks(), client.decisions()]).then(([b, d]) => {
+        setBooks(b);
+        setDecisions(d);
+      }),
     [client],
   );
-  useEffect(() => {
-    load();
-  }, [load]);
+  const loaded = useRetry(load);
 
   /** Does `change`, then shows the library as it is now, saying why if it failed. */
   const run = async (change: () => Promise<unknown>) => {
@@ -212,7 +210,9 @@ export function LibraryMatches({
         `Couldn't save that (${errorMessage(e)}). Here's the library as it is now.`,
       );
     }
-    await load();
+    await load().catch((e: unknown) =>
+      setError(`Couldn't load the library: ${errorMessage(e)}`),
+    );
     setBusy(false);
   };
   const act = (b: LibraryBook, action: ReviewAction, extra = {}) =>
@@ -225,10 +225,8 @@ export function LibraryMatches({
     [books, onlyReview, search],
   );
   if (!books || !shown)
-    return error ? (
-      <p role="alert" className="text-destructive">
-        {error}
-      </p>
+    return loaded.failed ? (
+      <LoadFailed load={loaded} server={server} iPhone={iPhone} />
     ) : (
       <p className="text-muted-foreground">Loading…</p>
     );

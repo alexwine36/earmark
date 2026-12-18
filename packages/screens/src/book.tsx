@@ -53,6 +53,7 @@ import {
   loadBook,
 } from "./client";
 import { formats } from "./library-state";
+import { LoadFailed, type Reach } from "./load-failed";
 import {
   leftMs,
   MiniPlayer,
@@ -62,6 +63,7 @@ import {
   useSleep,
 } from "./player";
 import { Reader, type Wash } from "./reader";
+import { useRetry } from "./retry";
 import {
   blockAt,
   chapterSpan,
@@ -95,7 +97,7 @@ type BookScreenProps = {
   /** Called once the book has opened at `block` or `ms`, which then mustn't be passed again. */
   onOpened?: () => void;
   onBack: () => void;
-};
+} & Reach;
 
 /** One book, read or listened to: the reader, the player and the switch between them. */
 export function BookScreen({
@@ -107,36 +109,42 @@ export function BookScreen({
   ms,
   onOpened,
   onBack,
+  server,
+  iPhone,
 }: BookScreenProps) {
-  const [data, setData] = useState<LoadedBook>();
-  const [error, setError] = useState<string>();
+  const [data, setData] = useState<LoadedBook | "unreadable">();
+  const opened = useRetry(
+    useCallback(
+      () =>
+        loadBook(client, bookId).then((d) =>
+          // Without text (none, or the EPUB failed), the audio alone still opens.
+          setData(d.blocks.length || d.book.audioMs.length ? d : "unreadable"),
+        ),
+      [client, bookId],
+    ),
+  );
 
-  useEffect(() => {
-    let live = true;
-    loadBook(client, bookId).then(
-      (d) => {
-        if (!live) return;
-        // Without text (none, or the EPUB failed), the audio alone still opens.
-        if (d.blocks.length || d.book.audioMs.length) setData(d);
-        else setError("the server couldn't read this book");
-      },
-      (e: unknown) => live && setError(String(e)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, bookId]);
-
-  if (error)
+  const back = (
+    <Button variant="secondary" onClick={onBack}>
+      <ArrowLeft />
+      Library
+    </Button>
+  );
+  if (data === "unreadable")
     return (
       <div className="mx-auto max-w-xl p-5">
         <p role="alert" className="text-destructive">
-          Couldn't open this book: {error}
+          Couldn't open this book: the server couldn't read this book
         </p>
-        <Button variant="secondary" className="mt-4" onClick={onBack}>
-          <ArrowLeft />
-          Library
-        </Button>
+        <div className="mt-4">{back}</div>
+      </div>
+    );
+  if (opened.failed)
+    return (
+      <div className="mx-auto max-w-xl p-5">
+        <LoadFailed load={opened} server={server} iPhone={iPhone}>
+          {back}
+        </LoadFailed>
       </div>
     );
   if (!data)

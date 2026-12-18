@@ -14,6 +14,7 @@ function Library() {
   return (
     <LibrarySettings
       client={httpClient}
+      server={location.host}
       review={Route.useSearch().review}
       onBack={() => navigate({ to: "/settings/server" })}
     />

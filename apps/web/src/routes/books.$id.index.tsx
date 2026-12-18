@@ -21,6 +21,7 @@ function Book() {
     <BookPage
       key={id}
       client={httpClient}
+      server={location.host}
       bookId={id}
       onOpen={(mode, at) =>
         navigate({
