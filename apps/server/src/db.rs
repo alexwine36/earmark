@@ -2117,6 +2117,8 @@ fn record_run(
 /// The books with work: those running (a book lease held, processing, or a chunk of theirs
 /// leased), then those waiting, each in the order the server takes them (`priority!`, then
 /// as `claim` does).
+// shortcut: every waiting book is listed (all ready ones after a version bump); add a LIMIT
+// and a count if a large library makes the polled page heavy.
 pub fn jobs(conn: &Connection, now: u64) -> rusqlite::Result<(Vec<Job>, Vec<Job>)> {
     let rows = conn
         .prepare_cached(concat!(
