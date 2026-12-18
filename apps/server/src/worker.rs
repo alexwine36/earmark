@@ -18,7 +18,7 @@ use rusqlite::Connection;
 
 use crate::{
     AppState,
-    db::{self, BookClaim, Work},
+    db::{self, BookClaim, Update, Work},
     now,
 };
 
@@ -93,7 +93,11 @@ impl Worker {
                     ebook_files,
                     audiobook_files,
                 } => self.plan(&c, ebook_files, audiobook_files),
-                Work::Resolve { spec, progress } => self.resolve(&c, spec, *progress),
+                Work::Resolve {
+                    spec,
+                    progress,
+                    update,
+                } => self.resolve(&c, spec, *progress, *update),
             };
             if let Err(e) = done {
                 eprintln!("{:?} ({}): {e:#}", c.title, c.id);
@@ -162,16 +166,30 @@ impl Worker {
     }
 
     /// A round is over: resolve everything sampled so far, store the map, and queue the
-    /// next round while the policy asks for one.
-    fn resolve(&mut self, c: &BookClaim, spec: &BookSpec, progress: Progress) -> Result<()> {
-        let jobs = db::round_inputs(&self.db(), c.id)?;
-        let sampled: Vec<u64> = jobs.iter().map(|(at, _)| *at).collect();
+    /// next round while the policy asks for one. With `update`, a ready book's sync is out of
+    /// date: its map is rebuilt from what was sampled, searched again first for
+    /// `Update::Search`, and nothing more is sampled.
+    fn resolve(
+        &mut self,
+        c: &BookClaim,
+        spec: &BookSpec,
+        progress: Progress,
+        update: Option<Update>,
+    ) -> Result<()> {
+        let started = Instant::now();
+        let mut jobs = db::round_inputs(&self.db(), c.id)?;
+        let book = self.runner.book(&spec.epub)?;
+        if update == Some(Update::Search) {
+            for r in jobs.iter_mut().filter_map(|j| j.2.as_mut()) {
+                r.search(&book.index);
+            }
+        }
+        let sampled: Vec<u64> = jobs.iter().map(|j| j.1).collect();
         let samples: Vec<Sample> = jobs
             .iter()
-            .filter_map(|(_, r)| r.as_ref().map(Sample::from))
+            .filter_map(|j| j.2.as_ref().map(Sample::from))
             .collect();
-        let book = self.runner.book(&spec.epub)?;
-        let round = pipeline::round(
+        let mut round = pipeline::round(
             book,
             &self.policy,
             &Params::default(),
@@ -184,13 +202,31 @@ impl Worker {
             Outcome::More(at) => format!("{} more chunks", at.len()),
             done => format!("{done:?}"),
         };
-        eprintln!(
-            "{:?} ({}): round resolved, {} anchors, {}% synced, {next}",
-            c.title,
-            c.id,
-            round.resolution.anchors.len(),
-            round.map.synced_pct(),
-        );
+        if let Some(update) = update {
+            if update == Update::Search {
+                db::save_search(&mut self.db(), c, &jobs)?;
+            }
+            // Logged so a map-level change that wants more audio shows it needs a
+            // transcript-level bump.
+            eprintln!(
+                "{:?} ({}): sync updated ({update:?}) in {:.1} s, {} anchors, {}% synced; \
+                 as a round: {next}",
+                c.title,
+                c.id,
+                started.elapsed().as_secs_f32(),
+                round.resolution.anchors.len(),
+                round.map.synced_pct(),
+            );
+            round.outcome = Outcome::Ready;
+        } else {
+            eprintln!(
+                "{:?} ({}): round resolved, {} anchors, {}% synced, {next}",
+                c.title,
+                c.id,
+                round.resolution.anchors.len(),
+                round.map.synced_pct(),
+            );
+        }
         db::save_round(
             &mut self.db(),
             c,
@@ -208,7 +244,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use pipeline::AudioFile;
-    use types::LibraryStatus;
+    use types::{BlockMap, LibraryStatus};
 
     use super::*;
     use crate::tests::Lock;
@@ -303,6 +339,71 @@ mod tests {
             .unwrap()
             .expect("b's first pass");
         assert_eq!(b.job.book.audio[0].path, p("b.mp3"));
+    }
+
+    /// #141: a ready book whose sync is out of date is updated in one step, without a chunk
+    /// job: at the text level its stored transcript is searched again, at the map level
+    /// not. `column` is the version that's behind.
+    fn updated(column: &str) -> (BlockMap, Option<index::Hit>) {
+        let dir = std::env::temp_dir().join(format!("earmark-{column}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let epub = dir.join("a.epub").to_str().unwrap().to_string();
+        crate::tests::tiny_epub(epub.as_ref(), "First words.", b"PNG");
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        db::replace_library(&mut conn, &[db::test_book("a", &[&epub], &["/a.mp3"])]).unwrap();
+        let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
+        db::save_plan(&mut conn, &c, &spec(&epub, "/a.mp3", 1_000), &[0], 1_000).unwrap();
+        let l = db::lease_job(&conn, now(), LEASE_SECS).unwrap().unwrap();
+        // Heard the book's words, but its hit (from an older text) is lost.
+        let heard = pipeline::ChunkResult {
+            start_ms: 0,
+            dur_ms: 1_000,
+            text: "First words.".into(),
+            hit: None,
+            decode_ms: 0,
+            transcribe_ms: 0,
+        };
+        db::finish_job(&conn, l.id, Ok(Some(heard))).unwrap();
+        let old = r#"{"blocks":[],"anchors":[]}"#;
+        conn.execute(
+            &format!("UPDATE books SET process = 'ready', map = ?1, {column} = 0"),
+            [old],
+        )
+        .unwrap();
+        db::mark_outdated(&mut conn).unwrap();
+        let mut w = worker(conn);
+        assert!(w.step().unwrap());
+        assert!(
+            db::lease_job(&w.db(), now(), LEASE_SECS).unwrap().is_none(),
+            "no chunk job"
+        );
+        assert_eq!(status(&w, c.id), LibraryStatus::Ready);
+        let map = db::map(&w.db(), c.id).unwrap().unwrap().unwrap();
+        assert_ne!(map, old, "rebuilt");
+        let jobs = db::round_inputs(&w.db(), c.id).unwrap();
+        assert_eq!(jobs.len(), 1, "nothing more sampled");
+        assert!(
+            db::claim_book(&w.db(), now(), LEASE_SECS)
+                .unwrap()
+                .is_none(),
+            "up to date"
+        );
+        assert_eq!(db::mark_outdated(&mut w.db()).unwrap(), 0, "stamped");
+        (
+            serde_json::from_str(&map).unwrap(),
+            jobs[0].2.as_ref().unwrap().hit,
+        )
+    }
+
+    #[test]
+    fn an_out_of_date_map_is_rebuilt_from_stored_results() {
+        let (map, hit) = updated("map_version");
+        assert_eq!(
+            (map.blocks.is_empty(), map.anchors.len(), hit),
+            (false, 0, None)
+        );
+        let (map, hit) = updated("text_version");
+        assert_eq!((map.anchors.len(), hit.is_some()), (1, true));
     }
 
     /// An unwritable model cache without the model: after its tries, the book stops once,
