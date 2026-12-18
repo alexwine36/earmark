@@ -1683,12 +1683,39 @@ pub fn save_round(
     tx.commit()
 }
 
-/// The book needs attention, for `error`.
+/// The book needs attention, for `error`. Unless it was being updated: an update never
+/// leaves a book worse, so it stays ready with the sync it had (a run transcribing it again
+/// gives back the one kept and drops its own jobs), and is tried again at the next start.
 fn mark_failed(tx: &Transaction, id: BookId, error: &str) -> rusqlite::Result<()> {
-    tx.execute(
-        "UPDATE books SET process = ?2, error = ?3, update_level = NULL WHERE id = ?1",
-        params![id, Process::Failed, error],
-    )?;
+    let kept: Option<bool> = tx
+        .query_row(
+            "SELECT kept_map IS NOT NULL FROM books WHERE id = ?1 AND update_level IS NOT NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match kept {
+        None => {
+            tx.execute(
+                "UPDATE books SET process = ?2, error = ?3 WHERE id = ?1",
+                params![id, Process::Failed, error],
+            )?;
+        }
+        Some(kept) => {
+            if kept {
+                tx.execute("DELETE FROM jobs WHERE book_id = ?1", [id])?;
+            }
+            // Versions left behind, so `mark_outdated` marks it again.
+            tx.execute(
+                "UPDATE books SET process = ?2, update_level = NULL,
+                   map = coalesce(kept_map, map), sync = coalesce(kept_sync, sync),
+                   kept_map = NULL, kept_sync = NULL,
+                   transcript_version = iif(?3, 0, transcript_version)
+                 WHERE id = ?1",
+                params![id, Process::Ready, kept],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -2800,6 +2827,27 @@ mod tests {
         assert_eq!(lease_job(&conn, 0, 10).unwrap().unwrap().book_id, id);
         assert_eq!(map(&conn, id).unwrap().unwrap(), served);
         assert_eq!(summary(&conn)[0], ("A".into(), LibraryStatus::Ready));
+    }
+
+    /// #141: a run transcribing a ready book again that fails (the model can't download,
+    /// say) gives back the sync it had, ready, and is tried again at the next start.
+    #[test]
+    fn a_failed_transcript_update_gives_back_the_sync() {
+        let (mut conn, id) = outdated("transcript_version");
+        let served = map(&conn, id).unwrap().unwrap();
+        let c = claim_book(&conn, 0, 10).unwrap().unwrap();
+        save_plan(&mut conn, &c, &spec(), &[0], 10_000).unwrap();
+        for attempts in 1..=MAX_ATTEMPTS {
+            let l = lease_job(&conn, 0, 10).unwrap().unwrap();
+            assert_eq!(l.attempts, attempts);
+            setup_failed(&mut conn, &l, "offline").unwrap();
+        }
+        assert_eq!(summary(&conn)[0].1, LibraryStatus::Ready);
+        assert_eq!(map(&conn, id).unwrap().unwrap(), served);
+        let detail = book(&conn, FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!((detail.jobs.failed, detail.error), (0, None));
+        assert!(claim_book(&conn, 0, 10).unwrap().is_none());
+        assert_eq!(mark_outdated(&mut conn).unwrap(), 1, "tried again");
     }
 
     #[test]

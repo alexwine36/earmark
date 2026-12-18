@@ -217,10 +217,13 @@ impl Worker {
             round.resolution.anchors.len(),
             round.map.synced_pct(),
         );
-        // An update samples nothing more (the log's "more chunks" says a map-level change
-        // wanted more audio, so it needed a transcript-level bump), and never fails a book
-        // that was synced.
+        // An update samples nothing more: the log's "more chunks" says a map-level change
+        // wanted more audio, so it needed a transcript-level bump.
         if update.is_some() {
+            anyhow::ensure!(
+                round.outcome != Outcome::NoMatch,
+                "the rebuilt sync found none of the text, so the sync it had stays"
+            );
             round.outcome = Outcome::Ready;
         }
         db::save_round(
@@ -344,22 +347,21 @@ mod tests {
         assert_eq!(b.job.book.audio[0].path, p("b.mp3"));
     }
 
-    /// #141: a ready book whose sync is out of date is updated in one step, without a chunk
-    /// job: at the text level its stored transcript is searched again, at the map level
-    /// not. `column` is the version that's behind.
-    fn updated(column: &str) -> (BlockMap, Option<index::Hit>) {
-        let dir = std::env::temp_dir().join(format!("earmark-{column}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let epub = dir.join("a.epub").to_str().unwrap().to_string();
-        crate::tests::tiny_epub(epub.as_ref(), "First words.", b"PNG");
+    const OLD_MAP: &str = r#"{"blocks":[],"anchors":[]}"#;
+
+    /// #141: a ready book whose sync (`OLD_MAP`) is out of date is updated in one step,
+    /// without a chunk job: at the text level its stored transcript is searched again, at
+    /// the map level not. `column` is the version that's behind; `epub` the book's file,
+    /// read only if it's there. The book's map, its one result's hit, and whether the next
+    /// start updates it again.
+    fn updated(column: &str, epub: &str) -> (String, Option<index::Hit>, bool) {
         let mut conn = db::open(Path::new(":memory:")).unwrap();
-        db::replace_library(&mut conn, &[db::test_book("a", &[&epub], &["/a.mp3"])]).unwrap();
+        db::replace_library(&mut conn, &[db::test_book("a", &[epub], &["/a.mp3"])]).unwrap();
         // Heard the book's words, but its hit (from an older text) is lost.
-        let c = heard(&mut conn, &epub, "/a.mp3", None);
-        let old = r#"{"blocks":[],"anchors":[]}"#;
+        let c = heard(&mut conn, epub, "/a.mp3", None);
         conn.execute(
             &format!("UPDATE books SET process = 'ready', map = ?1, {column} = 0"),
-            [old],
+            [OLD_MAP],
         )
         .unwrap();
         db::mark_outdated(&mut conn).unwrap();
@@ -369,33 +371,51 @@ mod tests {
             db::lease_job(&w.db(), now(), LEASE_SECS).unwrap().is_none(),
             "no chunk job"
         );
+        // An update never leaves a book worse: it's ready whatever happened.
         assert_eq!(status(&w, c.id), LibraryStatus::Ready);
         let map = db::map(&w.db(), c.id).unwrap().unwrap().unwrap();
-        assert_ne!(map, old, "rebuilt");
         let jobs = db::round_inputs(&w.db(), c.id).unwrap();
         assert_eq!(jobs.len(), 1, "nothing more sampled");
         assert!(
             db::claim_book(&w.db(), now(), LEASE_SECS)
                 .unwrap()
                 .is_none(),
-            "up to date"
+            "not tried again until the next start"
         );
-        assert_eq!(db::mark_outdated(&mut w.db()).unwrap(), 0, "stamped");
-        (
-            serde_json::from_str(&map).unwrap(),
-            jobs[0].2.as_ref().unwrap().hit,
-        )
+        let again = db::mark_outdated(&mut w.db()).unwrap() > 0;
+        (map, jobs[0].2.as_ref().unwrap().hit, again)
+    }
+
+    /// A temporary EPUB of "First words.", for `updated`.
+    fn epub(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("earmark-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let epub = dir.join("a.epub");
+        crate::tests::tiny_epub(&epub, "First words.", b"PNG");
+        epub.to_str().unwrap().to_string()
     }
 
     #[test]
     fn an_out_of_date_map_is_rebuilt_from_stored_results() {
-        let (map, hit) = updated("map_version");
-        assert_eq!(
-            (map.blocks.is_empty(), map.anchors.len(), hit),
-            (false, 0, None)
-        );
-        let (map, hit) = updated("text_version");
-        assert_eq!((map.anchors.len(), hit.is_some()), (1, true));
+        let (map, hit, again) = updated("text_version", &epub("text"));
+        let map: BlockMap = serde_json::from_str(&map).unwrap();
+        assert_eq!((map.anchors.len(), hit.is_some(), again), (1, true, false));
+    }
+
+    /// A rebuilt map that finds nothing (here, at the map level, the stored hit is lost)
+    /// doesn't replace the sync the book had.
+    #[test]
+    fn an_update_that_finds_nothing_keeps_the_sync() {
+        let (map, hit, again) = updated("map_version", &epub("map"));
+        assert_eq!((map.as_str(), hit, again), (OLD_MAP, None, true));
+    }
+
+    /// An update that fails (the library's share isn't mounted yet) leaves the book ready
+    /// with its sync, for the next start.
+    #[test]
+    fn an_update_that_fails_keeps_the_book_ready() {
+        let (map, _, again) = updated("map_version", "/not/mounted/a.epub");
+        assert_eq!((map.as_str(), again), (OLD_MAP, true));
     }
 
     /// An unwritable model cache without the model: after its tries, the book stops once,
