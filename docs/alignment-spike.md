@@ -26,11 +26,11 @@ cargo run --release -p cli --features align,whisper-cpp-metal -- align book.epub
 It syncs the book as `earmark sync` does (whisper.cpp base.en, the default policy), then takes the 10-minute stretches `sync --dense` uses (at 1/6, 1/2 and 5/6 of the audio) plus the opening 10 minutes. Inside them it aligns each span between two consecutive anchors:
 
 1. The text is the book's normalized text between the two anchors' offsets, so the EPUB text the map already ties to the span.
-2. The audio is decoded from one anchor's time to the next. wav2vec2 runs over it in 16 s windows with 1 s of context on each side, giving log-probabilities per 20 ms frame.
+2. The audio is decoded from one anchor's time to the next. wav2vec2 runs over it in 16 s windows with 1 s of context on each side, giving log-probabilities per 20 ms frame. The context is in the cost below: the model sees 18 s of audio for every 16 s it keeps.
 3. CTC forced alignment (Viterbi over letters and blanks, with `|` between words) gives each letter's frames. A word starts at its first letter's first frame. Its score is its letters' mean log-probability.
 4. whisper.cpp transcribes the same audio in 28 s pieces with token timestamps, for the baseline.
 
-It skips spans that hold a note read at its reference (their text isn't contiguous in the index), spans whose text is faster than 25 chars/s (the resolver's `skipped`, an abridgement), and spans over 10 minutes.
+It skips spans that hold a note read at its reference (their text isn't contiguous in the index), spans whose text is faster than 25 chars/s (the resolver's `skipped`, an abridgement).
 
 ## How accuracy is measured
 
@@ -86,7 +86,7 @@ Process CPU time, every thread (`getrusage`), so other work on the machine doesn
 
 1. **Build sentence-level sync with the CTC aligner, as an optional pass.** It is far more accurate than whisper.cpp's word times, it's cheaper than the dense pass, and it can tell where it's wrong. whisper.cpp's token timestamps aren't good enough even for sentences (p90 0.6–1.8 s), and its DTW crashes.
 2. **Sentences, not words, in the player first.** Word starts are just as available, but word highlighting is a bigger UI and storage change, and English-only either way.
-3. **Use int8 and short windows** (8–16 s) on the server: about 1.5 GB of memory and a third less CPU, for the same accuracy. Check the int8 single-thread cost before settling it.
+3. **Use int8 and short windows** on the server: a third less CPU for the same accuracy. Check the int8 single-thread cost before settling it. **Memory:** on top of whisper.cpp, the aligner needs about 1.7 GB with 16 s windows and about 1.25 GB with 8 s windows (fp32; int8 a little less). That fits next to whisper.cpp in a container limited to 8 GB, but only one aligner should run at a time: one per worker would multiply it.
 4. **English only** until there's a permissively licensed multilingual CTC model. MMS's is non-commercial. Books in other languages keep paragraph sync.
 
 ## What a real implementation would take

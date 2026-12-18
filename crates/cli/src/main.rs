@@ -52,7 +52,7 @@ enum Cmd {
         out: PathBuf,
     },
     /// Spike (#62): sync, then time words between anchors with a CTC aligner and with
-    /// whisper.cpp's DTW word times, and compare them (docs/alignment-spike.md).
+    /// whisper.cpp's token timestamps, and compare them (docs/alignment-spike.md).
     #[cfg(feature = "align")]
     Align {
         #[command(flatten)]
@@ -615,6 +615,22 @@ fn by_anchor_distance(points: &[(i64, u64)]) -> Vec<(&'static str, Stats)> {
         .collect()
 }
 
+/// Length of a stretch the dense check (and `align`) covers in full.
+const STRETCH_MS: u64 = 600_000;
+/// Audio per transcription when covering a stretch: with pick_chunk's slack, inside
+/// Whisper's 30 s window.
+const PIECE_MS: u64 = 28_000;
+
+/// Where the `n` stretches start: centred in n even slots, the first past chapter 1's front
+/// matter in any real book; then the opening, where the front matter comes before the first
+/// anchor.
+fn stretch_starts(total: u64, n: usize) -> impl Iterator<Item = u64> {
+    resolver::spread(0, total, n)
+        .into_iter()
+        .map(|centre| centre.saturating_sub(STRETCH_MS / 2))
+        .chain([0])
+}
+
 /// Dense check: transcribes `n` continuous 10-minute stretches spread over the book in full
 /// and checks the map's time for every Whisper segment in them, so drift between anchors
 /// shows, not only at a few spots.
@@ -625,17 +641,9 @@ fn dense(
     n: usize,
     clock: &mut Clock,
 ) -> Result<serde_json::Value> {
-    const STRETCH_MS: u64 = 600_000;
-    const PIECE_MS: u64 = 28_000; // with pick_chunk's slack, inside Whisper's 30 s window
     let total = ctx.tl.total_ms();
     let (mut points, mut opening, mut heard_segments) = (Vec::new(), Vec::new(), 0);
-    // Centred in n even slots, the first past chapter 1's front matter in any real book;
-    // then the opening, where the front matter comes before the first anchor.
-    let starts = resolver::spread(0, total, n)
-        .into_iter()
-        .map(|centre| centre.saturating_sub(STRETCH_MS / 2))
-        .chain([0]);
-    for (k, mut t) in starts.enumerate() {
+    for (k, mut t) in stretch_starts(total, n).enumerate() {
         let is_opening = k == n;
         let points = if is_opening {
             &mut opening

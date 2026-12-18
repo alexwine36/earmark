@@ -17,6 +17,7 @@ impl WhisperCpp {
     pub fn load(model: &str, language: &str) -> Result<Self> {
         let path = crate::fetch("ggerganov/whisper.cpp", &format!("ggml-{model}.bin"))?;
         whisper_rs::install_logging_hooks(); // silences whisper.cpp's stderr chatter
+        // The CPU features this build uses (AVX2, AVX512...): checks the Docker build flags.
         eprintln!("whisper.cpp: {}", whisper_rs::print_system_info());
         let ctx = WhisperContext::new_with_params(
             path.to_str().context("non-utf8 model path")?,
@@ -67,7 +68,7 @@ impl WhisperCpp {
                     .to_str_lossy()
                     .map(|t| t.into_owned())
                     .unwrap_or_default();
-                let (t0, t1) = ((data.t0.max(0) * 10) as u32, (data.t1.max(0) * 10) as u32);
+                let (t0, t1) = (ms(data.t0), ms(data.t1));
                 // A token starting with a space starts a word; the rest continue it.
                 match words.last_mut() {
                     Some(w) if !text.starts_with(' ') => {
@@ -100,11 +101,16 @@ impl Engine for WhisperCpp {
             .state
             .as_iter()
             .map(|s| Segment {
-                start_ms: (s.start_timestamp().max(0) * 10) as u32,
-                end_ms: (s.end_timestamp().max(0) * 10) as u32,
+                start_ms: ms(s.start_timestamp()),
+                end_ms: ms(s.end_timestamp()),
                 text: s.to_str_lossy().map(|t| t.into_owned()).unwrap_or_default(),
                 confidence: None,
             })
             .collect())
     }
+}
+
+/// whisper.cpp timestamps are in 10 ms units.
+fn ms(t: i64) -> u32 {
+    (t.max(0) * 10) as u32
 }

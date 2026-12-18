@@ -1,6 +1,6 @@
 //! Spike (#62, docs/alignment-spike.md): word timing inside the spans between the resolver's
 //! anchors, with a CTC aligner (wav2vec2-base-960h over ONNX Runtime) and, as the baseline,
-//! whisper.cpp's DTW word times. Measures cost and accuracy; nothing here ships.
+//! whisper.cpp's token timestamps. Measures cost and accuracy; nothing here ships.
 
 use anyhow::{Context, Result, anyhow};
 use engine::WhisperCpp;
@@ -8,7 +8,7 @@ use ort::session::Session;
 use ort::value::Tensor;
 use std::time::{Duration, Instant};
 
-use crate::{Ctx, fmt_ms, percentile};
+use crate::{Ctx, PIECE_MS, STRETCH_MS, fmt_ms, percentile, stretch_starts};
 
 const FRAME_MS: u64 = 20; // wav2vec2's stride: 320 samples at 16 kHz
 const SAMPLES_PER_MS: usize = 16;
@@ -16,15 +16,11 @@ const BLANK: u8 = 0;
 const WORD_SEP: u8 = 4;
 /// wav2vec2-base-960h's letters, ids 5.. in order (its `vocab.json`).
 const LETTERS: &str = "ETAONIHSRDLUMWCFGYPBVK'XJQZ";
-/// Audio per whisper.cpp call: inside its 30 s window.
-const WHISPER_MS: u64 = 28_000;
 /// Audio on each side of an emission window that it sees but doesn't keep.
 const CONTEXT_MS: u64 = 1_000;
 /// A pause this long before voice makes an onset, the reference a sentence start is checked
 /// against.
 const ONSET_PAUSE_FRAMES: usize = 15;
-/// Spans longer than this aren't aligned: the trellis grows with audio × text.
-const MAX_SPAN_MS: u64 = 600_000;
 /// Text faster than this per second of audio is a skip (the resolver's `skipped`).
 const MAX_CHARS_PER_SEC: f64 = 25.0;
 
@@ -40,6 +36,11 @@ pub struct Word {
     pub sentence: bool,
 }
 
+/// `ort`'s errors aren't `Sync`, so they can't be `anyhow` errors as they are.
+fn ort_err(e: impl std::fmt::Display) -> anyhow::Error {
+    anyhow!("{e}")
+}
+
 pub struct Ctc {
     session: Session,
     window_ms: u64,
@@ -53,13 +54,13 @@ impl Ctc {
             "onnx/model.onnx"
         };
         let path = engine::fetch("Xenova/wav2vec2-base-960h", file)?;
-        let env = ort::init().build().map_err(|e| anyhow!("{e}"))?;
+        let env = ort::init().build().map_err(ort_err)?;
         let session = Session::builder(&env)
-            .map_err(|e| anyhow!("{e}"))?
+            .map_err(ort_err)?
             .with_intra_threads(threads)
-            .map_err(|e| anyhow!("{e}"))?
+            .map_err(ort_err)?
             .commit_from_file(&path)
-            .map_err(|e| anyhow!("{e}"))
+            .map_err(ort_err)
             .with_context(|| format!("loading {}", path.display()))?;
         Ok(Self { session, window_ms })
     }
@@ -88,15 +89,13 @@ impl Ctc {
             let outputs = self
                 .session
                 .run(ort::inputs![
-                    Tensor::from_array(([1usize, len], x)).map_err(|e| anyhow!("{e}"))?
+                    Tensor::from_array(([1usize, len], x)).map_err(ort_err)?
                 ])
-                .map_err(|e| anyhow!("{e}"))?;
-            let (_, logits) = outputs[0]
-                .try_extract_tensor::<f32>()
-                .map_err(|e| anyhow!("{e}"))?;
+                .map_err(ort_err)?;
+            let (_, logits) = outputs[0].try_extract_tensor::<f32>().map_err(ort_err)?;
             let skip = (at - from) / (FRAME_MS as usize * SAMPLES_PER_MS);
             let keep = (to.min(at + win) - at) / (FRAME_MS as usize * SAMPLES_PER_MS);
-            for f in logits.chunks_exact(32).skip(skip).take(keep) {
+            for f in logits.as_chunks::<32>().0.iter().skip(skip).take(keep) {
                 let max = f.iter().copied().fold(f32::MIN, f32::max);
                 let lse = max + f.iter().map(|v| (v - max).exp()).sum::<f32>().ln();
                 out.push(std::array::from_fn(|i| f[i] - lse));
@@ -137,7 +136,13 @@ fn tokens(text: &[char]) -> (Vec<u8>, Vec<Option<usize>>) {
 fn force_align(em: &[[f32; 32]], ids: &[u8]) -> Option<Vec<(usize, usize, f32)>> {
     // States: blank, t0, blank, t1, ..., blank.
     let s_len = 2 * ids.len() + 1;
-    let label = |s: usize| if s % 2 == 0 { BLANK } else { ids[s / 2] };
+    let label = |s: usize| {
+        if s.is_multiple_of(2) {
+            BLANK
+        } else {
+            ids[s / 2]
+        }
+    };
     if ids.is_empty() || em.len() < ids.len() {
         return None;
     }
@@ -313,7 +318,6 @@ struct Tally {
     audio_ms: u64,
     skipped_notes: usize,
     skipped_fast: usize,
-    skipped_long: usize,
     failed: usize,
     emissions: Duration,
     emissions_cpu: Duration,
@@ -321,7 +325,9 @@ struct Tally {
     whisper: Duration,
     whisper_cpu: Duration,
     ctc_sentence: Vec<u64>,
-    both_sentence: (Vec<u64>, Vec<u64>),
+    /// Sentences both heard: CTC's distance to the onset, and whisper's.
+    both_ctc: Vec<u64>,
+    both_whisper: Vec<u64>,
     agreement: Vec<u64>,
     ctc_words: usize,
     whisper_words: usize,
@@ -331,7 +337,6 @@ struct Tally {
 
 /// Aligns the spans between consecutive anchors inside `n` 10-minute stretches (as
 /// `--dense` picks them) plus the opening, with both aligners, and reports.
-#[allow(clippy::too_many_arguments)]
 pub fn run(
     ctx: &Ctx,
     res: &resolver::Resolution,
@@ -341,7 +346,6 @@ pub fn run(
     n: usize,
     low_score: f32,
 ) -> Result<serde_json::Value> {
-    const STRETCH_MS: u64 = 600_000;
     let total = ctx.tl.total_ms();
     let book = &ctx.book;
     let text: Vec<char> = book
@@ -351,6 +355,11 @@ pub fn run(
         .flat_map(|b| b.norm.chars().chain([' ']))
         .collect();
     let starts = book.index.block_starts();
+    assert_eq!(
+        text.len(),
+        *starts.last().unwrap() as usize,
+        "the index's char layout"
+    );
     // A word at char `i` starts a sentence when the source text between it and the char
     // before ends one, or it starts a block.
     let sentence = |i: usize| {
@@ -362,13 +371,11 @@ pub fn run(
                 .contains(['.', '!', '?'])
     };
     let mut t = Tally::default();
-    let windows = resolver::spread(0, total, n)
-        .into_iter()
-        .map(|c| c.saturating_sub(STRETCH_MS / 2))
-        .chain([0]);
-    for from in windows {
+    for from in stretch_starts(total, n) {
         let to = from + STRETCH_MS;
         // The anchors' index offsets: the resolver's are narrated.
+        // shortcut: found through the sample at the anchor's time, as `Narration` has no
+        // narrated → index mapping; a real pass aligns the narrated text instead.
         let anchors: Vec<(u64, u32)> = res
             .anchors
             .iter()
@@ -391,10 +398,6 @@ pub fn run(
                 t.skipped_notes += 1;
                 continue;
             }
-            if dur > MAX_SPAN_MS {
-                t.skipped_long += 1;
-                continue;
-            }
             if f64::from(chars) / (dur as f64 / 1000.0) > MAX_CHARS_PER_SEC {
                 t.skipped_fast += 1;
                 continue;
@@ -414,11 +417,8 @@ pub fn run(
             };
             let (clock, cpu) = (Instant::now(), cpu_time());
             let mut wh_words = Vec::new();
-            for (k, piece) in audio
-                .chunks(WHISPER_MS as usize * SAMPLES_PER_MS)
-                .enumerate()
-            {
-                let at = t0 + k as u64 * WHISPER_MS;
+            for (k, piece) in audio.chunks(PIECE_MS as usize * SAMPLES_PER_MS).enumerate() {
+                let at = t0 + k as u64 * PIECE_MS;
                 for w in whisper.words(piece)? {
                     // A number heard as digits is several words normalized.
                     for (k, part) in text::normalize(&w.text).0.split(' ').enumerate() {
@@ -448,8 +448,8 @@ pub fn run(
                 let (c, w) = (ctc_words[i].start_ms, wh_words[j].1);
                 t.agreement.push(c.abs_diff(w));
                 if ctc_words[i].sentence {
-                    t.both_sentence.0.push(nearest(&on, c));
-                    t.both_sentence.1.push(nearest(&on, w));
+                    t.both_ctc.push(nearest(&on, c));
+                    t.both_whisper.push(nearest(&on, w));
                 }
             }
             if ctx.verbose {
@@ -471,13 +471,11 @@ pub fn run(
     let hours = t.audio_ms as f64 / 3.6e6;
     let per_hour = |d: Duration| d.as_secs_f64() / hours.max(1e-9);
     println!(
-        "\naligned {} spans, {} of audio; skipped {} with a note read at its reference, {} too fast (a skip), {} over {} min; {} failed",
+        "\naligned {} spans, {} of audio; skipped {} with a note read at its reference, {} too fast (a skip); {} failed",
         t.spans,
         fmt_ms(t.audio_ms),
         t.skipped_notes,
         t.skipped_fast,
-        t.skipped_long,
-        MAX_SPAN_MS / 60_000,
         t.failed
     );
     println!(
@@ -498,13 +496,13 @@ pub fn run(
     );
     println!("sentence start to the nearest voice onset (≥300 ms pause before it):");
     let ctc_all = summary("CTC, every sentence", t.ctc_sentence);
-    let ctc_both = summary("CTC, sentences whisper also heard", t.both_sentence.0);
-    let wh_both = summary("whisper, same sentences", t.both_sentence.1);
+    let ctc_both = summary("CTC, sentences whisper also heard", t.both_ctc);
+    let wh_both = summary("whisper, same sentences", t.both_whisper);
     println!("word start, CTC vs whisper:");
     let agree = summary("every matched word", t.agreement);
     Ok(serde_json::json!({
         "spans": t.spans, "audio_ms": t.audio_ms,
-        "skipped": { "notes": t.skipped_notes, "fast": t.skipped_fast, "long": t.skipped_long, "failed": t.failed },
+        "skipped": { "notes": t.skipped_notes, "fast": t.skipped_fast, "failed": t.failed },
         "cost_s_per_audio_hour": {
             "ctc_emissions_wall": per_hour(t.emissions), "ctc_emissions_cpu": per_hour(t.emissions_cpu),
             "viterbi": per_hour(t.viterbi),
