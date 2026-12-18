@@ -59,7 +59,7 @@ const MIN_PASSWORD: usize = 8;
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let disabled = flag("AUTH_DISABLED")?;
+        let disabled = flag("AUTH_DISABLED", false)?;
         let origin = var("PUBLIC_URL").map(|u| origin_of(&u)).transpose()?;
         let session_days = crate::num("SESSION_DAYS", 30)?;
         ensure!(session_days > 0, "SESSION_DAYS must be above 0");
@@ -144,10 +144,11 @@ impl Config {
     }
 }
 
-/// A `true` or `false` variable, `false` when unset.
-pub fn flag(name: &str) -> Result<bool> {
+/// A `true` or `false` variable, `default` when unset.
+pub fn flag(name: &str, default: bool) -> Result<bool> {
     match var(name).as_deref() {
-        None | Some("false") => Ok(false),
+        None => Ok(default),
+        Some("false") => Ok(false),
         Some("true") => Ok(true),
         Some(v) => bail!("{name} must be true or false, got {v:?}"),
     }

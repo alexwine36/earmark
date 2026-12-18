@@ -699,6 +699,26 @@ export const ReadyWithAFailedChunk: Story = {
   },
 };
 
+/** Ready while processing improves the sync in the background (`DENSE_PASS`). */
+export const ImprovingSync: Story = {
+  args: {
+    client: mockClient(
+      undefined,
+      as({
+        status: "ready",
+        improving: 40,
+        jobs: { queued: 30, leased: 1, done: 140, failed: 0 },
+      }),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(/improving sync, 40% of the audio checked/),
+    ).toBeInTheDocument();
+  },
+};
+
 /** An EPUB the server can't read (DRM, damaged): the rest of the page still works. */
 export const UnreadableEbook: Story = {
   args: {

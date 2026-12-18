@@ -100,6 +100,11 @@ export type BookDetail = {
 	round?: number | null,
 	jobs: JobCounts,
 	/**
+	 *  While processing improves a ready book's sync in the background (`DENSE_PASS`): the
+	 *  share of its audio transcribed so far, in percent. `null` otherwise.
+	 */
+	improving?: number | null,
+	/**
 	 *  Duration of each audio file in play order, in ms; `/api/books/{id}/audio/{n}`
 	 *  serves file `n`. Empty until processing has probed the audio.
 	 */

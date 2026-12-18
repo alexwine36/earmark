@@ -244,6 +244,7 @@ function buildBook(): MockBook {
       error: null,
       round: 3,
       jobs: { queued: 0, leased: 0, done: 40, failed: 0 },
+      improving: null,
       audioMs: [t + 5000],
       audioChapters: [],
       description:

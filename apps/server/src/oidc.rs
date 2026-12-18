@@ -106,10 +106,10 @@ impl Config {
                 .map(|s| Scope::new(s.into()))
                 .collect(),
             button_text: var("OIDC_BUTTON_TEXT").unwrap_or_else(|| "Sign in with SSO".into()),
-            auto_launch: auth::flag("OIDC_AUTO_LAUNCH")?,
-            auto_register: auth::flag("OIDC_AUTO_REGISTER")?,
+            auto_launch: auth::flag("OIDC_AUTO_LAUNCH", false)?,
+            auto_register: auth::flag("OIDC_AUTO_REGISTER", false)?,
             link_by,
-            trust_unverified_email: auth::flag("OIDC_TRUST_UNVERIFIED_EMAIL")?,
+            trust_unverified_email: auth::flag("OIDC_TRUST_UNVERIFIED_EMAIL", false)?,
             admin_group,
             public,
         }))

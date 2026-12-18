@@ -32,6 +32,34 @@ pub struct Config {
     pub model: String,
     /// Worker threads.
     pub workers: u32,
+    /// Run the dense pass of ready books (`DENSE_PASS`).
+    pub dense: bool,
+    /// The dense pass waits while the 1-minute load average is above this share of the host's
+    /// CPUs (`DENSE_MAX_LOAD`; Linux only).
+    pub max_load: f64,
+}
+
+/// The 1-minute load average per CPU, where the system says (Linux).
+fn load() -> Option<f64> {
+    let avg = std::fs::read_to_string("/proc/loadavg").ok()?;
+    per_cpu(
+        &avg,
+        &std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default(),
+    )
+}
+
+/// `loadavg` shared by the host's CPUs from `cpuinfo`: the load is the host's even in a
+/// container limited to fewer CPUs, which `available_parallelism` (the fallback) follows.
+fn per_cpu(loadavg: &str, cpuinfo: &str) -> Option<f64> {
+    let cpus = match cpuinfo
+        .lines()
+        .filter(|l| l.starts_with("processor"))
+        .count()
+    {
+        0 => std::thread::available_parallelism().ok()?.get(),
+        n => n,
+    };
+    Some(loadavg.split_whitespace().next()?.parse::<f64>().ok()? / cpus as f64)
 }
 
 pub fn spawn(state: Arc<AppState>, cfg: Config) {
@@ -41,10 +69,14 @@ pub fn spawn(state: Arc<AppState>, cfg: Config) {
         // Built on its own thread: engines aren't `Send`.
         std::thread::spawn(move || {
             let mut w = Worker {
+                policy: Policy {
+                    dense: cfg.dense,
+                    ..Policy::default()
+                },
                 state,
                 cfg,
-                policy: Policy::default(),
                 runner: Runner::default(),
+                load,
             };
             while !w.state.stopping() {
                 let busy = match catch_unwind(AssertUnwindSafe(|| w.step())) {
@@ -77,6 +109,8 @@ struct Worker {
     cfg: Arc<Config>,
     policy: Policy,
     runner: Runner,
+    /// `load`, or a stand-in in tests.
+    load: fn() -> Option<f64>,
 }
 
 impl Worker {
@@ -84,28 +118,29 @@ impl Worker {
         self.state.db()
     }
 
+    /// Whether the dense pass may run: the machine isn't busy.
+    fn quiet(&self) -> bool {
+        (self.load)().is_none_or(|l| l < self.cfg.max_load)
+    }
+
     /// Does one piece of work; false when there's none, or the worker should idle first.
+    /// The dense pass's comes last, while the machine is quiet: its next chunk, else its
+    /// next round. So a book's chunks are handed out before another book's round starts,
+    /// though with several workers two books' passes can overlap.
     fn step(&mut self) -> Result<bool> {
         let claim = db::claim_book(&self.db(), now(), LEASE_SECS)?;
         if let Some(c) = claim {
-            let done = match &c.work {
-                Work::Plan {
-                    ebook_files,
-                    audiobook_files,
-                } => self.plan(&c, ebook_files, audiobook_files),
-                Work::Resolve {
-                    spec,
-                    progress,
-                    update,
-                } => self.resolve(&c, spec, *progress, *update),
-            };
-            if let Err(e) = done {
-                eprintln!("{:?} ({}): {e:#}", c.title, c.id);
-                db::fail_book(&mut self.db(), &c, &format!("{e:#}"))?;
-            }
-            return Ok(true);
+            return self.book(&c);
         }
-        let Some(lease) = db::lease_job(&self.db(), now(), LEASE_SECS)? else {
+        let mut lease = db::lease_job(&self.db(), now(), LEASE_SECS)?;
+        if lease.is_none() && self.policy.dense && self.quiet() {
+            lease = db::lease_dense(&self.db(), now(), LEASE_SECS)?;
+            if lease.is_none() {
+                let claim = db::claim_dense(&self.db(), now(), LEASE_SECS)?;
+                return claim.map_or(Ok(false), |c| self.book(&c));
+            }
+        }
+        let Some(lease) = lease else {
             return Ok(false);
         };
         // Timed for the logs: where the time between two books goes.
@@ -134,7 +169,32 @@ impl Worker {
                 lease.id, lease.title, lease.book_id
             );
         }
-        db::finish_job(&self.db(), lease.id, outcome)?;
+        if db::finish_job(&self.db(), lease.id, outcome)? {
+            eprintln!(
+                "{:?} ({}): a chunk failed {} times, so its dense pass ends and the sync stays",
+                lease.title, lease.book_id, lease.attempts
+            );
+        }
+        Ok(true)
+    }
+
+    /// Does book-level work: plans the book or resolves its round.
+    fn book(&mut self, c: &BookClaim) -> Result<bool> {
+        let done = match &c.work {
+            Work::Plan {
+                ebook_files,
+                audiobook_files,
+            } => self.plan(c, ebook_files, audiobook_files),
+            Work::Resolve {
+                spec,
+                progress,
+                update,
+            } => self.resolve(c, spec, *progress, *update),
+        };
+        if let Err(e) = done {
+            eprintln!("{:?} ({}): {e:#}", c.title, c.id);
+            db::fail_book(&mut self.db(), c, &format!("{e:#}"))?;
+        }
         Ok(true)
     }
 
@@ -202,6 +262,12 @@ impl Worker {
         );
         let next = match &round.outcome {
             Outcome::More(at) => format!("{} more chunks", at.len()),
+            Outcome::Dense { at, covered_pct } => {
+                format!(
+                    "dense pass {covered_pct}% covered, {} more chunks",
+                    at.len()
+                )
+            }
             done => format!("{done:?}"),
         };
         let done = update.map_or("round resolved".into(), |u| {
@@ -217,14 +283,35 @@ impl Worker {
             round.resolution.anchors.len(),
             round.map.synced_pct(),
         );
-        // An update samples nothing more: the log's "more chunks" says a map-level change
-        // wanted more audio, so it needed a transcript-level bump.
         if update.is_some() {
+            // An update samples nothing more for the sync: a map-level change that wanted
+            // more audio needed a transcript-level bump.
             anyhow::ensure!(
                 round.outcome != Outcome::NoMatch,
                 "the rebuilt sync found none of the text, so the sync it had stays"
             );
-            round.outcome = Outcome::Ready;
+            if update == Some(Update::Dense) {
+                let kept = db::map(&self.db(), c.id)?.flatten().unwrap_or_default();
+                let kept: types::BlockMap = serde_json::from_str(&kept)?;
+                anyhow::ensure!(
+                    round.map.synced_pct() >= kept.synced_pct()
+                        && round.map.anchors.len() >= kept.anchors.len(),
+                    "the dense pass's map was worse ({} anchors, {}% synced, against {}, {}%), \
+                     so the sync it had stays and the pass ends",
+                    round.map.anchors.len(),
+                    round.map.synced_pct(),
+                    kept.anchors.len(),
+                    kept.synced_pct()
+                );
+            }
+            if let Outcome::More(_) = round.outcome {
+                round.outcome = pipeline::synced(
+                    &self.policy,
+                    &round.resolution,
+                    &sampled,
+                    spec.timeline().total_ms(),
+                );
+            }
         }
         db::save_round(
             &mut self.db(),
@@ -255,9 +342,12 @@ mod tests {
                 engine: "whisper-cpp".into(),
                 model: "tiny.en".into(),
                 workers: 1,
+                dense: false,
+                max_load: 0.5,
             }),
             policy: Policy::default(),
             runner: Runner::default(),
+            load: || None,
         }
     }
 
@@ -281,16 +371,20 @@ mod tests {
         let c = db::claim_book(conn, now(), LEASE_SECS).unwrap().unwrap();
         db::save_plan(conn, &c, &spec(epub, mp3, 1_000), &[0], 1_000).unwrap();
         let l = db::lease_job(conn, now(), LEASE_SECS).unwrap().unwrap();
-        let heard = pipeline::ChunkResult {
-            start_ms: 0,
-            dur_ms: 1_000,
+        db::finish_job(conn, l.id, Ok(Some(chunk(0, 1_000, hit)))).unwrap();
+        c
+    }
+
+    /// A chunk at `start_ms` that heard "First words." and found `hit`.
+    fn chunk(start_ms: u64, dur_ms: u64, hit: Option<index::Hit>) -> pipeline::ChunkResult {
+        pipeline::ChunkResult {
+            start_ms,
+            dur_ms,
             text: "First words.".into(),
             hit,
             decode_ms: 0,
             transcribe_ms: 0,
-        };
-        db::finish_job(conn, l.id, Ok(Some(heard))).unwrap();
-        c
+        }
     }
 
     fn status(w: &Worker, id: db::BookId) -> LibraryStatus {
@@ -416,6 +510,134 @@ mod tests {
     fn an_update_that_fails_keeps_the_book_ready() {
         let (map, _, again) = updated("map_version", "/not/mounted/a.epub");
         assert_eq!((map.as_str(), again), (OLD_MAP, true));
+    }
+
+    /// A book synced after its first pass, which heard its start, with the dense pass on:
+    /// its first round of 5 chunks is queued.
+    fn dense_book(name: &str) -> (Worker, db::BookId) {
+        let epub = epub(name);
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        db::replace_library(&mut conn, &[db::test_book("a", &[&epub], &["/a.mp3"])]).unwrap();
+        let c = db::claim_book(&conn, now(), LEASE_SECS).unwrap().unwrap();
+        db::save_plan(&mut conn, &c, &spec(&epub, "/a.mp3", 60_000), &[0], 10_000).unwrap();
+        let mut w = worker(conn);
+        (w.policy.dense, w.policy.patience) = (true, 0);
+        hear(&w, 0, Some(0));
+        assert!(w.step().unwrap());
+        assert_eq!(
+            (status(&w, c.id), anchors(&w, c.id)),
+            (LibraryStatus::Ready, 1)
+        );
+        (w, c.id)
+    }
+
+    /// Leases the next chunk, at `at`, and posts that it heard the book at `offset`.
+    fn hear(w: &Worker, at: u64, offset: Option<u32>) {
+        let l = db::lease_job(&w.db(), now(), LEASE_SECS).unwrap();
+        let l = l.or_else(|| db::lease_dense(&w.db(), now(), LEASE_SECS).unwrap());
+        let l = l.unwrap();
+        assert_eq!(l.job.at_ms, at);
+        let hit = offset.map(|offset| index::Hit {
+            block: 1,
+            offset,
+            score: 1.0,
+        });
+        db::finish_job(&w.db(), l.id, Ok(Some(chunk(at, 10_000, hit)))).unwrap();
+    }
+
+    fn anchors(w: &Worker, id: db::BookId) -> usize {
+        let map = db::map(&w.db(), id).unwrap().unwrap().unwrap();
+        serde_json::from_str::<BlockMap>(&map)
+            .unwrap()
+            .anchors
+            .len()
+    }
+
+    /// #145: with the dense pass on, a ready book's sync keeps improving from the audio
+    /// between its samples, staying ready; while the machine is busy, it waits.
+    #[test]
+    fn a_dense_round_adds_anchors_and_keeps_the_book_ready() {
+        let (mut w, id) = dense_book("dense");
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!((detail.improving, detail.jobs.queued), (Some(16), 5));
+        w.load = || Some(1.0);
+        assert!(!w.step().unwrap(), "busy: it waits");
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!(detail.jobs.queued, 5, "nothing leased");
+        w.load = || Some(0.1);
+        // The farthest from the anchor at 0 first.
+        for (i, at) in [50_000, 40_000, 30_000, 20_000, 10_000]
+            .into_iter()
+            .enumerate()
+        {
+            hear(&w, at, Some(5 - i as u32));
+        }
+        assert!(w.step().unwrap());
+        assert_eq!((status(&w, id), anchors(&w, id)), (LibraryStatus::Ready, 6));
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!((detail.improving, detail.jobs.queued), (None, 0), "covered");
+        assert!(!w.step().unwrap(), "done");
+    }
+
+    /// A dense round never leaves a book worse: a map with fewer anchors than the one it
+    /// would replace isn't stored, and the pass ends without an error.
+    #[test]
+    fn a_worse_dense_round_keeps_the_sync() {
+        let (mut w, id) = dense_book("worse");
+        // The sync it has knows one anchor more than the audio will give.
+        let map = db::map(&w.db(), id).unwrap().unwrap().unwrap();
+        let mut map: BlockMap = serde_json::from_str(&map).unwrap();
+        map.anchors.push(map.anchors[0]);
+        w.db()
+            .execute(
+                "UPDATE books SET map = ?2 WHERE id = ?1",
+                rusqlite::params![id, serde_json::to_string(&map).unwrap()],
+            )
+            .unwrap();
+        for at in [50_000, 40_000, 30_000, 20_000, 10_000] {
+            hear(&w, at, None);
+        }
+        assert!(w.step().unwrap());
+        assert_eq!(anchors(&w, id), 2, "the sync it had");
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!(
+            (detail.book.status, detail.error, detail.improving),
+            (LibraryStatus::Ready, None, None)
+        );
+        assert!(!w.step().unwrap(), "the pass ended");
+    }
+
+    /// A dense chunk that keeps failing (the audio moved since the sync) ends the pass
+    /// quietly: the book's sync is fine, so it shows no error.
+    #[test]
+    fn a_failing_dense_chunk_ends_the_pass_quietly() {
+        let (w, id) = dense_book("failing");
+        let ended = (0..15).any(|_| {
+            let l = db::lease_dense(&w.db(), now(), LEASE_SECS)
+                .unwrap()
+                .unwrap();
+            db::finish_job(&w.db(), l.id, Err("no such file".into())).unwrap()
+        });
+        assert!(ended);
+        let detail = db::book(&w.db(), db::FIRST_ADMIN, id).unwrap().unwrap();
+        assert_eq!(
+            (detail.book.status, detail.error, detail.improving),
+            (LibraryStatus::Ready, None, None)
+        );
+        assert_eq!(detail.jobs.queued, 0);
+        assert!(
+            db::claim_dense(&w.db(), now(), LEASE_SECS)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    /// The load is the host's, so it's shared by the host's CPUs, not a container's limit.
+    #[test]
+    fn the_load_is_shared_by_the_hosts_cpus() {
+        let cpuinfo = "processor\t: 0\nmodel name\t: x\n\nprocessor\t: 1\n\nprocessor\t: 2\n\nprocessor\t: 3\n";
+        assert_eq!(per_cpu("2.00 1.50 1.00 3/200 4242\n", cpuinfo), Some(0.5));
+        assert_eq!(per_cpu("", cpuinfo), None);
     }
 
     /// An unwritable model cache without the model: after its tries, the book stops once,

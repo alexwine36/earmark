@@ -333,6 +333,8 @@ export function BookPage({
             <p className="mt-2 text-sm text-muted-foreground">
               {sync.line}
               {book.status === "processing" && " · refining"}
+              {book.improving != null &&
+                ` · improving sync, ${book.improving}% of the audio checked`}
             </p>
             {sync.note && (
               <p className="text-sm text-muted-foreground">{sync.note}</p>
