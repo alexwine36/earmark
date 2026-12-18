@@ -1,0 +1,41 @@
+{
+  "title": "[0.11.0](https://github.com/alexwine36/earmark/releases/tag/v0.11.0) (2026-12-18)",
+  "summary": [],
+  "sections": [
+    {
+      "title": "Features",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one. Doing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.",
+          "change_type": "feat",
+          "bump": "major",
+          "stream": "default",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/1798100000-sync-updates.md",
+            "changeset_path": ".changeset/1798100000-sync-updates.md",
+            "change_owner": {
+              "label": "@alexwine36",
+              "url": "https://github.com/alexwine36"
+            },
+            "review_request": {
+              "label": "PR #142",
+              "url": "https://github.com/alexwine36/earmark/pull/142"
+            },
+            "introduced_commit": {
+              "label": "53c9f06",
+              "url": "https://github.com/alexwine36/earmark/commit/53c9f061a76f0b76fc48aa4c3bdf28fc4789fe1d"
+            },
+            "closed_issues": [
+              {
+                "label": "#141",
+                "url": "https://github.com/alexwine36/earmark/issues/141"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

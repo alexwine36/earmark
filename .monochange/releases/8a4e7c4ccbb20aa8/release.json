@@ -1,0 +1,347 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-18T01:54:26Z",
+  "command": "step prepare-release",
+  "version": null,
+  "versions": {
+    "cli": "0.1.13",
+    "earmark": "0.11.0",
+    "pipeline": "0.4.0",
+    "server": "0.11.0"
+  },
+  "release_targets": [
+    {
+      "id": "cli",
+      "kind": "package",
+      "version": "0.1.13",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "cli/v0.1.13",
+      "rendered_title": "cli v0.1.13 (2026-12-18)",
+      "rendered_changelog_title": "cli [0.1.13](https://github.com/alexwine36/earmark/releases/tag/cli/v0.1.13) (2026-12-18)",
+      "members": [
+        "cli"
+      ]
+    },
+    {
+      "id": "earmark",
+      "kind": "package",
+      "version": "0.11.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v0.11.0",
+      "rendered_title": "v0.11.0 (2026-12-18)",
+      "rendered_changelog_title": "[0.11.0](https://github.com/alexwine36/earmark/releases/tag/v0.11.0) (2026-12-18)",
+      "members": [
+        "earmark"
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "package",
+      "version": "0.4.0",
+      "version_format": "namespaced",
+      "tag": false,
+      "release": false,
+      "tag_name": "pipeline/v0.4.0",
+      "rendered_title": "pipeline v0.4.0 (2026-12-18)",
+      "rendered_changelog_title": "pipeline [0.4.0](https://github.com/alexwine36/earmark/releases/tag/pipeline/v0.4.0) (2026-12-18)",
+      "members": [
+        "pipeline"
+      ]
+    },
+    {
+      "id": "server",
+      "kind": "package",
+      "version": "0.11.0",
+      "version_format": "namespaced",
+      "tag": true,
+      "release": true,
+      "tag_name": "server/v0.11.0",
+      "rendered_title": "server v0.11.0 (2026-12-18)",
+      "rendered_changelog_title": "server [0.11.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.11.0) (2026-12-18)",
+      "members": [
+        "server"
+      ]
+    }
+  ],
+  "released_packages": [
+    "cli",
+    "earmark",
+    "pipeline",
+    "server"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "apps/server/CHANGELOG.md",
+    "apps/server/Cargo.toml",
+    "apps/site/src/content/releases/0.11.0.json",
+    "bun.lock",
+    "compose.yaml",
+    "crates/cli/Cargo.toml",
+    "crates/pipeline/Cargo.toml",
+    "package.json"
+  ],
+  "package_publications": [
+    {
+      "package": "cli",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.1.13",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "pipeline",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.4.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    },
+    {
+      "package": "server",
+      "ecosystem": "cargo",
+      "registry": "crates_io",
+      "version": "0.11.0",
+      "mode": "builtin",
+      "trusted_publishing": {
+        "enabled": true,
+        "mode": "required",
+        "repository": null,
+        "workflow": null,
+        "environment": null
+      }
+    }
+  ],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "apps/server/CHANGELOG.md",
+    "apps/site/src/content/releases/0.11.0.json"
+  ],
+  "deleted_changesets": [
+    ".changeset/1798100000-sync-updates.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/1798100000-sync-updates.md",
+      "summary": "Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one. Doing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.",
+      "details": null,
+      "targets": [
+        {
+          "id": "earmark",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "server",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        },
+        {
+          "id": "pipeline",
+          "kind": "package",
+          "bump": "major",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "53c9f061a76f0b76fc48aa4c3bdf28fc4789fe1d",
+            "short_sha": "53c9f06",
+            "url": "https://github.com/alexwine36/earmark/commit/53c9f061a76f0b76fc48aa4c3bdf28fc4789fe1d",
+            "authored_at": "2026-12-17T18:54:04-07:00",
+            "committed_at": "2026-12-17T18:54:04-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#142",
+            "title": "feat(server): bring out-of-date syncs up to date on their own, closes #141",
+            "url": "https://github.com/alexwine36/earmark/pull/142",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "alexwine36",
+            "display_name": "alexwine36",
+            "url": "https://github.com/alexwine36",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "53c9f061a76f0b76fc48aa4c3bdf28fc4789fe1d",
+            "short_sha": "53c9f06",
+            "url": "https://github.com/alexwine36/earmark/commit/53c9f061a76f0b76fc48aa4c3bdf28fc4789fe1d",
+            "authored_at": "2026-12-17T18:54:04-07:00",
+            "committed_at": "2026-12-17T18:54:04-07:00",
+            "author_name": "alexwine36",
+            "author_email": "alexwine36@gmail.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#142",
+            "title": "feat(server): bring out-of-date syncs up to date on their own, closes #141",
+            "url": "https://github.com/alexwine36/earmark/pull/142",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "alexwine36",
+              "display_name": "alexwine36",
+              "url": "https://github.com/alexwine36",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": [
+          {
+            "provider": "github",
+            "host": "github.com",
+            "id": "#141",
+            "title": "Bring out-of-date syncs up to date automatically, without re-transcribing when possible",
+            "url": "https://github.com/alexwine36/earmark/issues/141",
+            "relationship": "closed_by_review_request"
+          }
+        ]
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[0.11.0](https://github.com/alexwine36/earmark/releases/tag/v0.11.0) (2026-12-18)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one.\n\nDoing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #142](https://github.com/alexwine36/earmark/pull/142) · _Closed issues:_ [#141](https://github.com/alexwine36/earmark/issues/141)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [0.11.0](https://github.com/alexwine36/earmark/releases/tag/v0.11.0) (2026-12-18)\n\n### Features\n\n#### Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one.\n\nDoing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #142](https://github.com/alexwine36/earmark/pull/142) · _Closed issues:_ [#141](https://github.com/alexwine36/earmark/issues/141)"
+    },
+    {
+      "owner_id": "server",
+      "owner_kind": "package",
+      "output": "default",
+      "stream": "default",
+      "path": "apps/server/CHANGELOG.md",
+      "format": "monochange",
+      "notes": {
+        "title": "server [0.11.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.11.0) (2026-12-18)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one.\n\nDoing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #142](https://github.com/alexwine36/earmark/pull/142) · _Closed issues:_ [#141](https://github.com/alexwine36/earmark/issues/141)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## server [0.11.0](https://github.com/alexwine36/earmark/releases/tag/server/v0.11.0) (2026-12-18)\n\n### Features\n\n#### Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one.\n\nDoing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #142](https://github.com/alexwine36/earmark/pull/142) · _Closed issues:_ [#141](https://github.com/alexwine36/earmark/issues/141)"
+    },
+    {
+      "owner_id": "earmark",
+      "owner_kind": "package",
+      "output": "site",
+      "stream": "default",
+      "path": "apps/site/src/content/releases/0.11.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[0.11.0](https://github.com/alexwine36/earmark/releases/tag/v0.11.0) (2026-12-18)",
+        "summary": [],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one.\n\nDoing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.\n\n_Owner:_ [@alexwine36](https://github.com/alexwine36) · _Review:_ [PR #142](https://github.com/alexwine36/earmark/pull/142) · _Closed issues:_ [#141](https://github.com/alexwine36/earmark/issues/141)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[0.11.0](https://github.com/alexwine36/earmark/releases/tag/v0.11.0) (2026-12-18)\",\n  \"summary\": [],\n  \"sections\": [\n    {\n      \"title\": \"Features\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Books already synced now come up to date on their own after an upgrade that changes how the sync is built, with no need to press Sync again on each one. Doing the least work that covers the change, the server rebuilds each book's sync from the transcripts it already stored, which takes seconds and doesn't transcribe the audio again; it transcribes again only when the upgrade changes what is heard. Updates run one book at a time, after any new books, and each book stays ready with its current sync until the update is done. After this upgrade, every book synced before it gets this year's footnote and pause improvements.\",\n          \"change_type\": \"feat\",\n          \"bump\": \"major\",\n          \"stream\": \"default\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/1798100000-sync-updates.md\",\n            \"changeset_path\": \".changeset/1798100000-sync-updates.md\",\n            \"change_owner\": {\n              \"label\": \"@alexwine36\",\n              \"url\": \"https://github.com/alexwine36\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #142\",\n              \"url\": \"https://github.com/alexwine36/earmark/pull/142\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"53c9f06\",\n              \"url\": \"https://github.com/alexwine36/earmark/commit/53c9f061a76f0b76fc48aa4c3bdf28fc4789fe1d\"\n            },\n            \"closed_issues\": [\n              {\n                \"label\": \"#141\",\n                \"url\": \"https://github.com/alexwine36/earmark/issues/141\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}"
+    }
+  ],
+  "provider": {
+    "kind": "github",
+    "owner": "alexwine36",
+    "repo": "earmark",
+    "host": null
+  }
+}
