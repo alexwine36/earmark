@@ -494,9 +494,9 @@ pub struct MappedBlock {
     /// somewhere between them.
     #[serde(default)]
     pub between: Option<(u32, u32)>,
-    /// Guessed blocks: the anchors around it are further apart in the text than speech
-    /// covers in the time between, so the narrator skips some of it (an abridged reading)
-    /// and where in it they are isn't known.
+    /// The anchors around it (for an anchored block, its anchor and the next) are further
+    /// apart in the text than speech covers in the time between, so the narrator skips some
+    /// of it (an abridged reading) and where in it they are isn't known.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
 }

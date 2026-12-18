@@ -24,7 +24,7 @@ use types::{BlockKind, BlockMap, ContentBlock, NavEntry};
 ///   stored transcripts are searched again, then the map rebuilt.
 /// - `TRANSCRIPT_VERSION`: what is heard (`audio`, `engine`, the model, chunking, the
 ///   sampling `Policy`). The book is transcribed again, as Sync again does.
-pub const MAP_VERSION: i64 = 1;
+pub const MAP_VERSION: i64 = 2;
 pub const TEXT_VERSION: i64 = 1;
 pub const TRANSCRIPT_VERSION: i64 = 1;
 
