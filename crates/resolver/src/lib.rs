@@ -43,6 +43,11 @@ impl Default for Params {
     }
 }
 
+/// Least text beyond what speech covers that counts as a skip, about a sentence. Anchors a
+/// dense pass puts seconds apart run over speech pace by tens of chars from match error
+/// alone; measured skips (#125) are hundreds of chars or more.
+const MIN_SKIP_CHARS: f64 = 200.0;
+
 pub struct Resolution {
     /// (time_ms, global char offset), increasing in both.
     pub anchors: Vec<(u64, u32)>,
@@ -264,9 +269,10 @@ impl Resolution {
     }
 
     /// Whether the narrator skips text between anchors `a` and `b`: it runs faster than
-    /// speech.
+    /// speech by at least `MIN_SKIP_CHARS`.
     fn skips(&self, a: (u64, u32), b: (u64, u32)) -> bool {
-        f64::from(b.1 - a.1) > self.max_speech_chars_per_sec * (b.0 - a.0) as f64 / 1000.0
+        let spoken = self.max_speech_chars_per_sec * (b.0 - a.0) as f64 / 1000.0;
+        f64::from(b.1 - a.1) - spoken >= MIN_SKIP_CHARS
     }
 
     /// Anchors bracketing a value, if both exist and are close enough to trust.
@@ -594,6 +600,23 @@ mod tests {
                 (State::Guessed, false),
                 (State::Anchored, false),
             ]
+        );
+        // Two anchors seconds apart, a few chars past speech pace from match error alone,
+        // aren't a skip.
+        let starts = [0, 1000, 2000];
+        let r = resolve(
+            &[s(0, 0), s(10_000, 270), s(60_000, 1200)],
+            &starts,
+            &[],
+            &Params::default(),
+        );
+        let map = r.block_map(["0".into(), "1".into()], |o| {
+            starts.partition_point(|&s| s <= o) - 1
+        });
+        assert!(map.blocks.iter().all(|b| !b.skipped));
+        assert!(
+            r.needs_samples(&[0, 10_000, 60_000], 60_000, 4_000)
+                .is_empty()
         );
         // A skip inside one long paragraph, between two of its anchors, marks it too.
         let starts = [0, 3000, 4000];

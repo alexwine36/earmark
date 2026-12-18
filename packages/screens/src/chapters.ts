@@ -65,9 +65,9 @@ export function syncOf(list: Chapter[], totalMs: number) {
 
 /**
  * Share of the synced blocks the narrator skips (`MappedBlock.skipped`) above which the
- * audiobook is abridged. Measured (#119, #125): abridged Leonardo da Vinci skips 43%;
- * unabridged Unruly 7%, Mythos 3%, Franklin 0%. Of all blocks it would be 17% against 4%:
- * unsynced text says nothing about the narrator.
+ * audiobook is abridged. Measured with the dense pass run to full coverage (#125):
+ * abridged Leonardo da Vinci skips 45%; unabridged Unruly 7%, Franklin 2% (Mythos 3%, #119).
+ * Of all blocks it would be 19% against 4%: unsynced text says nothing about the narrator.
  */
 const ABRIDGED_SKIPPED = 0.15;
 
