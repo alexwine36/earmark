@@ -7,6 +7,8 @@ pipeline:
   type: fix
 types:
   type: none
+"@repo/screens":
+  type: none
 "@repo/bindings":
   type: none
 ---
