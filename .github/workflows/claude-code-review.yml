@@ -19,8 +19,9 @@ jobs:
     #   github.event.pull_request.user.login == 'new-developer' ||
     #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
 
-    # Drafts get their review when marked ready_for_review.
-    if: github.event.pull_request.draft == false
+    # Drafts get their review when marked ready_for_review. Release PRs (monochange's bot
+    # branch) only bump versions and changelogs, and the action refuses bot authors anyway.
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'monochange/release/')
     runs-on: ubuntu-latest
     permissions:
       contents: read
